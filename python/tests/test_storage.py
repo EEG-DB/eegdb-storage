@@ -16,10 +16,14 @@ class StorageTest(unittest.TestCase):
                     "channels": [{"channel_id": 0, "label": "C3", "sample_rate": 256, "data_type": 1}],
                 })
                 store.write_int16("python-test", 0, 0, [1, -2, 3, -4])
+                store.append_events("python-test", [{"type": "marker", "onset_us": 100, "channel_id": 65535, "code": "stim-A"}])
                 self.assertEqual(store.read_int16("python-test", 0, 0, 4), [1, -2, 3, -4])
                 store.flush("python-test")
             with Storage(path) as store:
                 self.assertEqual(store.read_int16("python-test", 0, 0, 4), [1, -2, 3, -4])
+                self.assertEqual(store.list_studies(), ["python-test"])
+                self.assertEqual(store.get_study("python-test")["name"], "Python test")
+                self.assertEqual([event["code"] for event in store.query_events("python-test", {"code_prefix": "stim-"})], ["stim-A"])
 
     def test_invalid_sample_is_rejected(self):
         with tempfile.TemporaryDirectory() as path, Storage(path) as store:

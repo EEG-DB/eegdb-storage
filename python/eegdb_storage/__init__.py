@@ -29,11 +29,15 @@ class Storage:
         self._lib.eegdb_storage_open.argtypes = [ctypes.c_char_p, ctypes.POINTER(u64), err]
         self._lib.eegdb_storage_close.argtypes = [u64, err]
         self._lib.eegdb_storage_create_study_json.argtypes = [u64, ctypes.c_char_p, err]
+        self._lib.eegdb_storage_get_study_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_list_studies_json.argtypes = [u64, err, err]
+        self._lib.eegdb_storage_append_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err]
+        self._lib.eegdb_storage_query_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_write_int16.argtypes = [u64, ctypes.c_char_p, u16, u64, ctypes.POINTER(ctypes.c_int16), size, err]
         self._lib.eegdb_storage_read_int16.argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
         self._lib.eegdb_storage_flush.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "write_int16", "read_int16", "flush"):
+        for function in ("open", "close", "create_study_json", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "read_int16", "flush"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -74,6 +78,38 @@ class Storage:
         payload = json.dumps(study, ensure_ascii=False).encode("utf-8")
         error = ctypes.c_void_p()
         self._check(self._lib.eegdb_storage_create_study_json(self._id(), payload, ctypes.byref(error)), error)
+
+    def _json_result(self, function, *args):
+        result = ctypes.c_void_p()
+        error = ctypes.c_void_p()
+        self._check(function(self._id(), *args, ctypes.byref(result), ctypes.byref(error)), error)
+        try:
+            return json.loads(ctypes.string_at(result).decode("utf-8"))
+        finally:
+            if result.value:
+                self._lib.eegdb_storage_free(result)
+
+    def get_study(self, study_id):
+        return self._json_result(self._lib.eegdb_storage_get_study_json, study_id.encode("utf-8"))
+
+    def list_studies(self):
+        return self._json_result(self._lib.eegdb_storage_list_studies_json)
+
+    def append_events(self, study_id, events):
+        payload = json.dumps(list(events), ensure_ascii=False).encode("utf-8")
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_append_events_json(self._id(), study_id.encode("utf-8"), payload, ctypes.byref(error)), error)
+
+    def query_events(self, study_id, filter=None):
+        field_names = {"start_us": "StartUS", "end_us": "EndUS", "channel_id": "ChannelID",
+                       "code_prefix": "CodePrefix", "type": "Type", "trial_id": "TrialID", "source": "Source"}
+        encoded = None
+        if filter is not None:
+            unknown = set(filter) - set(field_names)
+            if unknown:
+                raise ValueError(f"unknown event filter fields: {sorted(unknown)}")
+            encoded = json.dumps({field_names[key]: value for key, value in filter.items()}).encode("utf-8")
+        return self._json_result(self._lib.eegdb_storage_query_events_json, study_id.encode("utf-8"), encoded)
 
     def write_int16(self, study_id, channel_id, start_index, samples):
         _unsigned(channel_id, 16, "channel_id")

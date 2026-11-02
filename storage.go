@@ -1,8 +1,7 @@
 // Package storage provides an embedded, transport-free API for EEGDB data.
 //
-// This first migration stage delegates to EEGDB's existing storage core so
-// existing data directories and .edb files remain compatible. The core will
-// move into this module in later stages without changing this public API.
+// It opens the same local database directory and .edb format used by the
+// EEGDB server, without starting a network listener.
 package storage
 
 import (
@@ -16,6 +15,7 @@ type Study = domain.Study
 type Channel = domain.ChannelDef
 type Event = domain.Event
 type SampleBatch = domain.SampleBatch
+type QueryEventsFilter = domain.QueryEventsFilter
 
 // Store owns one local EEGDB data directory. Close releases all resources.
 type Store struct {
@@ -41,6 +41,18 @@ func (s *Store) CreateStudy(ctx context.Context, study *Study) error {
 
 func (s *Store) GetStudy(ctx context.Context, studyID string) (*Study, error) {
 	return s.core.GetStudy(ctx, studyID)
+}
+
+func (s *Store) ListStudies(ctx context.Context) ([]string, error) {
+	return s.core.ListStudies(ctx)
+}
+
+func (s *Store) AppendEvents(ctx context.Context, studyID string, events []Event) error {
+	return s.core.Events().AppendEvents(ctx, studyID, events)
+}
+
+func (s *Store) QueryEvents(ctx context.Context, studyID string, filter QueryEventsFilter) ([]Event, error) {
+	return s.core.Events().QueryEvents(ctx, studyID, filter)
 }
 
 func (s *Store) WriteContinuousBatch(ctx context.Context, studyID string, channelID uint16, startIndex uint64, batch SampleBatch) (int, error) {

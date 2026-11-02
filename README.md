@@ -27,11 +27,16 @@ Build the native library and generated C header on Ubuntu:
 go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
 ```
 
-The exported C ABI has `open`, `close`, `create_study_json`, `write_int16`,
-`read_int16`, and `flush` functions. Every function returns `0` on success.
+The exported C ABI has `open`, `close`, `create_study_json`,
+`get_study_json`, `list_studies_json`, `append_events_json`,
+`query_events_json`, `write_int16`, `read_int16`, and `flush` functions.
+Every function returns `0` on success.
 On failure it returns `-1` and sets `errOut` to an allocated UTF-8 string.
 Read buffers and error strings belong to the caller and must be released with
 `eegdb_storage_free`. An empty read returns a null buffer and count zero.
+JSON result strings also belong to the caller. Event query filters use Go's
+field names in JSON, for example `{"CodePrefix":"stim-"}`; Python maps
+snake_case keys such as `code_prefix` to those names.
 Index ranges use `[start, end)` semantics. Callers must close a handle before
 reusing its directory in another process. The generated `.h` file is the
 authoritative declaration for Python ctypes and C# P/Invoke bindings.
@@ -48,8 +53,12 @@ with Storage("./recording-db") as db:
         "channels": [{"channel_id": 0, "label": "C3", "sample_rate": 256, "data_type": 1}],
     })
     db.write_int16("recording-1", 0, 0, [1, 2, 3])
+    db.append_events("recording-1", [{"type": "marker", "onset_us": 100,
+                                      "channel_id": 65535, "code": "stim-A"}])
     db.flush("recording-1")
     print(db.read_int16("recording-1", 0, 0, 3))
+    print(db.list_studies(), db.get_study("recording-1"))
+    print(db.query_events("recording-1", {"code_prefix": "stim-"}))
 ```
 
 Run the integration test with
@@ -57,7 +66,8 @@ Run the integration test with
 
 C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
-`Storage.CreateStudyJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
+`Storage.CreateStudyJson`, `GetStudyJson`, `ListStudiesJson`,
+`AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
 storage handle with `using`. A roundtrip test is available at
 `csharp/SmokeTest`:
 

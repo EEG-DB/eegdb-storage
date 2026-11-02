@@ -19,6 +19,34 @@ public sealed class Storage : IDisposable
         Check(Native.CreateStudyJson(Handle, json, out var error), error);
     }
 
+    public string GetStudyJson(string studyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        Check(Native.GetStudyJson(Handle, studyId, out var result, out var error), error);
+        return DecodeJson(result);
+    }
+
+    public string ListStudiesJson()
+    {
+        Check(Native.ListStudiesJson(Handle, out var result, out var error), error);
+        return DecodeJson(result);
+    }
+
+    public void AppendEventsJson(string studyId, string eventsJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventsJson);
+        Check(Native.AppendEventsJson(Handle, studyId, eventsJson, out var error), error);
+    }
+
+    public string QueryEventsJson(string studyId, string filterJson = "{}")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filterJson);
+        Check(Native.QueryEventsJson(Handle, studyId, filterJson, out var result, out var error), error);
+        return DecodeJson(result);
+    }
+
     public void WriteInt16(string studyId, ushort channelId, ulong startIndex, short[] samples)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
@@ -62,6 +90,18 @@ public sealed class Storage : IDisposable
 
     private ulong Handle => !disposed && handle != 0 ? handle : throw new ObjectDisposedException(nameof(Storage));
 
+    private static string DecodeJson(IntPtr result)
+    {
+        try
+        {
+            return Marshal.PtrToStringUTF8(result) ?? throw new InvalidOperationException("Storage returned empty JSON.");
+        }
+        finally
+        {
+            if (result != IntPtr.Zero) Native.Free(result);
+        }
+    }
+
     private static void Check(int status, IntPtr error)
     {
         if (status == 0) return;
@@ -89,6 +129,20 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_create_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CreateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_get_study_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int GetStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId, out IntPtr result, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_list_studies_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ListStudiesJson(ulong handle, out IntPtr result, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_append_events_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int AppendEventsJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string eventsJson, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_query_events_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int QueryEventsJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string filterJson, out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_write_int16", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int WriteInt16(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,

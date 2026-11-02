@@ -33,6 +33,18 @@ func fail(out **C.char, err error) C.int {
 	return -1
 }
 
+func jsonResult(out **C.char, errOut **C.char, value any) C.int {
+	if out == nil {
+		return fail(errOut, errors.New("JSON output pointer is required"))
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	*out = C.CString(string(data))
+	return 0
+}
+
 func lookup(id C.uint64_t) (*storage.Store, error) {
 	handles.Lock()
 	defer handles.Unlock()
@@ -93,6 +105,91 @@ func eegdb_storage_create_study_json(id C.uint64_t, payload *C.char, errOut **C.
 		return fail(errOut, err)
 	}
 	return 0
+}
+
+//export eegdb_storage_get_study_json
+func eegdb_storage_get_study_json(id C.uint64_t, studyID *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil {
+		return fail(errOut, errors.New("study ID is required"))
+	}
+	study, err := s.GetStudy(context.Background(), C.GoString(studyID))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, study)
+}
+
+//export eegdb_storage_list_studies_json
+func eegdb_storage_list_studies_json(id C.uint64_t, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	studies, err := s.ListStudies(context.Background())
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studies == nil {
+		studies = []string{}
+	}
+	return jsonResult(out, errOut, studies)
+}
+
+//export eegdb_storage_append_events_json
+func eegdb_storage_append_events_json(id C.uint64_t, studyID *C.char, payload *C.char, errOut **C.char) C.int {
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil || payload == nil {
+		return fail(errOut, errors.New("study ID and events JSON are required"))
+	}
+	var events []storage.Event
+	if err := json.Unmarshal([]byte(C.GoString(payload)), &events); err != nil {
+		return fail(errOut, err)
+	}
+	if err := s.AppendEvents(context.Background(), C.GoString(studyID), events); err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
+//export eegdb_storage_query_events_json
+func eegdb_storage_query_events_json(id C.uint64_t, studyID *C.char, filterJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil {
+		return fail(errOut, errors.New("study ID is required"))
+	}
+	var filter storage.QueryEventsFilter
+	if filterJSON != nil {
+		if err := json.Unmarshal([]byte(C.GoString(filterJSON)), &filter); err != nil {
+			return fail(errOut, err)
+		}
+	}
+	events, err := s.QueryEvents(context.Background(), C.GoString(studyID), filter)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if events == nil {
+		events = []storage.Event{}
+	}
+	return jsonResult(out, errOut, events)
 }
 
 //export eegdb_storage_write_int16
