@@ -157,6 +157,7 @@ func Open(opts Options) (result *Database, err error) {
 		logger:       db.logger,
 		operationMu:  &db.opMu,
 		createStudy:  db.createStudy,
+		deleteStudy:  db.DeleteStudy,
 	}
 	db.maintenance = &Maintenance{
 		dataDir:                  db.dataDir,

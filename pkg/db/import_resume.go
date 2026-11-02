@@ -2,11 +2,13 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
 
 	"github.com/eegdb/eegdb-storage/pkg/domain"
+	"github.com/eegdb/eegdb-storage/pkg/errdefs"
 	"github.com/eegdb/eegdb-storage/pkg/idgen"
 	"github.com/eegdb/eegdb-storage/pkg/ingest"
 	"github.com/eegdb/eegdb-storage/pkg/storage"
@@ -25,6 +27,8 @@ func (s *Imports) ListImportJobs(ctx context.Context) ([]ImportJobStatus, error)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	s.jobMu.Lock()
+	defer s.jobMu.Unlock()
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
 	jobs, err := ingest.ListImportJobs(s.dataDir)
@@ -77,6 +81,8 @@ func (s *Imports) ImportEDFResume(ctx context.Context, jobID string) (*domain.St
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	s.jobMu.Lock()
+	defer s.jobMu.Unlock()
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
 
@@ -133,6 +139,38 @@ func (s *Imports) ImportEDFResume(ctx context.Context, jobID string) (*domain.St
 		}
 	}
 	return study.Study, nil
+}
+
+// CancelImport removes a pending resume job and logically deletes its partial Study.
+func (s *Imports) CancelImport(ctx context.Context, jobID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.jobMu.Lock()
+	defer s.jobMu.Unlock()
+	job, err := ingest.LoadImportJob(s.dataDir, jobID)
+	if err != nil {
+		return err
+	}
+	if s.deleteStudy == nil {
+		return fmt.Errorf("study deletion is unavailable")
+	}
+	if _, err := s.store.Get(ctx, job.StudyID); err == nil {
+		if err := s.deleteStudy(ctx, job.StudyID); err != nil {
+			return fmt.Errorf("delete partial import study: %w", err)
+		}
+	} else if !errors.Is(err, errdefs.ErrNotFound) {
+		return fmt.Errorf("load partial import study: %w", err)
+	}
+	if err := ingest.DeleteImportJob(s.dataDir, jobID); err != nil {
+		return fmt.Errorf("delete import job: %w", err)
+	}
+	if job.RemoveSourceOnComplete {
+		if err := os.Remove(job.FilePath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove owned import source: %w", err)
+		}
+	}
+	return nil
 }
 
 // ImportEDFPartial imports at most maxRecords EDF data records and saves a resume job if incomplete.

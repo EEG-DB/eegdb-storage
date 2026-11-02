@@ -85,10 +85,13 @@ its optional attributes object populates Study attributes. It returns an object
 with `study`, `resume_job_id`, and `complete` fields. Use
 `resume_edf_import(resume_job_id)` to continue an incomplete import, and
 `list_edf_import_jobs()` to recover outstanding job IDs after reconnecting.
+`cancel_edf_import(resume_job_id)` removes the pending job and logically deletes
+its partial Study; physical segment cleanup follows the database GC policy.
+It also removes a temporary source file when the import job owns that file.
 Job summaries omit local source paths. The C# wrapper offers the same
 operations as `ImportEDFJson(path, attributesJson)`,
-`ResumeEDFImportJson(resumeJobId)`, and `ListEDFImportJobsJson()`; import and
-resume return the JSON result object.
+`ResumeEDFImportJson(resumeJobId)`, `ListEDFImportJobsJson()`, and
+`CancelEDFImport(resumeJobId)`; import and resume return the JSON result object.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
@@ -96,7 +99,7 @@ Run the integration test with
 C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
 `Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
-`ListEDFImportJobsJson`, `GetStudyJson`, `ListStudiesJson`,
+`ListEDFImportJobsJson`, `CancelEDFImport`, `GetStudyJson`, `ListStudiesJson`,
 `AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
 storage handle with `using`. A roundtrip test is available at
 `csharp/SmokeTest`:

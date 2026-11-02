@@ -43,7 +43,9 @@ type Imports struct {
 	sstableFiles sstable.FileStore
 	logger       *slog.Logger
 	operationMu  *sync.RWMutex
+	jobMu        sync.Mutex
 	createStudy  func(context.Context, *storage.StudyRecord) error
+	deleteStudy  func(context.Context, string) error
 }
 
 // Imports returns the ingestion service associated with this Database.

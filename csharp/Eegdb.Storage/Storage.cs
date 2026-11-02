@@ -42,6 +42,12 @@ public sealed class Storage : IDisposable
         return DecodeJson(result);
     }
 
+    public void CancelEDFImport(string resumeJobId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resumeJobId);
+        Check(Native.CancelEDFImport(Handle, resumeJobId, out var error), error);
+    }
+
     public void UpdateStudyJson(string json)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
@@ -342,6 +348,10 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_list_edf_import_jobs", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ListEDFImportJobs(ulong handle, out IntPtr result, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_cancel_edf_import", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int CancelEDFImport(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string resumeJobId,
+            out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_update_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int UpdateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);

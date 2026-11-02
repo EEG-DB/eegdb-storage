@@ -89,6 +89,13 @@ func (s *Store) ListEDFImportJobs(ctx context.Context) ([]db.ImportJobStatus, er
 	})
 }
 
+// CancelEDFImport cancels a pending import and schedules its partial Study data for cleanup.
+func (s *Store) CancelEDFImport(ctx context.Context, jobID string) error {
+	return useErr(s, func(core *db.Database) error {
+		return core.Imports().CancelImport(ctx, jobID)
+	})
+}
+
 func (s *Store) GetStudy(ctx context.Context, studyID string) (*Study, error) {
 	return use(s, func(core *db.Database) (*Study, error) { return core.GetStudy(ctx, studyID) })
 }

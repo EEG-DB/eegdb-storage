@@ -313,6 +313,21 @@ func eegdb_storage_list_edf_import_jobs(id C.uint64_t, out **C.char, errOut **C.
 	return jsonResult(out, errOut, jobs)
 }
 
+//export eegdb_storage_cancel_edf_import
+func eegdb_storage_cancel_edf_import(id C.uint64_t, jobID *C.char, errOut **C.char) C.int {
+	if jobID == nil {
+		return fail(errOut, errors.New("resume job ID is required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if err := s.CancelEDFImport(context.Background(), C.GoString(jobID)); err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
 //export eegdb_storage_update_study_json
 func eegdb_storage_update_study_json(id C.uint64_t, payload *C.char, errOut **C.char) C.int {
 	s, err := lookup(id)
