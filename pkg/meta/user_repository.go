@@ -10,7 +10,7 @@ import (
 	"time"
 
 	sqliteinfra "github.com/eegdb/eegdb-storage/internal/sqlite"
-	"github.com/eegdb/eegdb/pkg/auth"
+	"github.com/eegdb/eegdb-storage/pkg/accountdata"
 )
 
 const userSchema = `
@@ -116,18 +116,18 @@ DROP TABLE users_legacy_role;`); err != nil {
 	})
 }
 
-func (s *AccountStore) UserRepository() auth.UserRepository { return &userRepository{db: s.db} }
+func (s *AccountStore) UserRepository() *userRepository { return &userRepository{db: s.db} }
 
-func (r *userRepository) LookupUser(ctx context.Context, username string) (auth.UserRecord, string, error) {
-	var rec auth.UserRecord
+func (r *userRepository) LookupUser(ctx context.Context, username string) (accountdata.UserRecord, string, error) {
+	var rec accountdata.UserRecord
 	var hash, created string
 	var disabled sql.NullString
 	err := r.db.QueryRowContext(ctx, `SELECT id, username, password_hash, is_admin, token_version, created_at, disabled_at FROM users WHERE username = ?`, username).Scan(&rec.ID, &rec.Username, &hash, &rec.IsAdmin, &rec.TokenVersion, &created, &disabled)
 	if errors.Is(err, sql.ErrNoRows) {
-		return auth.UserRecord{}, "", auth.ErrUserNotFound
+		return accountdata.UserRecord{}, "", accountdata.ErrUserNotFound
 	}
 	if err != nil {
-		return auth.UserRecord{}, "", err
+		return accountdata.UserRecord{}, "", err
 	}
 	rec.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	if disabled.Valid {
@@ -172,15 +172,15 @@ func (r *userRepository) CreateInitialAdmin(ctx context.Context, username, hash 
 	return id, created, err
 }
 
-func (r *userRepository) ListUsers(ctx context.Context) ([]auth.UserRecord, error) {
+func (r *userRepository) ListUsers(ctx context.Context) ([]accountdata.UserRecord, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, username, is_admin, created_at, disabled_at FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var users []auth.UserRecord
+	var users []accountdata.UserRecord
 	for rows.Next() {
-		var rec auth.UserRecord
+		var rec accountdata.UserRecord
 		var created string
 		var disabled sql.NullString
 		if err := rows.Scan(&rec.ID, &rec.Username, &rec.IsAdmin, &created, &disabled); err != nil {
@@ -280,7 +280,7 @@ func (r *userRepository) SetAdmin(ctx context.Context, id int64, isAdmin bool) (
 		var current bool
 		var disabled sql.NullString
 		if err := tx.QueryRowContext(ctx, `SELECT is_admin, disabled_at FROM users WHERE id = ?`, id).Scan(&current, &disabled); errors.Is(err, sql.ErrNoRows) {
-			return auth.ErrUserNotFound
+			return accountdata.ErrUserNotFound
 		} else if err != nil {
 			return err
 		}
@@ -317,16 +317,16 @@ func (r *userRepository) SetAdmin(ctx context.Context, id int64, isAdmin bool) (
 	return affected > 0, lastAdmin, err
 }
 
-func (r *userRepository) SetDatabasePermission(ctx context.Context, userID int64, databaseID string, permission auth.Role, updatedAt time.Time) error {
+func (r *userRepository) SetDatabasePermission(ctx context.Context, userID int64, databaseID string, permission accountdata.Role, updatedAt time.Time) error {
 	return r.db.Update(ctx, func(tx *sql.Tx) error {
 		var isAdmin bool
 		if err := tx.QueryRowContext(ctx, `SELECT is_admin FROM users WHERE id = ? AND disabled_at IS NULL`, userID).Scan(&isAdmin); errors.Is(err, sql.ErrNoRows) {
-			return auth.ErrUserNotFound
+			return accountdata.ErrUserNotFound
 		} else if err != nil {
 			return err
 		}
 		if isAdmin {
-			return fmt.Errorf("%w: administrator does not need database permissions", auth.ErrInvalidInput)
+			return fmt.Errorf("%w: administrator does not need database permissions", accountdata.ErrInvalidInput)
 		}
 		timestamp := updatedAt.Format(time.RFC3339)
 		_, err := tx.ExecContext(ctx, `
@@ -351,11 +351,11 @@ func (r *userRepository) RevokeDatabasePermission(ctx context.Context, userID in
 	return affected > 0, err
 }
 
-func (r *userRepository) DatabasePermission(ctx context.Context, userID int64, databaseID string) (auth.Role, error) {
-	var permission auth.Role
+func (r *userRepository) DatabasePermission(ctx context.Context, userID int64, databaseID string) (accountdata.Role, error) {
+	var permission accountdata.Role
 	err := r.db.QueryRowContext(ctx, `SELECT permission FROM database_permissions WHERE user_id = ? AND database_id = ?`, userID, databaseID).Scan(&permission)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", auth.ErrDatabasePermissionNotFound
+		return "", accountdata.ErrDatabasePermissionNotFound
 	}
 	return permission, err
 }
@@ -367,15 +367,15 @@ func (r *userRepository) DeleteDatabasePermissions(ctx context.Context, database
 	})
 }
 
-func (r *userRepository) listDatabasePermissions(ctx context.Context, userID int64) ([]auth.DatabasePermission, error) {
+func (r *userRepository) listDatabasePermissions(ctx context.Context, userID int64) ([]accountdata.DatabasePermission, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT database_id, permission FROM database_permissions WHERE user_id = ? ORDER BY database_id`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var permissions []auth.DatabasePermission
+	var permissions []accountdata.DatabasePermission
 	for rows.Next() {
-		var permission auth.DatabasePermission
+		var permission accountdata.DatabasePermission
 		if err := rows.Scan(&permission.DatabaseID, &permission.Permission); err != nil {
 			return nil, err
 		}
@@ -428,7 +428,7 @@ func (r *userRepository) RotateSessionSigningKey(ctx context.Context) error {
 	})
 }
 
-func (r *userRepository) CreateSession(ctx context.Context, session auth.SessionRecord) error {
+func (r *userRepository) CreateSession(ctx context.Context, session accountdata.SessionRecord) error {
 	return r.db.Update(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM account_sessions WHERE expires_at <= ?`, session.CreatedAt.Format(time.RFC3339)); err != nil {
 			return err
@@ -452,22 +452,22 @@ func (r *userRepository) SessionActive(ctx context.Context, sessionID string, us
 	return count == 1, err
 }
 
-func (r *userRepository) ListSessions(ctx context.Context, userID int64) ([]auth.SessionRecord, error) {
+func (r *userRepository) ListSessions(ctx context.Context, userID int64) ([]accountdata.SessionRecord, error) {
 	var exists int
 	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id = ?`, userID).Scan(&exists); err != nil {
 		return nil, err
 	}
 	if exists == 0 {
-		return nil, auth.ErrUserNotFound
+		return nil, accountdata.ErrUserNotFound
 	}
 	rows, err := r.db.QueryContext(ctx, `SELECT id, user_id, created_at, expires_at, revoked_at FROM account_sessions WHERE user_id = ? ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var sessions []auth.SessionRecord
+	var sessions []accountdata.SessionRecord
 	for rows.Next() {
-		var rec auth.SessionRecord
+		var rec accountdata.SessionRecord
 		var created, expires string
 		var revoked sql.NullString
 		if err := rows.Scan(&rec.ID, &rec.UserID, &created, &expires, &revoked); err != nil {

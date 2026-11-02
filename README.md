@@ -14,6 +14,8 @@ Study records that connect public metadata with physical files live in
 WAL, MemTable, ring buffer and compaction code now live in `pkg/engine`.
 SQLite infrastructure and the metadata catalog now live in `internal/sqlite`
 and `pkg/meta`.
+Account persistence records shared with the server authentication layer live
+in `pkg/accountdata`; the storage module no longer imports server auth types.
 
 Build the native library and generated C header on Ubuntu:
 
