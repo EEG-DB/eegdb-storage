@@ -29,6 +29,8 @@ type QualitySummary = domain.QualitySummary
 type QualityScore = domain.QualityScore
 type QualityScanReport = domain.QualityScanReport
 type QualityDetectorOptions = quality.DetectorOptions
+type ChannelSignalSnapshot = db.ChannelSignalSnapshot
+type StudySignalSnapshot = db.StudySignalSnapshot
 
 type QualityOverview struct {
 	Annotations []QualityAnnotation `json:"annotations"`
@@ -168,6 +170,14 @@ func (s *Store) QualityScore(ctx context.Context, filter QualityFilter) (*Qualit
 	return use(s, func(core *db.Database) (*QualityScore, error) {
 		score, err := core.Quality().QualityScore(ctx, filter)
 		return &score, err
+	})
+}
+
+// QueryStudySignalSnapshot returns a stable multi-channel signal view for an
+// explicit index interval, preserving sparse gaps and per-channel data types.
+func (s *Store) QueryStudySignalSnapshot(ctx context.Context, studyID string, startIndex, endIndex uint64) (*StudySignalSnapshot, error) {
+	return use(s, func(core *db.Database) (*StudySignalSnapshot, error) {
+		return core.QueryStudySignalSnapshot(ctx, studyID, startIndex, endIndex)
 	})
 }
 

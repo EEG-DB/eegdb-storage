@@ -47,6 +47,7 @@ class Storage:
         self._lib.eegdb_storage_list_studies_json.argtypes = [u64, err, err]
         self._lib.eegdb_storage_append_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err]
         self._lib.eegdb_storage_query_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_query_study_signal_snapshot_json.argtypes = [u64, ctypes.c_char_p, u64, u64, err, err]
         self._lib.eegdb_storage_scan_quality_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_scan_quality_start.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(u64), err]
         self._lib.eegdb_storage_scan_quality_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
@@ -72,7 +73,7 @@ class Storage:
         self._lib.eegdb_storage_check_integrity_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
         self._lib.eegdb_storage_cancel_integrity_check.argtypes = [u64, u64, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "scan_quality_json", "scan_quality_start", "scan_quality_poll", "cancel_quality_scan", "query_quality_annotations_json", "query_quality_overview_json", "quality_summaries_json", "quality_score_json", "add_quality_annotation_json", "update_quality_annotation_json", "delete_quality_annotation", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
+        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "query_study_signal_snapshot_json", "scan_quality_json", "scan_quality_start", "scan_quality_poll", "cancel_quality_scan", "query_quality_annotations_json", "query_quality_overview_json", "quality_summaries_json", "quality_score_json", "add_quality_annotation_json", "update_quality_annotation_json", "delete_quality_annotation", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -244,6 +245,15 @@ class Storage:
                 raise ValueError(f"unknown event filter fields: {sorted(unknown)}")
             encoded = json.dumps({field_names[key]: value for key, value in filter.items()}).encode("utf-8")
         return self._json_result(self._lib.eegdb_storage_query_events_json, study_id.encode("utf-8"), encoded)
+
+    def query_study_signal_snapshot(self, study_id, start_index, end_index):
+        """Read every channel at one stable database point, preserving sparse spans."""
+        _unsigned(start_index, 64, "start_index")
+        _unsigned(end_index, 64, "end_index")
+        if end_index < start_index:
+            raise ValueError("end_index must be >= start_index")
+        return self._json_result(self._lib.eegdb_storage_query_study_signal_snapshot_json,
+                                 study_id.encode("utf-8"), start_index, end_index)
 
     def scan_quality(self, study_id, options=None, cancel_event=None, poll_interval=0.05):
         """Run quality detection; optionally cancel with a threading.Event."""

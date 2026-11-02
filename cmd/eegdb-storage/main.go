@@ -721,6 +721,25 @@ func eegdb_storage_query_events_json(id C.uint64_t, studyID *C.char, filterJSON 
 	return jsonResult(out, errOut, events)
 }
 
+//export eegdb_storage_query_study_signal_snapshot_json
+func eegdb_storage_query_study_signal_snapshot_json(id C.uint64_t, studyID *C.char, startIndex C.uint64_t, endIndex C.uint64_t, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if studyID == nil || out == nil {
+		return fail(errOut, errors.New("study ID and snapshot output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	snapshot, err := s.QueryStudySignalSnapshot(context.Background(), C.GoString(studyID), uint64(startIndex), uint64(endIndex))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, snapshot)
+}
+
 //export eegdb_storage_scan_quality_json
 func eegdb_storage_scan_quality_json(id C.uint64_t, studyID *C.char, optionsJSON *C.char, out **C.char, errOut **C.char) C.int {
 	if out != nil {

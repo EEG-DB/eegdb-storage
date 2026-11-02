@@ -35,6 +35,10 @@ transactional snapshot.
 - Queries return the latest-write-wins merge for the memory and SSTable
   generations they observe. They do not hold a database-wide or multi-channel
   snapshot while reading.
+- `QueryStudySignalSnapshot` is the explicit multi-channel snapshot API. It
+  acquires the database-wide exclusive operation lock for the full requested
+  interval, preserving sparse spans and channel data types. Writes,
+  compaction, deletion, import, and GC wait until it completes.
 
 ## Export, deletion, and lifecycle
 
@@ -58,9 +62,9 @@ transactional snapshot.
 Use one writer order per Study when deterministic overwrite order matters.
 EDF/BDF export provides a stable signal and metadata view by pausing
 operation-lock-coordinated mutations, including writes to unrelated Studies.
-If an application needs a
-multi-channel snapshot through separate query calls, pause its writers and wait
-for them to complete before starting those reads.
+Use `QueryStudySignalSnapshot` when a coherent multi-channel interval is
+required. It pauses operation-lock-coordinated mutations for every Study; for
+lower latency, separate query calls remain individually consistent only.
 
 The SSTable read gate protects active signal queries, integrity scans, and
 exports from physical GC. It is database-wide, so a long read delays GC for

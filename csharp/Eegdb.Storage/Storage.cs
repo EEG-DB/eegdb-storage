@@ -156,6 +156,15 @@ public sealed class Storage : IDisposable
         return DecodeJson(result);
     }
 
+    /// <summary>Reads a stable, sparse-aware snapshot across every Study channel.</summary>
+    public string QueryStudySignalSnapshotJson(string studyId, ulong startIndex, ulong endIndex)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        if (endIndex < startIndex) throw new ArgumentOutOfRangeException(nameof(endIndex));
+        Check(Native.QueryStudySignalSnapshot(Handle, studyId, startIndex, endIndex, out var result, out var error), error);
+        return DecodeJson(result);
+    }
+
     public string ScanQualityJson(string studyId, string optionsJson = "{}")
         => ScanQualityAsync(studyId, optionsJson).GetAwaiter().GetResult();
 
@@ -588,6 +597,10 @@ public sealed class Storage : IDisposable
         [DllImport(Library, EntryPoint = "eegdb_storage_query_events_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int QueryEventsJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string filterJson, out IntPtr result, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_query_study_signal_snapshot_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int QueryStudySignalSnapshot(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ulong startIndex, ulong endIndex, out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_scan_quality_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ScanQualityJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
