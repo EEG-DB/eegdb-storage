@@ -9,6 +9,8 @@ them from `github.com/eegdb/eegdb-storage/pkg/domain`.
 The time-window and unique-channel block grouping utilities also live here,
 under `pkg/sstable/blockseg`.
 The `.edb` SSTable reader and writer now live in `pkg/sstable`.
+Study records that connect public metadata with physical files live in
+`pkg/storage`.
 
 Build the native library and generated C header on Ubuntu:
 
