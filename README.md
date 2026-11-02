@@ -27,7 +27,7 @@ Build the native library and generated C header on Ubuntu:
 go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
 ```
 
-The exported C ABI has `open`, `close`, `create_study_json`,
+The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `update_study_json`, `delete_study`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
@@ -70,14 +70,21 @@ with Storage("./recording-db") as db:
     print(db.read_int16("recording-1", 0, 0, 3))
     print(db.list_studies(), db.get_study("recording-1"))
     print(db.query_events("recording-1", {"code_prefix": "stim-"}))
+
+    imported = db.import_edf("./recording.edf", {"lab": "neuro-lab"})
+    print(imported["study_id"])
 ```
+
+`import_edf` detects EDF/BDF from file contents and imports it as a new Study;
+its optional attributes object populates Study attributes. The C# wrapper
+offers the same operation as `ImportEDFJson(path, attributesJson)`.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
 
 C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
-`Storage.CreateStudyJson`, `GetStudyJson`, `ListStudiesJson`,
+`Storage.CreateStudyJson`, `ImportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
 `AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
 storage handle with `using`. A roundtrip test is available at
 `csharp/SmokeTest`:

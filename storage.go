@@ -68,6 +68,13 @@ func (s *Store) CreateStudy(ctx context.Context, study *Study) error {
 	return useErr(s, func(core *db.Database) error { return core.CreateStudy(ctx, study) })
 }
 
+// ImportEDF imports an EDF/BDF recording as a new study.
+func (s *Store) ImportEDF(ctx context.Context, path string, attrs domain.StudyAttrs) (*Study, error) {
+	return use(s, func(core *db.Database) (*Study, error) {
+		return core.Imports().ImportEDF(ctx, path, attrs)
+	})
+}
+
 func (s *Store) GetStudy(ctx context.Context, studyID string) (*Study, error) {
 	return use(s, func(core *db.Database) (*Study, error) { return core.GetStudy(ctx, studyID) })
 }

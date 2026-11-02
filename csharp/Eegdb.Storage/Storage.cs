@@ -19,6 +19,14 @@ public sealed class Storage : IDisposable
         Check(Native.CreateStudyJson(Handle, json, out var error), error);
     }
 
+    public string ImportEDFJson(string path, string attributesJson = "{}")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentException.ThrowIfNullOrWhiteSpace(attributesJson);
+        Check(Native.ImportEDF(Handle, path, attributesJson, out var result, out var error), error);
+        return DecodeJson(result);
+    }
+
     public void UpdateStudyJson(string json)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
@@ -308,6 +316,10 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_create_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CreateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_import_edf", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ImportEDF(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string attributesJson, out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_update_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int UpdateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);

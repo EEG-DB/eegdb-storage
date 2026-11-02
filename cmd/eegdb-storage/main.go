@@ -240,6 +240,29 @@ func eegdb_storage_create_study_json(id C.uint64_t, payload *C.char, errOut **C.
 	return 0
 }
 
+//export eegdb_storage_import_edf
+func eegdb_storage_import_edf(id C.uint64_t, path *C.char, attrsJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if path == nil || attrsJSON == nil || out == nil {
+		return fail(errOut, errors.New("path, attributes, and result output are required"))
+	}
+	var attrs domain.StudyAttrs
+	if err := json.Unmarshal([]byte(C.GoString(attrsJSON)), &attrs); err != nil {
+		return fail(errOut, fmt.Errorf("parse study attributes: %w", err))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	study, err := s.ImportEDF(context.Background(), C.GoString(path), attrs)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, study)
+}
+
 //export eegdb_storage_update_study_json
 func eegdb_storage_update_study_json(id C.uint64_t, payload *C.char, errOut **C.char) C.int {
 	s, err := lookup(id)

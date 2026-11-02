@@ -31,6 +31,7 @@ class Storage:
         self._lib.eegdb_storage_open.argtypes = [ctypes.c_char_p, ctypes.POINTER(u64), err]
         self._lib.eegdb_storage_close.argtypes = [u64, err]
         self._lib.eegdb_storage_create_study_json.argtypes = [u64, ctypes.c_char_p, err]
+        self._lib.eegdb_storage_import_edf.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_update_study_json.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_delete_study.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_get_study_json.argtypes = [u64, ctypes.c_char_p, err, err]
@@ -47,7 +48,7 @@ class Storage:
             getattr(self._lib, f"eegdb_storage_read_{name}").argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
         self._lib.eegdb_storage_flush.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush"):
+        for function in ("open", "close", "create_study_json", "import_edf", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -88,6 +89,10 @@ class Storage:
         payload = json.dumps(study, ensure_ascii=False).encode("utf-8")
         error = ctypes.c_void_p()
         self._check(self._lib.eegdb_storage_create_study_json(self._id(), payload, ctypes.byref(error)), error)
+
+    def import_edf(self, path, attributes=None):
+        payload = json.dumps(attributes or {}, ensure_ascii=False).encode("utf-8")
+        return self._json_result(self._lib.eegdb_storage_import_edf, os.fsencode(Path(path)), payload)
 
     def update_study(self, study):
         if not study.get("study_id"):
