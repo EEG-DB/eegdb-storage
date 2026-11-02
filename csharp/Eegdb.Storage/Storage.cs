@@ -50,11 +50,52 @@ public sealed class Storage : IDisposable
 
     /// <summary>Exports EDF/BDF in the Study's source format using bounded-memory streaming.</summary>
     public string ExportEDFJson(string studyId, string outputPath)
+        => ExportEDFAsync(studyId, outputPath).GetAwaiter().GetResult();
+
+    public async Task<string> ExportEDFAsync(string studyId, string outputPath,
+        CancellationToken cancellationToken = default, int pollIntervalMilliseconds = 50)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
-        Check(Native.ExportEDF(Handle, studyId, outputPath, out var result, out var error), error);
-        return DecodeJson(result);
+        if (pollIntervalMilliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(pollIntervalMilliseconds));
+        Check(Native.ExportEDFStart(Handle, studyId, outputPath, out var exportId, out var error), error);
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var status = Native.ExportEDFPoll(Handle, exportId, out var result, out var done, out error);
+                if (status != 0) Check(status, error);
+                if (done != 0) return DecodeJson(result);
+                await Task.Delay(pollIntervalMilliseconds, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            await CancelExportAndWait(exportId).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task CancelExportAndWait(ulong exportId)
+    {
+        try
+        {
+            Check(Native.CancelEDFExport(Handle, exportId, out var error), error);
+            while (true)
+            {
+                var status = Native.ExportEDFPoll(Handle, exportId, out var result, out var done, out error);
+                if (result != IntPtr.Zero) Native.Free(result);
+                if (status != 0)
+                {
+                    try { Check(status, error); }
+                    catch { return; }
+                }
+                if (done != 0) return;
+                await Task.Delay(10).ConfigureAwait(false);
+            }
+        }
+        catch { }
     }
 
     public void UpdateStudyJson(string json)
@@ -362,9 +403,15 @@ public sealed class Storage : IDisposable
         internal static extern int CancelEDFImport(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string resumeJobId,
             out IntPtr error);
 
-        [DllImport(Library, EntryPoint = "eegdb_storage_export_edf", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int ExportEDF(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
-            [MarshalAs(UnmanagedType.LPUTF8Str)] string outputPath, out IntPtr result, out IntPtr error);
+        [DllImport(Library, EntryPoint = "eegdb_storage_export_edf_start", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ExportEDFStart(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string outputPath, out ulong exportId, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_export_edf_poll", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ExportEDFPoll(ulong handle, ulong exportId, out IntPtr result, out int done, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_cancel_edf_export", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int CancelEDFExport(ulong handle, ulong exportId, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_update_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int UpdateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);

@@ -3,6 +3,8 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/eegdb/eegdb-storage/pkg/storage"
 	"github.com/eegdb/go-edflib"
@@ -35,6 +37,9 @@ func (exp *EDFExporter) ExportContext(ctx context.Context, study *storage.StudyR
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if outputPath == "" {
+		return nil, fmt.Errorf("output path is required")
+	}
 	if study == nil || study.Study == nil {
 		return nil, fmt.Errorf("study is required")
 	}
@@ -48,8 +53,34 @@ func (exp *EDFExporter) ExportContext(ctx context.Context, study *storage.StudyR
 	if err != nil {
 		return nil, err
 	}
-	if edflib.IsBDF(source) {
-		return exp.exportStreaming(ctx, study, outputPath, WriterFileType(source), true)
+	temp, err := os.CreateTemp(filepath.Dir(outputPath), "."+filepath.Base(outputPath)+".tmp-*")
+	if err != nil {
+		return nil, fmt.Errorf("create temporary export file: %w", err)
 	}
-	return exp.exportStreaming(ctx, study, outputPath, WriterFileType(source), false)
+	tempPath := temp.Name()
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(tempPath)
+		return nil, fmt.Errorf("close temporary export file: %w", err)
+	}
+	if err := os.Remove(tempPath); err != nil {
+		return nil, fmt.Errorf("prepare temporary export path: %w", err)
+	}
+	defer os.Remove(tempPath)
+	var result *ExportResult
+	if edflib.IsBDF(source) {
+		result, err = exp.exportStreaming(ctx, study, tempPath, WriterFileType(source), true)
+	} else {
+		result, err = exp.exportStreaming(ctx, study, tempPath, WriterFileType(source), false)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tempPath, outputPath); err != nil {
+		return nil, fmt.Errorf("publish EDF/BDF export: %w", err)
+	}
+	result.OutputPath = outputPath
+	return result, nil
 }

@@ -6,6 +6,7 @@ import itertools
 import math
 import os
 from pathlib import Path
+import time
 
 
 class StorageError(RuntimeError):
@@ -36,6 +37,9 @@ class Storage:
         self._lib.eegdb_storage_list_edf_import_jobs.argtypes = [u64, err, err]
         self._lib.eegdb_storage_cancel_edf_import.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_export_edf.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_export_edf_start.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(u64), err]
+        self._lib.eegdb_storage_export_edf_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
+        self._lib.eegdb_storage_cancel_edf_export.argtypes = [u64, u64, err]
         self._lib.eegdb_storage_update_study_json.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_delete_study.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_get_study_json.argtypes = [u64, ctypes.c_char_p, err, err]
@@ -52,7 +56,7 @@ class Storage:
             getattr(self._lib, f"eegdb_storage_read_{name}").argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
         self._lib.eegdb_storage_flush.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush"):
+        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -112,9 +116,50 @@ class Storage:
         error = ctypes.c_void_p()
         self._check(self._lib.eegdb_storage_cancel_edf_import(self._id(), resume_job_id.encode("utf-8"), ctypes.byref(error)), error)
 
-    def export_edf(self, study_id, output_path):
-        return self._json_result(self._lib.eegdb_storage_export_edf,
-                                 study_id.encode("utf-8"), os.fsencode(Path(output_path)))
+    def export_edf(self, study_id, output_path, cancel_event=None, poll_interval=0.05):
+        if poll_interval <= 0:
+            raise ValueError("poll_interval must be positive")
+        job_id, error = ctypes.c_uint64(), ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_export_edf_start(
+            self._id(), study_id.encode("utf-8"), os.fsencode(Path(output_path)),
+            ctypes.byref(job_id), ctypes.byref(error)), error)
+        try:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("EDF/BDF export cancelled")
+                result, done, error = ctypes.c_void_p(), ctypes.c_int(), ctypes.c_void_p()
+                status = self._lib.eegdb_storage_export_edf_poll(
+                    self._id(), job_id, ctypes.byref(result), ctypes.byref(done), ctypes.byref(error))
+                if status != 0:
+                    self._check(status, error)
+                if done.value:
+                    try:
+                        return json.loads(ctypes.string_at(result).decode("utf-8"))
+                    finally:
+                        if result.value: self._lib.eegdb_storage_free(result)
+                time.sleep(poll_interval)
+        except BaseException:
+            try:
+                self._cancel_export(job_id.value)
+            except StorageError:
+                pass
+            raise
+
+    def _cancel_export(self, job_id):
+        error = ctypes.c_void_p()
+        status = self._lib.eegdb_storage_cancel_edf_export(self._id(), job_id, ctypes.byref(error))
+        if status != 0:
+            self._check(status, error)
+        while True:
+            result, done, error = ctypes.c_void_p(), ctypes.c_int(), ctypes.c_void_p()
+            status = self._lib.eegdb_storage_export_edf_poll(
+                self._id(), job_id, ctypes.byref(result), ctypes.byref(done), ctypes.byref(error))
+            if result.value: self._lib.eegdb_storage_free(result)
+            if status != 0:
+                try: self._check(status, error)
+                except StorageError: return
+            if done.value: return
+            time.sleep(0.01)
 
     def _import_result(self, function, *args):
         result, error = ctypes.c_void_p(), ctypes.c_void_p()
