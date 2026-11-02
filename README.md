@@ -28,12 +28,15 @@ go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
 ```
 
 The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
+`resume_edf_import`, `list_edf_import_jobs`,
 `update_study_json`, `delete_study`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
 `write_int64`, `read_int64`, and `flush` functions.
-Every function returns `0` on success.
+Functions return `0` on success. `eegdb_storage_import_edf` also returns `1`
+when an interrupted import was saved as a resumable job; other failures return
+`-1`.
 On failure it returns `-1` and sets `errOut` to an allocated UTF-8 string.
 Read buffers and error strings belong to the caller and must be released with
 `eegdb_storage_free`. An empty read returns a null buffer and count zero.
@@ -72,19 +75,28 @@ with Storage("./recording-db") as db:
     print(db.query_events("recording-1", {"code_prefix": "stim-"}))
 
     imported = db.import_edf("./recording.edf", {"lab": "neuro-lab"})
-    print(imported["study_id"])
+    if not imported["complete"]:
+        imported = db.resume_edf_import(imported["resume_job_id"])
+    print(imported["study"]["study_id"])
 ```
 
 `import_edf` detects EDF/BDF from file contents and imports it as a new Study;
-its optional attributes object populates Study attributes. The C# wrapper
-offers the same operation as `ImportEDFJson(path, attributesJson)`.
+its optional attributes object populates Study attributes. It returns an object
+with `study`, `resume_job_id`, and `complete` fields. Use
+`resume_edf_import(resume_job_id)` to continue an incomplete import, and
+`list_edf_import_jobs()` to recover outstanding job IDs after reconnecting.
+Job summaries omit local source paths. The C# wrapper offers the same
+operations as `ImportEDFJson(path, attributesJson)`,
+`ResumeEDFImportJson(resumeJobId)`, and `ListEDFImportJobsJson()`; import and
+resume return the JSON result object.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
 
 C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
-`Storage.CreateStudyJson`, `ImportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
+`Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
+`ListEDFImportJobsJson`, `GetStudyJson`, `ListStudiesJson`,
 `AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
 storage handle with `using`. A roundtrip test is available at
 `csharp/SmokeTest`:

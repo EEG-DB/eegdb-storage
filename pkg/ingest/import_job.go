@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -82,6 +83,36 @@ func LoadImportJob(dataDir, jobID string) (*ImportJob, error) {
 		return nil, fmt.Errorf("parse import job: %w", err)
 	}
 	return &job, nil
+}
+
+// ListImportJobs returns persisted import jobs ordered by creation time.
+func ListImportJobs(dataDir string) ([]*ImportJob, error) {
+	entries, err := os.ReadDir(importJobsDir(dataDir))
+	if os.IsNotExist(err) {
+		return []*ImportJob{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list import jobs: %w", err)
+	}
+	jobs := make([]*ImportJob, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		jobID := strings.TrimSuffix(entry.Name(), ".json")
+		job, err := LoadImportJob(dataDir, jobID)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, job)
+	}
+	sort.Slice(jobs, func(i, j int) bool {
+		if jobs[i].CreatedAt.Equal(jobs[j].CreatedAt) {
+			return jobs[i].JobID < jobs[j].JobID
+		}
+		return jobs[i].CreatedAt.Before(jobs[j].CreatedAt)
+	})
+	return jobs, nil
 }
 
 // DeleteImportJob removes a completed import job file.

@@ -12,6 +12,32 @@ import (
 	"github.com/eegdb/eegdb-storage/pkg/storage"
 )
 
+// ImportJobStatus exposes resumable import progress without revealing local file paths.
+type ImportJobStatus struct {
+	JobID      string    `json:"job_id"`
+	StudyID    string    `json:"study_id"`
+	LastRecord int       `json:"last_record"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// ListImportJobs returns pending EDF/BDF imports in creation order.
+func (s *Imports) ListImportJobs(ctx context.Context) ([]ImportJobStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.operationMu.RLock()
+	defer s.operationMu.RUnlock()
+	jobs, err := ingest.ListImportJobs(s.dataDir)
+	if err != nil {
+		return nil, err
+	}
+	statuses := make([]ImportJobStatus, len(jobs))
+	for i, job := range jobs {
+		statuses[i] = ImportJobStatus{JobID: job.JobID, StudyID: job.StudyID, LastRecord: job.LastRecord, CreatedAt: job.CreatedAt}
+	}
+	return statuses, nil
+}
+
 func (s *Imports) savePartialImportJob(
 	ctx context.Context,
 	filePath, studyID string,

@@ -75,6 +75,20 @@ func (s *Store) ImportEDF(ctx context.Context, path string, attrs domain.StudyAt
 	})
 }
 
+// ResumeEDFImport continues an incomplete EDF/BDF import using its resume job ID.
+func (s *Store) ResumeEDFImport(ctx context.Context, jobID string) (*Study, error) {
+	return use(s, func(core *db.Database) (*Study, error) {
+		return core.Imports().ImportEDFResume(ctx, jobID)
+	})
+}
+
+// ListEDFImportJobs lists resumable EDF/BDF imports, without exposing local file paths.
+func (s *Store) ListEDFImportJobs(ctx context.Context) ([]db.ImportJobStatus, error) {
+	return use(s, func(core *db.Database) ([]db.ImportJobStatus, error) {
+		return core.Imports().ListImportJobs(ctx)
+	})
+}
+
 func (s *Store) GetStudy(ctx context.Context, studyID string) (*Study, error) {
 	return use(s, func(core *db.Database) (*Study, error) { return core.GetStudy(ctx, studyID) })
 }
