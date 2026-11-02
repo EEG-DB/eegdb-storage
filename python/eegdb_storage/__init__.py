@@ -1,0 +1,111 @@
+"""Local EEGDB storage through the native eegdb-storage C ABI."""
+
+import ctypes
+import json
+import os
+from pathlib import Path
+
+
+class StorageError(RuntimeError):
+    pass
+
+
+def _unsigned(value, bits, name):
+    if not isinstance(value, int) or not 0 <= value < 1 << bits:
+        raise ValueError(f"{name} must be an unsigned {bits}-bit integer")
+    return value
+
+
+class Storage:
+    def __init__(self, path, library_path=None):
+        name = "eegdb-storage.dll" if os.name == "nt" else "libeegdb-storage.so"
+        library_path = library_path or os.environ.get("EEGDB_STORAGE_LIB") or name
+        self._lib = ctypes.CDLL(str(library_path))
+        u64 = ctypes.c_uint64
+        u16 = ctypes.c_uint16
+        size = ctypes.c_size_t
+        ptr = ctypes.c_void_p
+        err = ctypes.POINTER(ptr)
+        self._lib.eegdb_storage_open.argtypes = [ctypes.c_char_p, ctypes.POINTER(u64), err]
+        self._lib.eegdb_storage_close.argtypes = [u64, err]
+        self._lib.eegdb_storage_create_study_json.argtypes = [u64, ctypes.c_char_p, err]
+        self._lib.eegdb_storage_write_int16.argtypes = [u64, ctypes.c_char_p, u16, u64, ctypes.POINTER(ctypes.c_int16), size, err]
+        self._lib.eegdb_storage_read_int16.argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
+        self._lib.eegdb_storage_flush.argtypes = [u64, ctypes.c_char_p, err]
+        self._lib.eegdb_storage_free.argtypes = [ptr]
+        for function in ("open", "close", "create_study_json", "write_int16", "read_int16", "flush"):
+            getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
+        self._handle = u64()
+        error = ptr()
+        self._check(self._lib.eegdb_storage_open(os.fsencode(Path(path)), ctypes.byref(self._handle), ctypes.byref(error)), error)
+
+    def _check(self, result, error):
+        if result == 0:
+            return
+        try:
+            message = ctypes.string_at(error).decode("utf-8") if error.value else "storage operation failed"
+        finally:
+            if error.value:
+                self._lib.eegdb_storage_free(error)
+        raise StorageError(message)
+
+    def _id(self):
+        if not self._handle.value:
+            raise StorageError("storage is closed")
+        return self._handle
+
+    def close(self):
+        if not self._handle.value:
+            return
+        handle = self._handle
+        self._handle = ctypes.c_uint64()
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_close(handle, ctypes.byref(error)), error)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def create_study(self, study):
+        if not study.get("study_id"):
+            raise ValueError("study_id is required")
+        payload = json.dumps(study, ensure_ascii=False).encode("utf-8")
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_create_study_json(self._id(), payload, ctypes.byref(error)), error)
+
+    def write_int16(self, study_id, channel_id, start_index, samples):
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        values = list(samples)
+        if any(not isinstance(value, int) or not -32768 <= value <= 32767 for value in values):
+            raise ValueError("samples must contain int16 values")
+        if len(values) > 0:
+            data = (ctypes.c_int16 * len(values))(*values)
+        else:
+            data = None
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_write_int16(self._id(), study_id.encode("utf-8"), channel_id, start_index, data, len(values), ctypes.byref(error)), error)
+
+    def read_int16(self, study_id, channel_id, start_index, end_index):
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        _unsigned(end_index, 64, "end_index")
+        if end_index < start_index:
+            raise ValueError("end_index must be >= start_index")
+        result = ctypes.c_void_p()
+        count = ctypes.c_size_t()
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_read_int16(self._id(), study_id.encode("utf-8"), channel_id, start_index, end_index, ctypes.byref(result), ctypes.byref(count), ctypes.byref(error)), error)
+        try:
+            if not count.value:
+                return []
+            return list(ctypes.cast(result, ctypes.POINTER(ctypes.c_int16 * count.value)).contents)
+        finally:
+            if result.value:
+                self._lib.eegdb_storage_free(result)
+
+    def flush(self, study_id):
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_flush(self._id(), study_id.encode("utf-8"), ctypes.byref(error)), error)

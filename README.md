@@ -20,10 +20,30 @@ Index ranges use `[start, end)` semantics. Callers must close a handle before
 reusing its directory in another process. The generated `.h` file is the
 authoritative declaration for Python ctypes and C# P/Invoke bindings.
 
+Python usage (set `PYTHONPATH=python` and `EEGDB_STORAGE_LIB` to the built
+library path):
+
+```python
+from eegdb_storage import Storage
+
+with Storage("./recording-db") as db:
+    db.create_study({
+        "study_id": "recording-1", "name": "Recording 1",
+        "channels": [{"channel_id": 0, "label": "C3", "sample_rate": 256, "data_type": 1}],
+    })
+    db.write_int16("recording-1", 0, 0, [1, 2, 3])
+    db.flush("recording-1")
+    print(db.read_int16("recording-1", 0, 0, 3))
+```
+
+Run the integration test with
+`PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
+
 This is an intermediate extraction stage. The module currently depends on
 `github.com/eegdb/eegdb` and uses the adjacent source trees through local
 `replace` directives. Copying this module alone into another checkout will
-not build yet. Python and C# convenience packages are not yet implemented.
+not build yet. The Python wrapper currently supports int16 samples; a C#
+convenience package and other sample types are not yet implemented.
 
 Next migration stages: move domain and SSTable format, WAL/MemTable, metadata
 and database orchestration into this module; remove authentication and audit
