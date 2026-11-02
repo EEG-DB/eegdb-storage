@@ -18,6 +18,8 @@ Account persistence records shared with the server authentication layer live
 in `pkg/accountdata`; the storage module no longer imports server auth types.
 Shared logging settings, timing and metrics live in `pkg/logging`; the server
 logging package forwards to them while retaining access and audit log outputs.
+The database facade's supporting import, query, quality, cold-storage,
+maintenance, ID and audit packages have also moved into this module.
 
 Build the native library and generated C header on Ubuntu:
 
