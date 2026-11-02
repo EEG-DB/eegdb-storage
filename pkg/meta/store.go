@@ -10,7 +10,7 @@ import (
 	sqliteinfra "github.com/eegdb/eegdb-storage/internal/sqlite"
 	"github.com/eegdb/eegdb-storage/pkg/domain"
 	"github.com/eegdb/eegdb-storage/pkg/errdefs"
-	"github.com/eegdb/eegdb/pkg/logging"
+	"github.com/eegdb/eegdb-storage/pkg/logging"
 	"github.com/eegdb/eegdb-storage/pkg/storage"
 )
 

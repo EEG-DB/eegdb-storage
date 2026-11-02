@@ -16,6 +16,8 @@ SQLite infrastructure and the metadata catalog now live in `internal/sqlite`
 and `pkg/meta`.
 Account persistence records shared with the server authentication layer live
 in `pkg/accountdata`; the storage module no longer imports server auth types.
+Shared logging settings, timing and metrics live in `pkg/logging`; the server
+logging package forwards to them while retaining access and audit log outputs.
 
 Build the native library and generated C header on Ubuntu:
 
