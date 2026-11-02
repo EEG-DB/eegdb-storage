@@ -1,6 +1,10 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace Eegdb.Storage;
+
+public sealed record ExportProgress(ulong JobId, string Stage, ulong Completed, ulong Total,
+    bool Done, bool CancelRequested, string? Error);
 
 public sealed class Storage : IDisposable
 {
@@ -53,17 +57,31 @@ public sealed class Storage : IDisposable
         => ExportEDFAsync(studyId, outputPath).GetAwaiter().GetResult();
 
     public async Task<string> ExportEDFAsync(string studyId, string outputPath,
-        CancellationToken cancellationToken = default, int pollIntervalMilliseconds = 50)
+        CancellationToken cancellationToken = default, int pollIntervalMilliseconds = 50,
+        IProgress<ExportProgress>? progress = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
         if (pollIntervalMilliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(pollIntervalMilliseconds));
         Check(Native.ExportEDFStart(Handle, studyId, outputPath, out var exportId, out var error), error);
+        ExportProgress? lastProgress = null;
         try
         {
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (progress is not null)
+                {
+                    Check(Native.ExportEDFStatus(Handle, exportId, out var statusJson, out error), error);
+                    var json = DecodeJson(statusJson);
+                    var progressStatus = JsonSerializer.Deserialize<ExportProgress>(json,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (progressStatus is not null && progressStatus != lastProgress)
+                    {
+                        progress.Report(progressStatus);
+                        lastProgress = progressStatus;
+                    }
+                }
                 var status = Native.ExportEDFPoll(Handle, exportId, out var result, out var done, out error);
                 if (status != 0) Check(status, error);
                 if (done != 0) return DecodeJson(result);
@@ -409,6 +427,9 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_export_edf_poll", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ExportEDFPoll(ulong handle, ulong exportId, out IntPtr result, out int done, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_export_edf_status", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ExportEDFStatus(ulong handle, ulong exportId, out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_cancel_edf_export", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CancelEDFExport(ulong handle, ulong exportId, out IntPtr error);

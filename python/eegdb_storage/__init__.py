@@ -39,6 +39,7 @@ class Storage:
         self._lib.eegdb_storage_export_edf.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_export_edf_start.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(u64), err]
         self._lib.eegdb_storage_export_edf_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
+        self._lib.eegdb_storage_export_edf_status.argtypes = [u64, u64, err, err]
         self._lib.eegdb_storage_cancel_edf_export.argtypes = [u64, u64, err]
         self._lib.eegdb_storage_update_study_json.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_delete_study.argtypes = [u64, ctypes.c_char_p, err]
@@ -56,7 +57,7 @@ class Storage:
             getattr(self._lib, f"eegdb_storage_read_{name}").argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
         self._lib.eegdb_storage_flush.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush"):
+        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -116,7 +117,7 @@ class Storage:
         error = ctypes.c_void_p()
         self._check(self._lib.eegdb_storage_cancel_edf_import(self._id(), resume_job_id.encode("utf-8"), ctypes.byref(error)), error)
 
-    def export_edf(self, study_id, output_path, cancel_event=None, poll_interval=0.05):
+    def export_edf(self, study_id, output_path, cancel_event=None, poll_interval=0.05, progress_callback=None):
         if poll_interval <= 0:
             raise ValueError("poll_interval must be positive")
         job_id, error = ctypes.c_uint64(), ctypes.c_void_p()
@@ -124,9 +125,21 @@ class Storage:
             self._id(), study_id.encode("utf-8"), os.fsencode(Path(output_path)),
             ctypes.byref(job_id), ctypes.byref(error)), error)
         try:
+            previous_status = None
             while True:
                 if cancel_event is not None and cancel_event.is_set():
                     raise InterruptedError("EDF/BDF export cancelled")
+                if progress_callback is not None:
+                    status_json, status_error = ctypes.c_void_p(), ctypes.c_void_p()
+                    self._check(self._lib.eegdb_storage_export_edf_status(
+                        self._id(), job_id, ctypes.byref(status_json), ctypes.byref(status_error)), status_error)
+                    try:
+                        status = json.loads(ctypes.string_at(status_json).decode("utf-8"))
+                    finally:
+                        if status_json.value: self._lib.eegdb_storage_free(status_json)
+                    if status != previous_status:
+                        progress_callback(status)
+                        previous_status = status
                 result, done, error = ctypes.c_void_p(), ctypes.c_int(), ctypes.c_void_p()
                 status = self._lib.eegdb_storage_export_edf_poll(
                     self._id(), job_id, ctypes.byref(result), ctypes.byref(done), ctypes.byref(error))

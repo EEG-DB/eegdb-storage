@@ -18,6 +18,7 @@ import (
 
 	storage "github.com/eegdb/eegdb-storage"
 	"github.com/eegdb/eegdb-storage/pkg/domain"
+	"github.com/eegdb/eegdb-storage/pkg/ingest"
 )
 
 var handles = struct {
@@ -33,11 +34,14 @@ var edbHandles = struct {
 }{readers: make(map[uint64]*storage.EDBReader)}
 
 type exportJob struct {
-	owner  uint64
-	cancel context.CancelFunc
-	done   chan struct{}
-	result *storage.ExportResult
-	err    error
+	mu              sync.Mutex
+	owner           uint64
+	cancel          context.CancelFunc
+	done            chan struct{}
+	result          *storage.ExportResult
+	err             error
+	progress        ingest.ExportProgress
+	cancelRequested bool
 }
 
 var exports = struct {
@@ -387,11 +391,61 @@ func eegdb_storage_export_edf_start(id C.uint64_t, studyID *C.char, outputPath *
 	exports.Unlock()
 	handles.Unlock()
 	*outJobID = C.uint64_t(jobID)
+	ctx = ingest.WithExportProgress(ctx, func(progress ingest.ExportProgress) {
+		job.mu.Lock()
+		job.progress = progress
+		job.mu.Unlock()
+	})
 	go func() {
 		job.result, job.err = s.ExportEDF(ctx, studyIDValue, outputPathValue)
 		close(job.done)
 	}()
 	return 0
+}
+
+//export eegdb_storage_export_edf_status
+func eegdb_storage_export_edf_status(id C.uint64_t, exportID C.uint64_t, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if out == nil {
+		return fail(errOut, errors.New("status output is required"))
+	}
+	exports.Lock()
+	job := exports.jobs[uint64(exportID)]
+	if job == nil || job.owner != uint64(id) {
+		exports.Unlock()
+		return fail(errOut, errors.New("invalid export job"))
+	}
+	exports.Unlock()
+	job.mu.Lock()
+	status := struct {
+		JobID           uint64 `json:"job_id"`
+		Stage           string `json:"stage"`
+		Completed       uint64 `json:"completed"`
+		Total           uint64 `json:"total"`
+		Done            bool   `json:"done"`
+		CancelRequested bool   `json:"cancel_requested"`
+		Error           string `json:"error,omitempty"`
+	}{JobID: uint64(exportID), Stage: job.progress.Stage, Completed: job.progress.Completed,
+		Total: job.progress.Total, CancelRequested: job.cancelRequested}
+	job.mu.Unlock()
+	select {
+	case <-job.done:
+		status.Done = true
+		if job.err != nil {
+			status.Error = job.err.Error()
+			if errors.Is(job.err, context.Canceled) {
+				status.Stage = "cancelled"
+			} else {
+				status.Stage = "failed"
+			}
+		} else {
+			status.Stage = "completed"
+		}
+	default:
+	}
+	return jsonResult(out, errOut, status)
 }
 
 //export eegdb_storage_export_edf_poll
@@ -438,6 +492,9 @@ func eegdb_storage_cancel_edf_export(id C.uint64_t, exportID C.uint64_t, errOut 
 		return fail(errOut, errors.New("invalid export job"))
 	}
 	cancel := job.cancel
+	job.mu.Lock()
+	job.cancelRequested = true
+	job.mu.Unlock()
 	exports.Unlock()
 	cancel()
 	return 0

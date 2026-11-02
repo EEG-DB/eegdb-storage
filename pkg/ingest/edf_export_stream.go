@@ -66,6 +66,8 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 
 	refs := append([]domain.SSTableRef(nil), study.SSTableFiles...)
 	sort.SliceStable(refs, func(i, j int) bool { return domain.SSTableRefLess(refs[i], refs[j]) })
+	var spooled uint64
+	reportExportProgress(ctx, ExportProgress{Stage: "spooling"})
 	for _, ref := range refs {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -106,6 +108,8 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 						return nil, fmt.Errorf("spool channel %d: %w", channel.ChannelID, err)
 					}
 				}
+				spooled += end - start
+				reportExportProgress(ctx, ExportProgress{Stage: "spooling", Completed: spooled})
 				start = end
 			}
 		}
@@ -149,6 +153,7 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 	if numRecords > uint64(1<<63-1)/uint64(signals[0].SamplesPerRecord) {
 		return nil, fmt.Errorf("exported sample count exceeds int64 range")
 	}
+	reportExportProgress(ctx, ExportProgress{Stage: "writing", Total: numRecords})
 	w, err := edflib.CreateWriter(outputPath, fileType, len(study.Channels))
 	if err != nil {
 		return nil, fmt.Errorf("create writer: %w", err)
@@ -193,6 +198,7 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 					return nil, fmt.Errorf("write BDF data record %d signal %d: %w", record, i, err)
 				}
 			}
+			reportExportProgress(ctx, ExportProgress{Stage: "writing", Completed: record + 1, Total: numRecords})
 			continue
 		}
 		recordSamples := make([][]int16, len(study.Channels))
@@ -206,8 +212,10 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 		if err := w.WriteRecord(recordSamples); err != nil {
 			return nil, fmt.Errorf("write data record %d: %w", record, err)
 		}
+		reportExportProgress(ctx, ExportProgress{Stage: "writing", Completed: record + 1, Total: numRecords})
 	}
 
+	reportExportProgress(ctx, ExportProgress{Stage: "finalizing", Completed: numRecords, Total: numRecords})
 	startUS := startTime.UnixMicro()
 	for _, event := range study.Events {
 		onsetUS := event.Onset - startUS

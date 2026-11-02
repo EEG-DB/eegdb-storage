@@ -27,6 +27,27 @@ type ExportResult struct {
 	SourceFileFormat string `json:"source_file_format"` // format written (edfplus|bdfplus|...)
 }
 
+// ExportProgress describes the current export stage. Total is zero when the
+// stage has no known total (for example while spooling SSTable windows).
+type ExportProgress struct {
+	Stage     string `json:"stage"`
+	Completed uint64 `json:"completed"`
+	Total     uint64 `json:"total"`
+}
+
+type exportProgressKey struct{}
+
+// WithExportProgress attaches a progress callback to an export context.
+func WithExportProgress(ctx context.Context, callback func(ExportProgress)) context.Context {
+	return context.WithValue(ctx, exportProgressKey{}, callback)
+}
+
+func reportExportProgress(ctx context.Context, progress ExportProgress) {
+	if callback, ok := ctx.Value(exportProgressKey{}).(func(ExportProgress)); ok && callback != nil {
+		callback(progress)
+	}
+}
+
 // Export writes a study to disk using the format detected at import (go-edflib FileType), not the filename.
 func (exp *EDFExporter) Export(study *storage.StudyRecord, outputPath string) (*ExportResult, error) {
 	return exp.ExportContext(context.Background(), study, outputPath)
@@ -34,6 +55,7 @@ func (exp *EDFExporter) Export(study *storage.StudyRecord, outputPath string) (*
 
 // ExportContext streams sample windows from SSTables and checks cancellation between windows.
 func (exp *EDFExporter) ExportContext(ctx context.Context, study *storage.StudyRecord, outputPath string) (*ExportResult, error) {
+	reportExportProgress(ctx, ExportProgress{Stage: "preparing"})
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -82,5 +104,6 @@ func (exp *EDFExporter) ExportContext(ctx context.Context, study *storage.StudyR
 		return nil, fmt.Errorf("publish EDF/BDF export: %w", err)
 	}
 	result.OutputPath = outputPath
+	reportExportProgress(ctx, ExportProgress{Stage: "completed", Completed: uint64(result.NumRecords), Total: uint64(result.NumRecords)})
 	return result, nil
 }

@@ -30,7 +30,7 @@ go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
 The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `resume_edf_import`, `list_edf_import_jobs`,
 `cancel_edf_import`, `export_edf`, `export_edf_start`, `export_edf_poll`,
-`cancel_edf_export`, `update_study_json`, `delete_study`,
+`export_edf_status`, `cancel_edf_export`, `update_study_json`, `delete_study`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
@@ -94,13 +94,15 @@ Job summaries omit local source paths. The C# wrapper offers the same
 operations as `ImportEDFJson(path, attributesJson)`,
 `ResumeEDFImportJson(resumeJobId)`, `ListEDFImportJobsJson()`, and
 `CancelEDFImport(resumeJobId)`, plus `ExportEDFJson(studyId, outputPath)` and
-cancellable `ExportEDFAsync(studyId, outputPath, cancellationToken)`.
+cancellable `ExportEDFAsync(studyId, outputPath, cancellationToken, progress)`.
 Import and resume return the JSON result object; export returns its output
 path and record counts.
 
-Python's `export_edf` accepts an optional `threading.Event` as `cancel_event`;
-setting the event cancels the export and waits for temporary files to be
-removed. C# cancellation also waits for export cleanup before completing.
+Python's `export_edf` accepts an optional `threading.Event` as `cancel_event`
+and `progress_callback(status)` for status dictionaries. C# accepts
+`IProgress<ExportProgress>`. Progress stages include `preparing`, `spooling`,
+`writing`, `finalizing`, `completed`, `cancelled`, and `failed`; `total` is zero
+when a stage has no known total. Cancellation waits for temporary-file cleanup.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
