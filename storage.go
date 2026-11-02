@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/eegdb/eegdb/pkg/db"
-	"github.com/eegdb/eegdb/pkg/domain"
+	"github.com/eegdb/eegdb-storage/pkg/domain"
 )
 
 type Study = domain.Study

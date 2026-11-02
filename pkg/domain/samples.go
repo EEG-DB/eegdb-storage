@@ -1,0 +1,88 @@
+package domain
+
+import "fmt"
+
+// SampleBatch is a tagged, contiguous block of samples. Exactly one values
+// field must match DataType.
+type SampleBatch struct {
+	DataType uint8
+	Int16    []int16
+	Int24    []int32
+	Float32  []float32
+	Float64  []float64
+	Int64    []int64
+}
+
+// NewSampleBatch validates decoded protocol data and builds a typed batch.
+func NewSampleBatch(dataType uint8, values any) (SampleBatch, error) {
+	batch := SampleBatch{DataType: dataType}
+	switch dataType {
+	case DataTypeADC_RAW_INT16:
+		batch.Int16, _ = values.([]int16)
+	case DataTypeADC_RAW_INT24:
+		batch.Int24, _ = values.([]int32)
+	case DataTypeFLOAT32:
+		batch.Float32, _ = values.([]float32)
+	case DataTypeFLOAT64:
+		batch.Float64, _ = values.([]float64)
+	case DataTypeINT64:
+		batch.Int64, _ = values.([]int64)
+	default:
+		return SampleBatch{}, fmt.Errorf("unsupported sample data type: %d", dataType)
+	}
+	if err := batch.Validate(); err != nil {
+		return SampleBatch{}, err
+	}
+	return batch, nil
+}
+
+// Validate enforces the tagged-union invariant.
+func (b SampleBatch) Validate() error {
+	count := b.Count()
+	populated := 0
+	for _, length := range []int{len(b.Int16), len(b.Int24), len(b.Float32), len(b.Float64), len(b.Int64)} {
+		if length > 0 {
+			populated++
+		}
+	}
+	if count == 0 || populated != 1 {
+		return fmt.Errorf("sample values do not match data type %d", b.DataType)
+	}
+	return nil
+}
+
+// Count returns the number of samples in the batch.
+func (b SampleBatch) Count() int {
+	switch b.DataType {
+	case DataTypeADC_RAW_INT16:
+		return len(b.Int16)
+	case DataTypeADC_RAW_INT24:
+		return len(b.Int24)
+	case DataTypeFLOAT32:
+		return len(b.Float32)
+	case DataTypeFLOAT64:
+		return len(b.Float64)
+	case DataTypeINT64:
+		return len(b.Int64)
+	default:
+		return 0
+	}
+}
+
+// Values returns the concrete slice for storage codecs.
+func (b SampleBatch) Values() any {
+	switch b.DataType {
+	case DataTypeADC_RAW_INT16:
+		return b.Int16
+	case DataTypeADC_RAW_INT24:
+		return b.Int24
+	case DataTypeFLOAT32:
+		return b.Float32
+	case DataTypeFLOAT64:
+		return b.Float64
+	case DataTypeINT64:
+		return b.Int64
+	default:
+		return nil
+	}
+}
