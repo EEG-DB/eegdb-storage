@@ -30,35 +30,43 @@ transactional snapshot.
 - Compactions for one Study are serialized with each other and with export.
   Writes may continue during compaction. The compaction result atomically
   replaces its source references in metadata; retired files are left for
-  delayed garbage collection.
+  delayed garbage collection. Signal reads hold a shared SSTable read gate, so
+  GC waits for active file reads before physically removing retired files.
 - Queries return the latest-write-wins merge for the memory and SSTable
   generations they observe. They do not hold a database-wide or multi-channel
   snapshot while reading.
 
 ## Export, deletion, and lifecycle
 
-- EDF/BDF export serializes with compaction for the same Study and flushes
-  before reading SSTables. It does not exclude concurrent writes. Data written
-  while export runs may be absent from the output; export is not a point-in-time
-  snapshot.
+- EDF/BDF export serializes with compaction for the same Study, acquires the
+  database-wide exclusive operation lock, and flushes before reading SSTables.
+  No operation-lock-coordinated mutations, including writes to any Study, can
+  run during export. This gives export a stable storage view, at the cost of
+  pausing unrelated writes.
 - Study deletion excludes writes and compaction while it flushes and logically
-  deletes the Study. Signal queries do not currently take that same operation
-  lock, so a query overlapping deletion may finish against the previous data
-  or return an error. New queries after deletion report the missing Study.
-- Closing the database waits for operations that hold the database operation
-  lock. Signal queries do not currently hold that lock for their full read.
+  deletes the Study. It also takes the exclusive SSTable read gate, so signal
+  file reads already in progress finish before deletion proceeds. A query that
+  reaches the database during deletion may return a missing-Study error.
+- Closing the database waits for operations using the operation lock and for
+  in-flight signal reads before closing files and metadata storage.
 - Individual metadata operations use SQLite transaction boundaries. There is
   no transaction spanning signal writes, events, quality annotations, or
   updates to multiple Studies.
 
 ## Caller guidance
 
-Use one writer order per Study when deterministic overwrite order matters. Do
-not use EDF/BDF export as a snapshot while writers are active. If an application
-needs a frozen multi-channel view, pause its writers and wait for them to
-complete before reading or exporting.
+Use one writer order per Study when deterministic overwrite order matters.
+EDF/BDF export provides a stable signal and metadata view by pausing
+operation-lock-coordinated mutations, including writes to unrelated Studies.
+If an application needs a
+multi-channel snapshot through separate query calls, pause its writers and wait
+for them to complete before starting those reads.
 
-The current implementation does not pin SSTable files for the duration of a
-query. Delayed GC protects ordinary short reads, but a query that runs longer
-than the configured GC grace period can race physical deletion of a retired
-file. Reader pinning and explicit snapshot handles are future hardening work.
+The SSTable read gate protects active signal queries, integrity scans, and
+exports from physical GC. It is database-wide, so a long read delays GC for
+every Study. Query results across multiple channels or separate calls are not
+one shared snapshot.
+
+When an operation needs both coordination locks, acquire the database
+operation lock before the SSTable read gate. Export and compaction acquire the
+Study's compaction lock before the database operation lock.

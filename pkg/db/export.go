@@ -18,8 +18,11 @@ func (db *Database) ExportEDF(ctx context.Context, studyID, outputPath string) (
 	studyLock := db.maintenance.compactionLock(studyID)
 	studyLock.Lock()
 	defer studyLock.Unlock()
-	db.opMu.RLock()
-	defer db.opMu.RUnlock()
+	// Export uses a stable SSTable set and excludes writes for its duration.
+	db.opMu.Lock()
+	defer db.opMu.Unlock()
+	db.sstableReadMu.RLock()
+	defer db.sstableReadMu.RUnlock()
 	if err := db.FlushMemTable(ctx, studyID); err != nil {
 		return nil, fmt.Errorf("flush before export: %w", err)
 	}

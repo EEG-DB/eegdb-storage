@@ -39,15 +39,17 @@ type Database struct {
 	sstableFiles sstable.FileStore
 	logger       *slog.Logger
 	opMu         sync.RWMutex
-	closeOnce    sync.Once
-	closeErr     error
-	background   backgroundWorkers
-	runtime      *Runtime
-	maintenance  *Maintenance
-	events       *Events
-	quality      *Quality
-	imports      *Imports
-	signalReads  *signalReadEngine
+	// sstableReadMu prevents GC, deletion, or close from unlinking files used by readers.
+	sstableReadMu sync.RWMutex
+	closeOnce     sync.Once
+	closeErr      error
+	background    backgroundWorkers
+	runtime       *Runtime
+	maintenance   *Maintenance
+	events        *Events
+	quality       *Quality
+	imports       *Imports
+	signalReads   *signalReadEngine
 }
 
 // Open opens or creates a database at the given path.
@@ -117,6 +119,7 @@ func Open(opts Options) (result *Database, err error) {
 		}
 	}()
 	db.signalReads = &signalReadEngine{
+		sstableReadMu: &db.sstableReadMu,
 		snapshotMemory: func(studyID string, channelID uint16) []domain.ColumnChunk {
 			var chunks []domain.ColumnChunk
 			for _, table := range db.memtables.GetMemTables(studyID) {
@@ -142,7 +145,7 @@ func Open(opts Options) (result *Database, err error) {
 		memtables:  db.memtables,
 		auditLog:   opts.AuditLogger,
 	}
-	db.events = &Events{store: store}
+	db.events = &Events{store: store, operationMu: &db.opMu}
 	db.quality = &Quality{
 		store:               store,
 		operationMu:         &db.opMu,
@@ -166,6 +169,7 @@ func Open(opts Options) (result *Database, err error) {
 		sstableFiles:             db.sstableFiles,
 		logger:                   db.logger,
 		operationMu:              &db.opMu,
+		sstableReadMu:            &db.sstableReadMu,
 		gcGracePeriod:            opts.GCGracePeriod,
 		retentionDays:            opts.RetentionDays,
 		compactBlockCodec:        opts.CompactBlockCodec,
@@ -250,6 +254,8 @@ func (db *Database) closeResources(flush bool) error {
 
 	db.opMu.Lock()
 	defer db.opMu.Unlock()
+	db.sstableReadMu.Lock()
+	defer db.sstableReadMu.Unlock()
 
 	if db.memtables != nil {
 		db.memtables.StopBackgroundFlush()

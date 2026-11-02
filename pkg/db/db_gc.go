@@ -39,6 +39,14 @@ func (db *Database) stopBackgroundGC() {
 
 // RunStorageGC removes tombstoned SSTable files whose grace period has elapsed.
 func (m *Maintenance) RunStorageGC(ctx context.Context) error {
+	if m.operationMu != nil {
+		m.operationMu.Lock()
+		defer m.operationMu.Unlock()
+	}
+	if m.sstableReadMu != nil {
+		m.sstableReadMu.Lock()
+		defer m.sstableReadMu.Unlock()
+	}
 	cutoff := time.Now().UTC().Add(-m.gcGracePeriod)
 	paths, err := m.store.ListPendingGCBefore(ctx, cutoff)
 	if err != nil {

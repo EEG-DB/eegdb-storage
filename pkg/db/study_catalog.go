@@ -167,6 +167,8 @@ func (db *Database) DeleteStudy(ctx context.Context, studyID string) error {
 	}
 	db.opMu.Lock()
 	defer db.opMu.Unlock()
+	db.sstableReadMu.Lock()
+	defer db.sstableReadMu.Unlock()
 	_, err := db.store.Get(ctx, studyID)
 	if err == nil {
 		if err := db.FlushMemTable(ctx, studyID); err != nil {

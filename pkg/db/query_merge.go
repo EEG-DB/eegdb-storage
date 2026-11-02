@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/eegdb/eegdb-storage/pkg/domain"
 )
@@ -14,6 +15,7 @@ type channelChunkReader interface {
 }
 
 type signalReadEngine struct {
+	sstableReadMu     *sync.RWMutex
 	snapshotMemory    func(studyID string, channelID uint16) []domain.ColumnChunk
 	loadSSTableRefs   func(context.Context, string) ([]domain.SSTableRef, error)
 	openSSTableReader func(context.Context, domain.SSTableRef) (channelChunkReader, error)
@@ -23,6 +25,12 @@ type signalReadEngine struct {
 // them in this order gives retries in newer SSTables/MemTables last-write-wins
 // behavior while retaining each chunk's real sample indices.
 func (r *signalReadEngine) collectChannelChunks(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]domain.ColumnChunk, error) {
+	// Hold the read gate through the manifest lookup and every SSTable read so
+	// GC cannot unlink a generation after it has been selected by this query.
+	if r.sstableReadMu != nil {
+		r.sstableReadMu.RLock()
+		defer r.sstableReadMu.RUnlock()
+	}
 	if startIndex >= endIndex {
 		return nil, nil
 	}

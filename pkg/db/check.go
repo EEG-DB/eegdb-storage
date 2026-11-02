@@ -24,6 +24,10 @@ func (m *Maintenance) CheckWithOptions(ctx context.Context, opts maintenance.Che
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if m.sstableReadMu != nil {
+		m.sstableReadMu.RLock()
+		defer m.sstableReadMu.RUnlock()
+	}
 	res := &maintenance.CheckResult{OK: true}
 	referenced := make(map[string]struct{})
 

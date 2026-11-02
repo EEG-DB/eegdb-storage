@@ -11,6 +11,8 @@ func (s *Events) AppendEvents(ctx context.Context, studyID string, events []doma
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	s.operationMu.RLock()
+	defer s.operationMu.RUnlock()
 	return s.store.AppendEvents(ctx, studyID, events)
 }
 
@@ -19,6 +21,8 @@ func (s *Events) ReplaceEvents(ctx context.Context, studyID string, events []dom
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	s.operationMu.RLock()
+	defer s.operationMu.RUnlock()
 	return s.store.ReplaceEvents(ctx, studyID, events)
 }
 
@@ -27,6 +31,8 @@ func (s *Events) ReplaceEventsBySource(ctx context.Context, studyID, source stri
 	if source == "" {
 		return errdefs.InvalidArgument("source is required")
 	}
+	s.operationMu.RLock()
+	defer s.operationMu.RUnlock()
 	return s.store.ReplaceEventsBySource(ctx, studyID, source, events)
 }
 
@@ -36,6 +42,8 @@ func (s *Events) ReplaceEventsBySourceAlgorithm(ctx context.Context, studyID, so
 	if source == "" || algorithm == "" || version == "" {
 		return errdefs.InvalidArgument("source, algorithm, and version are required")
 	}
+	s.operationMu.RLock()
+	defer s.operationMu.RUnlock()
 	return s.store.ReplaceEventsBySourceAlgorithm(ctx, studyID, source, algorithm, version, events)
 }
 
@@ -44,6 +52,8 @@ func (s *Events) QueryEvents(ctx context.Context, studyID string, filter domain.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	s.operationMu.RLock()
+	defer s.operationMu.RUnlock()
 	if err := s.store.RequireStudy(ctx, studyID); err != nil {
 		return nil, err
 	}

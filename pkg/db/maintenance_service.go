@@ -24,6 +24,7 @@ type Maintenance struct {
 	sstableFiles             sstable.FileStore
 	logger                   *slog.Logger
 	operationMu              *sync.RWMutex
+	sstableReadMu            *sync.RWMutex
 	compactionMu             sync.Mutex
 	studyCompactionLocks     map[string]*sync.Mutex
 	gcGracePeriod            time.Duration
