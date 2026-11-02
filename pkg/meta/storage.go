@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/eegdb/eegdb-storage/pkg/domain"
-	"github.com/eegdb/eegdb/pkg/errdefs"
+	"github.com/eegdb/eegdb-storage/pkg/errdefs"
 )
 
 // PublishSSTable atomically attaches an SSTable and advances the study high-water marks.

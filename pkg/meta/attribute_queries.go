@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/eegdb/eegdb-storage/pkg/domain"
-	"github.com/eegdb/eegdb/pkg/errdefs"
+	"github.com/eegdb/eegdb-storage/pkg/errdefs"
 	"github.com/eegdb/eegdb/pkg/logging"
 )
 
