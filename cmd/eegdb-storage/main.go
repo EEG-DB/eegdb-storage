@@ -328,6 +328,25 @@ func eegdb_storage_cancel_edf_import(id C.uint64_t, jobID *C.char, errOut **C.ch
 	return 0
 }
 
+//export eegdb_storage_export_edf
+func eegdb_storage_export_edf(id C.uint64_t, studyID *C.char, outputPath *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if studyID == nil || outputPath == nil || out == nil {
+		return fail(errOut, errors.New("study ID, output path, and result output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	result, err := s.ExportEDF(context.Background(), C.GoString(studyID), C.GoString(outputPath))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, result)
+}
+
 //export eegdb_storage_update_study_json
 func eegdb_storage_update_study_json(id C.uint64_t, payload *C.char, errOut **C.char) C.int {
 	s, err := lookup(id)

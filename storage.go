@@ -11,6 +11,7 @@ import (
 
 	"github.com/eegdb/eegdb-storage/pkg/db"
 	"github.com/eegdb/eegdb-storage/pkg/domain"
+	"github.com/eegdb/eegdb-storage/pkg/ingest"
 )
 
 type Study = domain.Study
@@ -18,6 +19,7 @@ type Channel = domain.ChannelDef
 type Event = domain.Event
 type SampleBatch = domain.SampleBatch
 type QueryEventsFilter = domain.QueryEventsFilter
+type ExportResult = ingest.ExportResult
 
 // Store owns one local EEGDB data directory. Close releases all resources.
 type Store struct {
@@ -72,6 +74,13 @@ func (s *Store) CreateStudy(ctx context.Context, study *Study) error {
 func (s *Store) ImportEDF(ctx context.Context, path string, attrs domain.StudyAttrs) (*Study, error) {
 	return use(s, func(core *db.Database) (*Study, error) {
 		return core.Imports().ImportEDF(ctx, path, attrs)
+	})
+}
+
+// ExportEDF writes a Study to EDF/BDF using its source file format.
+func (s *Store) ExportEDF(ctx context.Context, studyID, outputPath string) (*ExportResult, error) {
+	return use(s, func(core *db.Database) (*ExportResult, error) {
+		return core.ExportEDF(ctx, studyID, outputPath)
 	})
 }
 

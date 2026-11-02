@@ -48,6 +48,15 @@ public sealed class Storage : IDisposable
         Check(Native.CancelEDFImport(Handle, resumeJobId, out var error), error);
     }
 
+    /// <summary>Exports EDF/BDF in the Study's source format using bounded-memory streaming.</summary>
+    public string ExportEDFJson(string studyId, string outputPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        Check(Native.ExportEDF(Handle, studyId, outputPath, out var result, out var error), error);
+        return DecodeJson(result);
+    }
+
     public void UpdateStudyJson(string json)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
@@ -352,6 +361,10 @@ public sealed class Storage : IDisposable
         [DllImport(Library, EntryPoint = "eegdb_storage_cancel_edf_import", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CancelEDFImport(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string resumeJobId,
             out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_export_edf", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ExportEDF(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string outputPath, out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_update_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int UpdateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);

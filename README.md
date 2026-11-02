@@ -29,7 +29,7 @@ go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
 
 The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `resume_edf_import`, `list_edf_import_jobs`,
-`update_study_json`, `delete_study`,
+`cancel_edf_import`, `export_edf`, `update_study_json`, `delete_study`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
@@ -78,6 +78,7 @@ with Storage("./recording-db") as db:
     if not imported["complete"]:
         imported = db.resume_edf_import(imported["resume_job_id"])
     print(imported["study"]["study_id"])
+    print(db.export_edf(imported["study"]["study_id"], "./recording.edf"))
 ```
 
 `import_edf` detects EDF/BDF from file contents and imports it as a new Study;
@@ -91,7 +92,9 @@ It also removes a temporary source file when the import job owns that file.
 Job summaries omit local source paths. The C# wrapper offers the same
 operations as `ImportEDFJson(path, attributesJson)`,
 `ResumeEDFImportJson(resumeJobId)`, `ListEDFImportJobsJson()`, and
-`CancelEDFImport(resumeJobId)`; import and resume return the JSON result object.
+`CancelEDFImport(resumeJobId)`, plus `ExportEDFJson(studyId, outputPath)`.
+Import and resume return the JSON result object; export returns its output
+path and record counts.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
@@ -99,7 +102,7 @@ Run the integration test with
 C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
 `Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
-`ListEDFImportJobsJson`, `CancelEDFImport`, `GetStudyJson`, `ListStudiesJson`,
+`ListEDFImportJobsJson`, `CancelEDFImport`, `ExportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
 `AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
 storage handle with `using`. A roundtrip test is available at
 `csharp/SmokeTest`:
@@ -116,6 +119,10 @@ uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds
 will need a published codec version or a workspace containing both sources.
 The Python and C# wrappers support Study update/delete and int16, int24,
 float32, float64 and int64 samples. Existing `.edb` compatibility is required.
+EDF/BDF export reads bounded sample windows and spools merged sample data to
+temporary files before writing records. It uses bounded memory but needs
+temporary disk space proportional to the exported raw signals.
+
 Both wrappers provide typed `write_*_chunks` / `Write*Chunks` methods that
 consume samples incrementally and typed `read_*_chunks` / `Read*Chunks`
 methods that yield arrays of at most 65,536 values by default. Pass
