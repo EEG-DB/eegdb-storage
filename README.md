@@ -12,6 +12,8 @@ The `.edb` SSTable reader and writer now live in `pkg/sstable`.
 Study records that connect public metadata with physical files live in
 `pkg/storage`.
 WAL, MemTable, ring buffer and compaction code now live in `pkg/engine`.
+SQLite infrastructure and the metadata catalog now live in `internal/sqlite`
+and `pkg/meta`.
 
 Build the native library and generated C header on Ubuntu:
 
