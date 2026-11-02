@@ -284,6 +284,10 @@ class EDBFile:
     def channels(self): return self._json(self._lib.eegdb_edb_channels_json)
 
     def read_int16(self, channel_id, start_index, end_index):
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        _unsigned(end_index, 64, "end_index")
+        if end_index < start_index: raise ValueError("end_index must be >= start_index")
         out, count, error = ctypes.c_void_p(), ctypes.c_size_t(), ctypes.c_void_p()
         Storage._check(self, self._lib.eegdb_edb_read_int16(self._id(), channel_id, start_index, end_index, ctypes.byref(out), ctypes.byref(count), ctypes.byref(error)), error)
         try:
@@ -292,6 +296,10 @@ class EDBFile:
             if out.value: self._lib.eegdb_storage_free(out)
 
     def _read_typed(self, name, sample_type, channel_id, start_index, end_index):
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        _unsigned(end_index, 64, "end_index")
+        if end_index < start_index: raise ValueError("end_index must be >= start_index")
         out, count, error = ctypes.c_void_p(), ctypes.c_size_t(), ctypes.c_void_p()
         fn = getattr(self._lib, f"eegdb_edb_read_{name}")
         Storage._check(self, fn(self._id(), channel_id, start_index, end_index, ctypes.byref(out), ctypes.byref(count), ctypes.byref(error)), error)

@@ -37,7 +37,8 @@ Every function returns `0` on success.
 On failure it returns `-1` and sets `errOut` to an allocated UTF-8 string.
 Read buffers and error strings belong to the caller and must be released with
 `eegdb_storage_free`. An empty read returns a null buffer and count zero.
-Single-segment read-only functions use the `eegdb_edb_*` prefix. Python's
+Single-segment read-only functions are `eegdb_edb_open`, `eegdb_edb_close`,
+`eegdb_edb_channels_json`, and `eegdb_edb_read_{int16,int24,float32,float64,int64}`. Python's
 `EDBFile(path)` and C#'s `EDBFile` expose channel metadata and int16 index-range
 reads plus int24, float32, float64 and int64 typed index-range reads from an
 existing `.edb` segment. Both wrappers support managed cleanup
@@ -87,8 +88,6 @@ LD_LIBRARY_PATH=. dotnet run --project csharp/SmokeTest/SmokeTest.csproj
 
 The C# projects target .NET 8. On a machine with only .NET 10 installed, set
 `DOTNET_ROLL_FORWARD=Major` for the test command.
-The smoke program also opens the generated `.edb` segment with `EDBFile`, reads
-its channel metadata, and reads an int16 range.
 
 The module has no dependency on `github.com/eegdb/eegdb`. Its `go.mod` still
 uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds

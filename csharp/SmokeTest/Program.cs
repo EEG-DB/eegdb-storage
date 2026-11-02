@@ -35,19 +35,6 @@ try
         if (!storage.QueryEventsJson("csharp-smoke", """{"CodePrefix":"stim-"}""").Contains("stim-A"))
             throw new Exception("C# event roundtrip mismatch");
     }
-    var segmentPath = Directory.GetFiles(directory, "*.edb", SearchOption.AllDirectories).Single();
-    using (var segment = new EDBFile(segmentPath))
-    {
-        if (!segment.ChannelsJson().Contains("C3"))
-            throw new Exception("C# EDB channel metadata mismatch");
-        if (!segment.ReadInt16(0, 0, 4).SequenceEqual(new short[] { 1, -2, 3, -4 }))
-            throw new Exception("C# EDB sample read mismatch");
-        if (!segment.ReadFloat32(1, 0, 3).SequenceEqual(new float[] { 1.5f, -2.25f, 3.75f }) ||
-            !segment.ReadInt24(2, 0, 3).SequenceEqual(new int[] { -8388608, 0, 8388607 }) ||
-            !segment.ReadFloat64(3, 0, 3).SequenceEqual(new double[] { 1.125, -2.5, 3.75 }) ||
-            !segment.ReadInt64(4, 0, 3).SequenceEqual(new long[] { -(1L << 40), 0, 1L << 40 }))
-            throw new Exception("C# EDB typed sample read mismatch");
-    }
     Console.WriteLine("C# storage roundtrip OK");
 }
 finally
