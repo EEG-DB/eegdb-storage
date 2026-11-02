@@ -1,0 +1,428 @@
+package compaction
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+
+	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
+	"github.com/eegdb/eegdb-storage/pkg/domain"
+	"github.com/eegdb/eegdb-storage/pkg/sstable"
+	"github.com/eegdb/eegdb-storage/pkg/sstable/blockseg"
+	"github.com/eegdb/eegdb-storage/pkg/storage"
+)
+
+type openFile struct {
+	ref    domain.SSTableRef
+	reader *sstable.Reader
+}
+
+const (
+	maxCompactionInputs     = 8
+	compactionMergeWindowUS = uint64(60 * 1_000_000)
+)
+
+// Result describes an atomic replacement of compaction inputs by one or more
+// non-overlapping output files.
+type Result struct {
+	NewRefs []domain.SSTableRef
+	Removed []string
+}
+
+// CompactStudyL0Files compacts L0 and splits outputs after targetFileSize bytes.
+// A non-positive target writes a single output file.
+func CompactStudyL0Files(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64) (Result, error) {
+	return CompactStudyL0FilesWithSegmentDuration(study, outDir, blockCodec, targetFileSize, domain.DefaultSegmentDurationSec)
+}
+
+func CompactStudyL0FilesWithSegmentDuration(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64) (Result, error) {
+	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, 0, 1)
+}
+
+// CompactStudyL1Files compacts L1 and splits outputs after targetFileSize bytes.
+func CompactStudyL1Files(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64) (Result, error) {
+	return CompactStudyL1FilesWithSegmentDuration(study, outDir, blockCodec, targetFileSize, domain.DefaultSegmentDurationSec)
+}
+
+func CompactStudyL1FilesWithSegmentDuration(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64) (Result, error) {
+	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, 1, 2)
+}
+
+func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, srcLevel, dstLevel int) (Result, error) {
+	var src []domain.SSTableRef
+	for _, ref := range study.SSTableFiles {
+		if ref.Tombstone || ref.Level != srcLevel {
+			continue
+		}
+		if ref.FilePath == "" {
+			return Result{}, fmt.Errorf("compaction input has no local path")
+		}
+		if _, statErr := os.Stat(ref.FilePath); statErr != nil {
+			return Result{}, fmt.Errorf("stat compaction input %s: %w", ref.FilePath, statErr)
+		}
+		src = append(src, ref)
+	}
+	if len(src) < 2 {
+		return Result{}, nil
+	}
+
+	sort.Slice(src, func(i, j int) bool { return domain.SSTableRefLess(src[i], src[j]) })
+	if len(src) > maxCompactionInputs {
+		src = src[:maxCompactionInputs]
+	}
+	var maxWriteSequence uint64
+	for _, ref := range src {
+		if ref.MaxWriteSequence > maxWriteSequence {
+			maxWriteSequence = ref.MaxWriteSequence
+		}
+	}
+
+	var files []openFile
+	defer func() {
+		for _, f := range files {
+			if f.reader != nil {
+				f.reader.Close()
+			}
+		}
+	}()
+
+	for _, ref := range src {
+		r, openErr := sstable.NewReader(ref.FilePath)
+		if openErr != nil {
+			return Result{}, fmt.Errorf("open %s: %w", ref.FilePath, openErr)
+		}
+		files = append(files, openFile{ref: ref, reader: r})
+	}
+
+	windowDurationMs := files[0].reader.Header().WindowDurationMs
+	if windowDurationMs == 0 {
+		windowDurationMs = domain.DefaultWindowDurationMs
+	}
+
+	channels := study.Channels
+	if len(channels) == 0 {
+		channels = files[0].reader.Channels()
+	}
+
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return Result{}, err
+	}
+	// The manifest range is the compaction contract. In particular, an empty
+	// aggregate range must remain a no-op even if a stale/corrupt input happens
+	// to contain readable blocks.
+	minManifestIndex := ^uint64(0)
+	var maxManifestIndex uint64
+	for _, ref := range src {
+		if ref.IndexRange.Start < minManifestIndex {
+			minManifestIndex = ref.IndexRange.Start
+		}
+		if ref.IndexRange.End > maxManifestIndex {
+			maxManifestIndex = ref.IndexRange.End
+		}
+	}
+	if maxManifestIndex <= minManifestIndex {
+		return Result{}, nil
+	}
+
+	if !eegcodec.ValidBlockCodec(blockCodec) {
+		blockCodec = eegcodec.BlockCodecZstd
+	}
+
+	minTimeUS, maxTimeUS, hasCoverage := compactionTimeRange(files, channels)
+	if !hasCoverage {
+		return Result{}, nil
+	}
+	outputs := newOutputSet(study.StudyID, outDir, dstLevel, channels, windowDurationMs, blockCodec, targetFileSize, maxWriteSequence, segmentDurationSec)
+	defer func() {
+		if outputs.failed {
+			outputs.cleanup()
+		}
+	}()
+
+	windowStart := minTimeUS / compactionMergeWindowUS * compactionMergeWindowUS
+	for windowStart < maxTimeUS {
+		windowEnd := windowStart + compactionMergeWindowUS
+		if windowEnd < windowStart || windowEnd > maxTimeUS {
+			windowEnd = maxTimeUS
+		}
+		chunkMap := make(map[uint64][]domain.ColumnChunk)
+		for _, ch := range channels {
+			rate := ch.SampleRate
+			if rate <= 0 {
+				rate = 512
+			}
+			startIndex := blockseg.FirstSampleAtOrAfterTime(windowStart, rate)
+			endIndex := blockseg.FirstSampleAtOrAfterTime(windowEnd, rate)
+			merged, mergeErr := mergeChannel(files, ch, startIndex, endIndex)
+			if mergeErr != nil {
+				outputs.failed = true
+				return Result{}, mergeErr
+			}
+			for _, run := range merged {
+				total := columnChunkCount(run)
+				for _, timed := range blockseg.TimeSpansFromRange(run.StartIndex, total, windowDurationMs, rate) {
+					off := int(timed.Start - run.StartIndex)
+					part := sliceColumnChunk(run, off, off+int(timed.Count))
+					part.StartIndex = timed.Start
+					chunkMap[timed.WindowStartUS] = append(chunkMap[timed.WindowStartUS], part)
+				}
+			}
+		}
+
+		windowStarts := make([]uint64, 0, len(chunkMap))
+		for windowStartUS := range chunkMap {
+			windowStarts = append(windowStarts, windowStartUS)
+		}
+		sort.Slice(windowStarts, func(i, j int) bool { return windowStarts[i] < windowStarts[j] })
+		for _, windowStartUS := range windowStarts {
+			for _, chunks := range blockseg.GroupByUniqueChannel(chunkMap[windowStartUS]) {
+				if err := outputs.writeBlock(windowStartUS, chunks); err != nil {
+					outputs.failed = true
+					return Result{}, fmt.Errorf("write block: %w", err)
+				}
+			}
+			// Keep every physical block for one unified time window in the same
+			// output file. This permits a bounded overshoot but avoids overlapping
+			// time coverage between adjacent compacted parts.
+			if err := outputs.splitAfterWindow(); err != nil {
+				outputs.failed = true
+				return Result{}, fmt.Errorf("split output: %w", err)
+			}
+		}
+		windowStart = windowEnd
+	}
+	if err := outputs.finish(); err != nil {
+		outputs.failed = true
+		return Result{}, err
+	}
+
+	var removed []string
+	for _, ref := range src {
+		removed = append(removed, ref.FilePath)
+	}
+	return Result{NewRefs: outputs.refs, Removed: removed}, nil
+}
+
+func compactionTimeRange(files []openFile, channels []domain.ChannelDef) (uint64, uint64, bool) {
+	minTime := ^uint64(0)
+	var maxTime uint64
+	found := false
+	for _, ch := range channels {
+		rate := ch.SampleRate
+		if rate <= 0 {
+			rate = 512
+		}
+		for _, file := range files {
+			indexRange, ok := file.reader.ChannelIndexRange(ch.ChannelID)
+			if !ok || indexRange.End <= indexRange.Start {
+				continue
+			}
+			startTime := blockseg.SampleTimeUS(indexRange.Start, rate)
+			endTime := blockseg.SampleTimeUS(indexRange.End, rate) + 1
+			if startTime < minTime {
+				minTime = startTime
+			}
+			if endTime > maxTime {
+				maxTime = endTime
+			}
+			found = true
+		}
+	}
+	return minTime, maxTime, found
+}
+
+type outputSet struct {
+	studyID, outDir    string
+	dstLevel           int
+	channels           []domain.ChannelDef
+	windowDurationMs   uint32
+	blockCodec         eegcodec.BlockCodec
+	targetFileSize     int64
+	maxSequence        uint64
+	segmentDurationSec float64
+	stamp              int64
+	part               int
+	writer             *sstable.Writer
+	paths              []string
+	refs               []domain.SSTableRef
+	failed             bool
+}
+
+func newOutputSet(studyID, outDir string, dstLevel int, channels []domain.ChannelDef, windowDurationMs uint32, blockCodec eegcodec.BlockCodec, targetFileSize int64, maxSequence uint64, segmentDurationSec float64) *outputSet {
+	return &outputSet{studyID: studyID, outDir: outDir, dstLevel: dstLevel, channels: channels, windowDurationMs: windowDurationMs, blockCodec: blockCodec, targetFileSize: targetFileSize, maxSequence: maxSequence, segmentDurationSec: segmentDurationSec, stamp: time.Now().UnixNano()}
+}
+
+func (o *outputSet) open() error {
+	path := filepath.Join(o.outDir, fmt.Sprintf("%s_L%d_%d_p%04d%s", o.studyID, o.dstLevel, o.stamp, o.part, domain.SSTableFileExt))
+	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(path, o.windowDurationMs, o.blockCodec, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), o.segmentDurationSec)
+	if err != nil {
+		return err
+	}
+	if err := writer.WriteChannelDirectory(o.channels); err != nil {
+		_ = writer.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	o.writer = writer
+	o.paths = append(o.paths, path)
+	o.part++
+	return nil
+}
+
+func (o *outputSet) writeBlock(windowStartOffsetUS uint64, chunks []domain.ColumnChunk) error {
+	if o.writer == nil {
+		if err := o.open(); err != nil {
+			return err
+		}
+	}
+	if err := o.writer.WriteBlock(int64(windowStartOffsetUS), chunks); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (o *outputSet) splitAfterWindow() error {
+	if o.writer != nil && o.targetFileSize > 0 && o.writer.EstimatedSize() >= o.targetFileSize {
+		return o.finalizeCurrent()
+	}
+	return nil
+}
+
+func (o *outputSet) finish() error {
+	return o.finalizeCurrent()
+}
+
+func (o *outputSet) finalizeCurrent() error {
+	if o.writer == nil {
+		return nil
+	}
+	path := o.writer.Path()
+	if err := o.writer.Close(); err != nil {
+		return err
+	}
+	o.writer = nil
+	ref := domain.SSTableRef{FilePath: path, Level: o.dstLevel, MaxWriteSequence: o.maxSequence, CreatedAt: time.Now().UTC()}
+	if info, err := os.Stat(path); err == nil {
+		ref.DataSize = info.Size()
+	}
+	reader, err := sstable.NewReader(path)
+	if err != nil {
+		return err
+	}
+	header := reader.Header()
+	ref.IndexRange = domain.IndexRange{Start: header.MinSampleIndex, End: header.MaxSampleIndex}
+	ref.NumBlocks = reader.BlockCount()
+	_ = reader.Close()
+	o.refs = append(o.refs, ref)
+	return nil
+}
+
+func (o *outputSet) cleanup() {
+	if o.writer != nil {
+		_ = o.writer.Close()
+		o.writer = nil
+	}
+	for _, path := range o.paths {
+		_ = os.Remove(path)
+	}
+}
+
+func columnChunkCount(c domain.ColumnChunk) int {
+	return domain.ColumnChunkCount(c)
+}
+
+func sliceColumnChunk(c domain.ColumnChunk, from, to int) domain.ColumnChunk {
+	out := domain.ColumnChunk{ChannelID: c.ChannelID, DataType: c.DataType}
+	switch c.DataType {
+	case domain.DataTypeADC_RAW_INT16:
+		out.Samples = append([]int16(nil), c.Samples[from:to]...)
+	case domain.DataTypeADC_RAW_INT24:
+		out.Samples24 = append([]int32(nil), c.Samples24[from:to]...)
+	case domain.DataTypeFLOAT32:
+		out.Float32 = append([]float32(nil), c.Float32[from:to]...)
+	case domain.DataTypeFLOAT64:
+		out.Float64 = append([]float64(nil), c.Float64[from:to]...)
+	case domain.DataTypeINT64:
+		out.Int64 = append([]int64(nil), c.Int64[from:to]...)
+	}
+	return out
+}
+
+func mergeChannel(files []openFile, ch domain.ChannelDef, startIndex, endIndex uint64) ([]domain.ColumnChunk, error) {
+	var chunks []domain.ColumnChunk
+	for _, f := range files {
+		if f.ref.Tombstone {
+			continue
+		}
+		if f.ref.IndexRange.End > 0 && f.ref.IndexRange.End <= startIndex {
+			continue
+		}
+		decoded, err := f.reader.ReadChannelChunksByIndex(ch.ChannelID, startIndex, endIndex)
+		if err != nil {
+			return nil, err
+		}
+		for _, chunk := range decoded {
+			count := domain.ColumnChunkCount(chunk)
+			chunkEnd := chunk.StartIndex + uint64(count)
+			if count == 0 || chunkEnd <= startIndex || chunk.StartIndex >= endIndex {
+				continue
+			}
+			from, to := 0, count
+			if chunk.StartIndex < startIndex {
+				from = int(startIndex - chunk.StartIndex)
+			}
+			if chunkEnd > endIndex {
+				to -= int(chunkEnd - endIndex)
+			}
+			part := sliceColumnChunk(chunk, from, to)
+			part.StartIndex = chunk.StartIndex + uint64(from)
+			chunks = append(chunks, part)
+		}
+	}
+	switch ch.DataType {
+	case domain.DataTypeADC_RAW_INT16:
+		return mergeIndexed[int16](ch, chunks, func(c domain.ColumnChunk) []int16 { return c.Samples }, func(c *domain.ColumnChunk, v []int16) { c.Samples = v }), nil
+	case domain.DataTypeADC_RAW_INT24:
+		return mergeIndexed[int32](ch, chunks, func(c domain.ColumnChunk) []int32 { return c.Samples24 }, func(c *domain.ColumnChunk, v []int32) { c.Samples24 = v }), nil
+	case domain.DataTypeFLOAT32:
+		return mergeIndexed[float32](ch, chunks, func(c domain.ColumnChunk) []float32 { return c.Float32 }, func(c *domain.ColumnChunk, v []float32) { c.Float32 = v }), nil
+	case domain.DataTypeFLOAT64:
+		return mergeIndexed[float64](ch, chunks, func(c domain.ColumnChunk) []float64 { return c.Float64 }, func(c *domain.ColumnChunk, v []float64) { c.Float64 = v }), nil
+	case domain.DataTypeINT64:
+		return mergeIndexed[int64](ch, chunks, func(c domain.ColumnChunk) []int64 { return c.Int64 }, func(c *domain.ColumnChunk, v []int64) { c.Int64 = v }), nil
+	default:
+		return nil, fmt.Errorf("unsupported channel data type %d", ch.DataType)
+	}
+}
+
+func mergeIndexed[T any](ch domain.ChannelDef, chunks []domain.ColumnChunk, values func(domain.ColumnChunk) []T, set func(*domain.ColumnChunk, []T)) []domain.ColumnChunk {
+	indexed := make(map[uint64]T)
+	for _, chunk := range chunks { // files/chunks are oldest to newest: later values win
+		for i, value := range values(chunk) {
+			indexed[chunk.StartIndex+uint64(i)] = value
+		}
+	}
+	indices := make([]uint64, 0, len(indexed))
+	for index := range indexed {
+		indices = append(indices, index)
+	}
+	sort.Slice(indices, func(i, j int) bool { return indices[i] < indices[j] })
+	var out []domain.ColumnChunk
+	for i := 0; i < len(indices); {
+		end := i + 1
+		for end < len(indices) && indices[end] == indices[end-1]+1 {
+			end++
+		}
+		run := domain.ColumnChunk{ChannelID: ch.ChannelID, DataType: ch.DataType, StartIndex: indices[i]}
+		runValues := make([]T, end-i)
+		for j := i; j < end; j++ {
+			runValues[j-i] = indexed[indices[j]]
+		}
+		set(&run, runValues)
+		out = append(out, run)
+		i = end
+	}
+	return out
+}
