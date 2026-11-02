@@ -27,14 +27,31 @@ public sealed class EDBFile : IDisposable
     public short[] ReadInt16(ushort channelId, ulong startIndex, ulong endIndex)
     {
         if (endIndex < startIndex) throw new ArgumentOutOfRangeException(nameof(endIndex));
+        return ReadSamples<short>(Native.ReadInt16, channelId, startIndex, endIndex, (p, a, n) => Marshal.Copy(p, a, 0, n));
+    }
+
+    public int[] ReadInt24(ushort channelId, ulong startIndex, ulong endIndex) =>
+        ReadSamples<int>(Native.ReadInt24, channelId, startIndex, endIndex, (p, a, n) => Marshal.Copy(p, a, 0, n));
+    public float[] ReadFloat32(ushort channelId, ulong startIndex, ulong endIndex) =>
+        ReadSamples<float>(Native.ReadFloat32, channelId, startIndex, endIndex, (p, a, n) => Marshal.Copy(p, a, 0, n));
+    public double[] ReadFloat64(ushort channelId, ulong startIndex, ulong endIndex) =>
+        ReadSamples<double>(Native.ReadFloat64, channelId, startIndex, endIndex, (p, a, n) => Marshal.Copy(p, a, 0, n));
+    public long[] ReadInt64(ushort channelId, ulong startIndex, ulong endIndex) =>
+        ReadSamples<long>(Native.ReadInt64, channelId, startIndex, endIndex, (p, a, n) => Marshal.Copy(p, a, 0, n));
+
+    private delegate int ReadNative(ulong handle, ushort channel, ulong start, ulong end, out IntPtr values, out nuint count, out IntPtr error);
+
+    private T[] ReadSamples<T>(ReadNative read, ushort channelId, ulong startIndex, ulong endIndex, Action<IntPtr, T[], int> copy)
+    {
+        if (endIndex < startIndex) throw new ArgumentOutOfRangeException(nameof(endIndex));
         lock (gate)
         {
-            Check(Native.ReadInt16(Handle, channelId, startIndex, endIndex, out var values, out var count, out var error), error);
+            Check(read(Handle, channelId, startIndex, endIndex, out var values, out var count, out var error), error);
             try
             {
                 if (count > int.MaxValue) throw new InvalidOperationException("Read result exceeds .NET array size.");
-                var result = new short[(int)count];
-                if (result.Length != 0) Marshal.Copy(values, result, 0, result.Length);
+                var result = new T[(int)count];
+                if (result.Length != 0) copy(values, result, result.Length);
                 return result;
             }
             finally { if (values != IntPtr.Zero) Native.Free(values); }
@@ -89,6 +106,22 @@ public sealed class EDBFile : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_edb_read_int16", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ReadInt16(ulong handle, ushort channel, ulong start, ulong end,
+            out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_edb_read_int24", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadInt24(ulong handle, ushort channel, ulong start, ulong end,
+            out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_edb_read_float32", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadFloat32(ulong handle, ushort channel, ulong start, ulong end,
+            out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_edb_read_float64", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadFloat64(ulong handle, ushort channel, ulong start, ulong end,
+            out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_edb_read_int64", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadInt64(ulong handle, ushort channel, ulong start, ulong end,
             out IntPtr values, out nuint count, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_free", CallingConvention = CallingConvention.Cdecl)]

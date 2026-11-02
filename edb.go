@@ -49,3 +49,39 @@ func (r *EDBReader) ReadInt16(channel uint16, start, end uint64) ([]int16, error
 	}
 	return r.reader.ReadChannelByIndex(channel, start, end)
 }
+
+func (r *EDBReader) ReadInt24(channel uint16, start, end uint64) ([]int32, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed {
+		return nil, errors.New("edb reader is closed")
+	}
+	return r.reader.ReadChannelInt24ByIndex(channel, start, end)
+}
+
+func (r *EDBReader) ReadFloat32(channel uint16, start, end uint64) ([]float32, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed {
+		return nil, errors.New("edb reader is closed")
+	}
+	return r.reader.ReadChannelFloat32ByIndex(channel, start, end)
+}
+
+func (r *EDBReader) ReadFloat64(channel uint16, start, end uint64) ([]float64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed {
+		return nil, errors.New("edb reader is closed")
+	}
+	return r.reader.ReadChannelFloat64ByIndex(channel, start, end)
+}
+
+func (r *EDBReader) ReadInt64(channel uint16, start, end uint64) ([]int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed {
+		return nil, errors.New("edb reader is closed")
+	}
+	return r.reader.ReadChannelInt64ByIndex(channel, start, end)
+}

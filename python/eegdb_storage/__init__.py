@@ -262,6 +262,9 @@ class EDBFile:
         self._lib.eegdb_edb_close.argtypes = [u64, err]
         self._lib.eegdb_edb_channels_json.argtypes = [u64, err, err]
         self._lib.eegdb_edb_read_int16.argtypes = [u64, ctypes.c_uint16, u64, u64, err, ctypes.POINTER(size), err]
+        for name, sample_type in (("int24", ctypes.c_int32), ("float32", ctypes.c_float), ("float64", ctypes.c_double), ("int64", ctypes.c_int64)):
+            fn = getattr(self._lib, f"eegdb_edb_read_{name}")
+            fn.argtypes = [u64, ctypes.c_uint16, u64, u64, err, ctypes.POINTER(size), err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
         self._handle = u64()
         error = ptr()
@@ -287,6 +290,20 @@ class EDBFile:
             return list(ctypes.cast(out, ctypes.POINTER(ctypes.c_int16 * count.value)).contents) if count.value else []
         finally:
             if out.value: self._lib.eegdb_storage_free(out)
+
+    def _read_typed(self, name, sample_type, channel_id, start_index, end_index):
+        out, count, error = ctypes.c_void_p(), ctypes.c_size_t(), ctypes.c_void_p()
+        fn = getattr(self._lib, f"eegdb_edb_read_{name}")
+        Storage._check(self, fn(self._id(), channel_id, start_index, end_index, ctypes.byref(out), ctypes.byref(count), ctypes.byref(error)), error)
+        try:
+            return list(ctypes.cast(out, ctypes.POINTER(sample_type * count.value)).contents) if count.value else []
+        finally:
+            if out.value: self._lib.eegdb_storage_free(out)
+
+    def read_int24(self, channel_id, start_index, end_index): return self._read_typed("int24", ctypes.c_int32, channel_id, start_index, end_index)
+    def read_float32(self, channel_id, start_index, end_index): return self._read_typed("float32", ctypes.c_float, channel_id, start_index, end_index)
+    def read_float64(self, channel_id, start_index, end_index): return self._read_typed("float64", ctypes.c_double, channel_id, start_index, end_index)
+    def read_int64(self, channel_id, start_index, end_index): return self._read_typed("int64", ctypes.c_int64, channel_id, start_index, end_index)
 
     def close(self):
         if self._handle.value:

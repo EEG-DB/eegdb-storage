@@ -141,6 +141,53 @@ func eegdb_edb_read_int16(id C.uint64_t, channel C.uint16_t, start C.uint64_t, e
 	return 0
 }
 
+func readEDBSamples[T any](id C.uint64_t, channel C.uint16_t, start C.uint64_t, end C.uint64_t, out *unsafe.Pointer, count *C.size_t, errOut **C.char, read func(*storage.EDBReader, uint16, uint64, uint64) ([]T, error)) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if count != nil {
+		*count = 0
+	}
+	if out == nil || count == nil {
+		return fail(errOut, errors.New("output pointers are required"))
+	}
+	r, err := lookupEDB(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	values, err := read(r, uint16(channel), uint64(start), uint64(end))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	ptr := mallocSamples(values)
+	if len(values) > 0 && ptr == nil {
+		return fail(errOut, errors.New("allocate read buffer"))
+	}
+	*out = ptr
+	*count = C.size_t(len(values))
+	return 0
+}
+
+//export eegdb_edb_read_int24
+func eegdb_edb_read_int24(id C.uint64_t, channel C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.int32_t, count *C.size_t, errOut **C.char) C.int {
+	return readEDBSamples(id, channel, start, end, (*unsafe.Pointer)(unsafe.Pointer(out)), count, errOut, (*storage.EDBReader).ReadInt24)
+}
+
+//export eegdb_edb_read_float32
+func eegdb_edb_read_float32(id C.uint64_t, channel C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.float, count *C.size_t, errOut **C.char) C.int {
+	return readEDBSamples(id, channel, start, end, (*unsafe.Pointer)(unsafe.Pointer(out)), count, errOut, (*storage.EDBReader).ReadFloat32)
+}
+
+//export eegdb_edb_read_float64
+func eegdb_edb_read_float64(id C.uint64_t, channel C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.double, count *C.size_t, errOut **C.char) C.int {
+	return readEDBSamples(id, channel, start, end, (*unsafe.Pointer)(unsafe.Pointer(out)), count, errOut, (*storage.EDBReader).ReadFloat64)
+}
+
+//export eegdb_edb_read_int64
+func eegdb_edb_read_int64(id C.uint64_t, channel C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.int64_t, count *C.size_t, errOut **C.char) C.int {
+	return readEDBSamples(id, channel, start, end, (*unsafe.Pointer)(unsafe.Pointer(out)), count, errOut, (*storage.EDBReader).ReadInt64)
+}
+
 //export eegdb_storage_open
 func eegdb_storage_open(path *C.char, out *C.uint64_t, errOut **C.char) C.int {
 	if path == nil || out == nil {

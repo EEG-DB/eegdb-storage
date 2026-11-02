@@ -39,7 +39,8 @@ Read buffers and error strings belong to the caller and must be released with
 `eegdb_storage_free`. An empty read returns a null buffer and count zero.
 Single-segment read-only functions use the `eegdb_edb_*` prefix. Python's
 `EDBFile(path)` and C#'s `EDBFile` expose channel metadata and int16 index-range
-reads from an existing `.edb` segment. Both wrappers support managed cleanup
+reads plus int24, float32, float64 and int64 typed index-range reads from an
+existing `.edb` segment. Both wrappers support managed cleanup
 (`with` in Python, `using` in C#).
 JSON result strings also belong to the caller. Event query filters use Go's
 field names in JSON, for example `{"CodePrefix":"stim-"}`; Python maps
