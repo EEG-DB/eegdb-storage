@@ -39,13 +39,26 @@ with Storage("./recording-db") as db:
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
 
+C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
+native `libeegdb-storage.so` on the library search path. The wrapper exposes
+`Storage.CreateStudyJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
+storage handle with `using`. A roundtrip test is available at
+`csharp/SmokeTest`:
+
+```sh
+LD_LIBRARY_PATH=. dotnet run --project csharp/SmokeTest/SmokeTest.csproj
+```
+
+The C# projects target .NET 8. On a machine with only .NET 10 installed, set
+`DOTNET_ROLL_FORWARD=Major` for the test command.
+
 This is an intermediate extraction stage. The module currently depends on
 `github.com/eegdb/eegdb` and uses the adjacent source trees through local
 `replace` directives. Copying this module alone into another checkout will
-not build yet. The Python wrapper currently supports int16 samples; a C#
-convenience package and other sample types are not yet implemented.
+not build yet. The Python and C# wrappers currently support int16 samples;
+other sample types are not yet implemented.
 
 Next migration stages: move domain and SSTable format, WAL/MemTable, metadata
 and database orchestration into this module; remove authentication and audit
-dependencies from those packages; switch the server to this module; then add
-the language bindings. Existing `.edb` compatibility is required.
+dependencies from those packages; then switch the server to this module.
+Existing `.edb` compatibility is required.
