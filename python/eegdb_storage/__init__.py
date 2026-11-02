@@ -247,3 +247,52 @@ class Storage:
     def flush(self, study_id):
         error = ctypes.c_void_p()
         self._check(self._lib.eegdb_storage_flush(self._id(), study_id.encode("utf-8"), ctypes.byref(error)), error)
+
+
+class EDBFile:
+    """Read-only access to one immutable .edb segment."""
+
+    def __init__(self, path, library_path=None):
+        name = "eegdb-storage.dll" if os.name == "nt" else "libeegdb-storage.so"
+        library_path = library_path or os.environ.get("EEGDB_STORAGE_LIB") or name
+        self._lib = ctypes.CDLL(str(library_path))
+        u64, ptr, size = ctypes.c_uint64, ctypes.c_void_p, ctypes.c_size_t
+        err = ctypes.POINTER(ptr)
+        self._lib.eegdb_edb_open.argtypes = [ctypes.c_char_p, ctypes.POINTER(u64), err]
+        self._lib.eegdb_edb_close.argtypes = [u64, err]
+        self._lib.eegdb_edb_channels_json.argtypes = [u64, err, err]
+        self._lib.eegdb_edb_read_int16.argtypes = [u64, ctypes.c_uint16, u64, u64, err, ctypes.POINTER(size), err]
+        self._lib.eegdb_storage_free.argtypes = [ptr]
+        self._handle = u64()
+        error = ptr()
+        Storage._check(self, self._lib.eegdb_edb_open(os.fsencode(Path(path)), ctypes.byref(self._handle), ctypes.byref(error)), error)
+
+    def _json(self, fn, *args):
+        out, error = ctypes.c_void_p(), ctypes.c_void_p()
+        Storage._check(self, fn(self._id(), *args, ctypes.byref(out), ctypes.byref(error)), error)
+        try: return json.loads(ctypes.string_at(out).decode("utf-8"))
+        finally:
+            if out.value: self._lib.eegdb_storage_free(out)
+
+    def _id(self):
+        if not self._handle.value: raise StorageError("EDB file is closed")
+        return self._handle
+
+    def channels(self): return self._json(self._lib.eegdb_edb_channels_json)
+
+    def read_int16(self, channel_id, start_index, end_index):
+        out, count, error = ctypes.c_void_p(), ctypes.c_size_t(), ctypes.c_void_p()
+        Storage._check(self, self._lib.eegdb_edb_read_int16(self._id(), channel_id, start_index, end_index, ctypes.byref(out), ctypes.byref(count), ctypes.byref(error)), error)
+        try:
+            return list(ctypes.cast(out, ctypes.POINTER(ctypes.c_int16 * count.value)).contents) if count.value else []
+        finally:
+            if out.value: self._lib.eegdb_storage_free(out)
+
+    def close(self):
+        if self._handle.value:
+            handle, self._handle = self._handle, ctypes.c_uint64()
+            error = ctypes.c_void_p()
+            Storage._check(self, self._lib.eegdb_edb_close(handle, ctypes.byref(error)), error)
+
+    def __enter__(self): return self
+    def __exit__(self, *_): self.close()

@@ -26,6 +26,12 @@ var handles = struct {
 	stores map[uint64]*storage.Store
 }{stores: make(map[uint64]*storage.Store)}
 
+var edbHandles = struct {
+	sync.Mutex
+	next    uint64
+	readers map[uint64]*storage.EDBReader
+}{readers: make(map[uint64]*storage.EDBReader)}
+
 func fail(out **C.char, err error) C.int {
 	if out != nil {
 		*out = C.CString(err.Error())
@@ -53,6 +59,86 @@ func lookup(id C.uint64_t) (*storage.Store, error) {
 		return nil, errors.New("invalid storage handle")
 	}
 	return s, nil
+}
+
+func lookupEDB(id C.uint64_t) (*storage.EDBReader, error) {
+	edbHandles.Lock()
+	defer edbHandles.Unlock()
+	r := edbHandles.readers[uint64(id)]
+	if r == nil {
+		return nil, errors.New("invalid edb reader handle")
+	}
+	return r, nil
+}
+
+//export eegdb_edb_open
+func eegdb_edb_open(path *C.char, out *C.uint64_t, errOut **C.char) C.int {
+	if path == nil || out == nil {
+		return fail(errOut, errors.New("path and handle output are required"))
+	}
+	r, err := storage.OpenEDB(C.GoString(path))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	edbHandles.Lock()
+	edbHandles.next++
+	id := edbHandles.next
+	edbHandles.readers[id] = r
+	edbHandles.Unlock()
+	*out = C.uint64_t(id)
+	return 0
+}
+
+//export eegdb_edb_close
+func eegdb_edb_close(id C.uint64_t, errOut **C.char) C.int {
+	edbHandles.Lock()
+	r := edbHandles.readers[uint64(id)]
+	delete(edbHandles.readers, uint64(id))
+	edbHandles.Unlock()
+	if r == nil {
+		return fail(errOut, errors.New("invalid edb reader handle"))
+	}
+	if err := r.Close(); err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
+//export eegdb_edb_channels_json
+func eegdb_edb_channels_json(id C.uint64_t, out **C.char, errOut **C.char) C.int {
+	r, err := lookupEDB(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, r.Channels())
+}
+
+//export eegdb_edb_read_int16
+func eegdb_edb_read_int16(id C.uint64_t, channel C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.int16_t, count *C.size_t, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if count != nil {
+		*count = 0
+	}
+	if out == nil || count == nil {
+		return fail(errOut, errors.New("output pointers are required"))
+	}
+	r, err := lookupEDB(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	values, err := r.ReadInt16(uint16(channel), uint64(start), uint64(end))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	ptr := mallocSamples(values)
+	if len(values) > 0 && ptr == nil {
+		return fail(errOut, errors.New("allocate read buffer"))
+	}
+	*out = (*C.int16_t)(ptr)
+	*count = C.size_t(len(values))
+	return 0
 }
 
 //export eegdb_storage_open

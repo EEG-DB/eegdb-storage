@@ -37,6 +37,8 @@ Every function returns `0` on success.
 On failure it returns `-1` and sets `errOut` to an allocated UTF-8 string.
 Read buffers and error strings belong to the caller and must be released with
 `eegdb_storage_free`. An empty read returns a null buffer and count zero.
+Single-segment read-only functions use the `eegdb_edb_*` prefix. Python's
+`EDBFile(path)` exposes channel metadata and int16 index-range reads.
 JSON result strings also belong to the caller. Event query filters use Go's
 field names in JSON, for example `{"CodePrefix":"stim-"}`; Python maps
 snake_case keys such as `code_prefix` to those names.
