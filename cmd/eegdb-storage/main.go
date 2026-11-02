@@ -64,6 +64,20 @@ var integrityChecks = struct {
 	jobs map[uint64]*integrityJob
 }{jobs: make(map[uint64]*integrityJob)}
 
+type qualityScanJob struct {
+	owner  uint64
+	cancel context.CancelFunc
+	done   chan struct{}
+	result *storage.QualityScanReport
+	err    error
+}
+
+var qualityScans = struct {
+	sync.Mutex
+	next uint64
+	jobs map[uint64]*qualityScanJob
+}{jobs: make(map[uint64]*qualityScanJob)}
+
 func fail(out **C.char, err error) C.int {
 	if out != nil {
 		*out = C.CString(err.Error())
@@ -249,6 +263,7 @@ func eegdb_storage_close(id C.uint64_t, errOut **C.char) C.int {
 	}
 	cancelExportsForStore(uint64(id))
 	cancelIntegrityChecksForStore(uint64(id))
+	cancelQualityScansForStore(uint64(id))
 	if err := s.Close(); err != nil {
 		return fail(errOut, err)
 	}
@@ -563,6 +578,30 @@ func cancelIntegrityChecksForStore(owner uint64) {
 	integrityChecks.Unlock()
 }
 
+func cancelQualityScansForStore(owner uint64) {
+	qualityScans.Lock()
+	var jobs []*qualityScanJob
+	for _, job := range qualityScans.jobs {
+		if job.owner == owner {
+			jobs = append(jobs, job)
+		}
+	}
+	qualityScans.Unlock()
+	for _, job := range jobs {
+		job.cancel()
+	}
+	for _, job := range jobs {
+		<-job.done
+	}
+	qualityScans.Lock()
+	for id, job := range qualityScans.jobs {
+		if job.owner == owner {
+			delete(qualityScans.jobs, id)
+		}
+	}
+	qualityScans.Unlock()
+}
+
 //export eegdb_storage_update_study_json
 func eegdb_storage_update_study_json(id C.uint64_t, payload *C.char, errOut **C.char) C.int {
 	s, err := lookup(id)
@@ -705,6 +744,92 @@ func eegdb_storage_scan_quality_json(id C.uint64_t, studyID *C.char, optionsJSON
 		return fail(errOut, err)
 	}
 	return jsonResult(out, errOut, report)
+}
+
+//export eegdb_storage_scan_quality_start
+func eegdb_storage_scan_quality_start(id C.uint64_t, studyID *C.char, optionsJSON *C.char, outJobID *C.uint64_t, errOut **C.char) C.int {
+	if outJobID != nil {
+		*outJobID = 0
+	}
+	if studyID == nil || outJobID == nil {
+		return fail(errOut, errors.New("study ID and quality scan job output are required"))
+	}
+	studyIDValue := C.GoString(studyID)
+	var options storage.QualityDetectorOptions
+	if optionsJSON != nil {
+		if err := json.Unmarshal([]byte(C.GoString(optionsJSON)), &options); err != nil {
+			return fail(errOut, err)
+		}
+	}
+	handles.Lock()
+	s := handles.stores[uint64(id)]
+	if s == nil {
+		handles.Unlock()
+		return fail(errOut, errors.New("invalid storage handle"))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &qualityScanJob{owner: uint64(id), cancel: cancel, done: make(chan struct{})}
+	qualityScans.Lock()
+	qualityScans.next++
+	jobID := qualityScans.next
+	qualityScans.jobs[jobID] = job
+	qualityScans.Unlock()
+	handles.Unlock()
+	*outJobID = C.uint64_t(jobID)
+	go func() {
+		job.result, job.err = s.ScanQuality(ctx, studyIDValue, options)
+		close(job.done)
+	}()
+	return 0
+}
+
+//export eegdb_storage_scan_quality_poll
+func eegdb_storage_scan_quality_poll(id C.uint64_t, jobID C.uint64_t, out **C.char, done *C.int, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if done != nil {
+		*done = 0
+	}
+	if out == nil || done == nil {
+		return fail(errOut, errors.New("result and completion outputs are required"))
+	}
+	qualityScans.Lock()
+	job := qualityScans.jobs[uint64(jobID)]
+	if job == nil || job.owner != uint64(id) {
+		qualityScans.Unlock()
+		return fail(errOut, errors.New("invalid quality scan job"))
+	}
+	qualityScans.Unlock()
+	select {
+	case <-job.done:
+		*done = 1
+		qualityScans.Lock()
+		if qualityScans.jobs[uint64(jobID)] == job {
+			delete(qualityScans.jobs, uint64(jobID))
+		}
+		qualityScans.Unlock()
+		if job.err != nil {
+			return fail(errOut, job.err)
+		}
+		return jsonResult(out, errOut, job.result)
+	default:
+		return 0
+	}
+}
+
+//export eegdb_storage_cancel_quality_scan
+func eegdb_storage_cancel_quality_scan(id C.uint64_t, jobID C.uint64_t, errOut **C.char) C.int {
+	qualityScans.Lock()
+	job := qualityScans.jobs[uint64(jobID)]
+	if job == nil || job.owner != uint64(id) {
+		qualityScans.Unlock()
+		return fail(errOut, errors.New("invalid quality scan job"))
+	}
+	cancel := job.cancel
+	qualityScans.Unlock()
+	cancel()
+	return 0
 }
 
 //export eegdb_storage_query_quality_annotations_json

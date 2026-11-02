@@ -36,6 +36,7 @@ The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `check_integrity`, `check_integrity_start`, `check_integrity_poll`,
 `cancel_integrity_check`,
 `scan_quality_json`, `query_quality_annotations_json`,
+`scan_quality_start`, `scan_quality_poll`, `cancel_quality_scan`,
 `query_quality_overview_json`, `quality_summaries_json`,
 `quality_score_json`, `add_quality_annotation_json`,
 `update_quality_annotation_json`, `delete_quality_annotation`,
@@ -123,7 +124,9 @@ Python exposes `scan_quality`, `query_quality_annotations`,
 `add_quality_annotation`, `update_quality_annotation`, and
 `delete_quality_annotation`. `scan_quality` uses the conservative int16
 detector, persists automatic annotations and mirrored artifact events, and
-returns updated summaries. C# exposes
+returns updated summaries. Python accepts `cancel_event` and waits for the
+scan job to stop on cancellation. C# exposes cancellable `ScanQualityAsync`
+alongside `ScanQualityJson`. C# also exposes
 the corresponding JSON methods `ScanQualityJson`,
 `QueryQualityAnnotationsJson`, `QueryQualityOverviewJson`,
 `QualitySummariesJson`, `QualityScoreJson`, `AddQualityAnnotationJson`,
