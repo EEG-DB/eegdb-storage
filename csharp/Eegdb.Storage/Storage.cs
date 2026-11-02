@@ -182,6 +182,72 @@ public sealed class Storage : IDisposable
         Check(Native.Flush(Handle, studyId, out var error), error);
     }
 
+    public ulong WriteInt16Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<short> samples, int chunkSize = 65536) =>
+        WriteChunks(studyId, channelId, startIndex, samples, chunkSize, WriteInt16);
+    public ulong WriteInt24Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<int> samples, int chunkSize = 65536) =>
+        WriteChunks(studyId, channelId, startIndex, samples, chunkSize, WriteInt24);
+    public ulong WriteFloat32Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<float> samples, int chunkSize = 65536) =>
+        WriteChunks(studyId, channelId, startIndex, samples, chunkSize, WriteFloat32);
+    public ulong WriteFloat64Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<double> samples, int chunkSize = 65536) =>
+        WriteChunks(studyId, channelId, startIndex, samples, chunkSize, WriteFloat64);
+    public ulong WriteInt64Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<long> samples, int chunkSize = 65536) =>
+        WriteChunks(studyId, channelId, startIndex, samples, chunkSize, WriteInt64);
+
+    public IEnumerable<short[]> ReadInt16Chunks(string studyId, ushort channelId, ulong startIndex, ulong endIndex, int chunkSize = 65536) =>
+        ReadChunks(startIndex, endIndex, chunkSize, (start, end) => ReadInt16(studyId, channelId, start, end));
+    public IEnumerable<int[]> ReadInt24Chunks(string studyId, ushort channelId, ulong startIndex, ulong endIndex, int chunkSize = 65536) =>
+        ReadChunks(startIndex, endIndex, chunkSize, (start, end) => ReadInt24(studyId, channelId, start, end));
+    public IEnumerable<float[]> ReadFloat32Chunks(string studyId, ushort channelId, ulong startIndex, ulong endIndex, int chunkSize = 65536) =>
+        ReadChunks(startIndex, endIndex, chunkSize, (start, end) => ReadFloat32(studyId, channelId, start, end));
+    public IEnumerable<double[]> ReadFloat64Chunks(string studyId, ushort channelId, ulong startIndex, ulong endIndex, int chunkSize = 65536) =>
+        ReadChunks(startIndex, endIndex, chunkSize, (start, end) => ReadFloat64(studyId, channelId, start, end));
+    public IEnumerable<long[]> ReadInt64Chunks(string studyId, ushort channelId, ulong startIndex, ulong endIndex, int chunkSize = 65536) =>
+        ReadChunks(startIndex, endIndex, chunkSize, (start, end) => ReadInt64(studyId, channelId, start, end));
+
+    private static ulong WriteChunks<T>(string studyId, ushort channelId, ulong startIndex,
+        IEnumerable<T> samples, int chunkSize, Action<string, ushort, ulong, T[]> write)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentNullException.ThrowIfNull(samples);
+        if (chunkSize <= 0) throw new ArgumentOutOfRangeException(nameof(chunkSize));
+        var buffer = new List<T>(chunkSize);
+        var cursor = startIndex;
+        foreach (var sample in samples)
+        {
+            buffer.Add(sample);
+            if (buffer.Count != chunkSize) continue;
+            cursor = WriteChunk(studyId, channelId, cursor, buffer, write);
+            buffer.Clear();
+        }
+        if (buffer.Count != 0) cursor = WriteChunk(studyId, channelId, cursor, buffer, write);
+        return cursor - startIndex;
+    }
+
+    private static ulong WriteChunk<T>(string studyId, ushort channelId, ulong startIndex,
+        List<T> buffer, Action<string, ushort, ulong, T[]> write)
+    {
+        if (startIndex > ulong.MaxValue - (ulong)buffer.Count)
+            throw new ArgumentOutOfRangeException(nameof(startIndex), "Sample range exceeds uint64 index space.");
+        write(studyId, channelId, startIndex, buffer.ToArray());
+        return startIndex + (ulong)buffer.Count;
+    }
+
+    private static IEnumerable<T[]> ReadChunks<T>(ulong startIndex, ulong endIndex, int chunkSize,
+        Func<ulong, ulong, T[]> read)
+    {
+        if (endIndex < startIndex) throw new ArgumentOutOfRangeException(nameof(endIndex));
+        if (chunkSize <= 0) throw new ArgumentOutOfRangeException(nameof(chunkSize));
+        var cursor = startIndex;
+        var step = (ulong)chunkSize;
+        while (cursor < endIndex)
+        {
+            var remaining = endIndex - cursor;
+            var next = remaining <= step ? endIndex : cursor + step;
+            yield return read(cursor, next);
+            cursor = next;
+        }
+    }
+
     public void Dispose()
     {
         if (disposed) return;

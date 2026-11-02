@@ -2,6 +2,7 @@
 
 import ctypes
 import json
+import itertools
 import math
 import os
 from pathlib import Path
@@ -130,6 +131,69 @@ class Storage:
                 raise ValueError(f"unknown event filter fields: {sorted(unknown)}")
             encoded = json.dumps({field_names[key]: value for key, value in filter.items()}).encode("utf-8")
         return self._json_result(self._lib.eegdb_storage_query_events_json, study_id.encode("utf-8"), encoded)
+
+    @staticmethod
+    def _chunk_size(chunk_size):
+        if not isinstance(chunk_size, int) or chunk_size <= 0:
+            raise ValueError("chunk_size must be a positive integer")
+
+    def _write_chunks(self, write, study_id, channel_id, start_index, samples, chunk_size):
+        self._chunk_size(chunk_size)
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        cursor = start_index
+        iterator = iter(samples)
+        while True:
+            chunk = list(itertools.islice(iterator, chunk_size))
+            if not chunk:
+                return cursor - start_index
+            if cursor + len(chunk) > (1 << 64) - 1:
+                raise ValueError("sample range exceeds uint64 index space")
+            write(study_id, channel_id, cursor, chunk)
+            cursor += len(chunk)
+
+    def _read_chunks(self, read, study_id, channel_id, start_index, end_index, chunk_size):
+        self._chunk_size(chunk_size)
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        _unsigned(end_index, 64, "end_index")
+        if end_index < start_index:
+            raise ValueError("end_index must be >= start_index")
+        cursor = start_index
+        while cursor < end_index:
+            next_index = min(cursor + chunk_size, end_index)
+            yield read(study_id, channel_id, cursor, next_index)
+            cursor = next_index
+
+    def write_int16_chunks(self, study_id, channel_id, start_index, samples, chunk_size=65536):
+        return self._write_chunks(self.write_int16, study_id, channel_id, start_index, samples, chunk_size)
+
+    def write_int24_chunks(self, study_id, channel_id, start_index, samples, chunk_size=65536):
+        return self._write_chunks(self.write_int24, study_id, channel_id, start_index, samples, chunk_size)
+
+    def write_float32_chunks(self, study_id, channel_id, start_index, samples, chunk_size=65536):
+        return self._write_chunks(self.write_float32, study_id, channel_id, start_index, samples, chunk_size)
+
+    def write_float64_chunks(self, study_id, channel_id, start_index, samples, chunk_size=65536):
+        return self._write_chunks(self.write_float64, study_id, channel_id, start_index, samples, chunk_size)
+
+    def write_int64_chunks(self, study_id, channel_id, start_index, samples, chunk_size=65536):
+        return self._write_chunks(self.write_int64, study_id, channel_id, start_index, samples, chunk_size)
+
+    def read_int16_chunks(self, study_id, channel_id, start_index, end_index, chunk_size=65536):
+        return self._read_chunks(self.read_int16, study_id, channel_id, start_index, end_index, chunk_size)
+
+    def read_int24_chunks(self, study_id, channel_id, start_index, end_index, chunk_size=65536):
+        return self._read_chunks(self.read_int24, study_id, channel_id, start_index, end_index, chunk_size)
+
+    def read_float32_chunks(self, study_id, channel_id, start_index, end_index, chunk_size=65536):
+        return self._read_chunks(self.read_float32, study_id, channel_id, start_index, end_index, chunk_size)
+
+    def read_float64_chunks(self, study_id, channel_id, start_index, end_index, chunk_size=65536):
+        return self._read_chunks(self.read_float64, study_id, channel_id, start_index, end_index, chunk_size)
+
+    def read_int64_chunks(self, study_id, channel_id, start_index, end_index, chunk_size=65536):
+        return self._read_chunks(self.read_int64, study_id, channel_id, start_index, end_index, chunk_size)
 
     def write_int16(self, study_id, channel_id, start_index, samples):
         _unsigned(channel_id, 16, "channel_id")

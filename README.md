@@ -94,3 +94,8 @@ uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds
 will need a published codec version or a workspace containing both sources.
 The Python and C# wrappers support Study update/delete and int16, int24,
 float32, float64 and int64 samples. Existing `.edb` compatibility is required.
+Both wrappers provide typed `write_*_chunks` / `Write*Chunks` methods that
+consume samples incrementally and typed `read_*_chunks` / `Read*Chunks`
+methods that yield arrays of at most 65,536 values by default. Pass
+`chunk_size` to change that limit. Chunked writes are a sequence of ordinary
+writes, so an error can occur after earlier chunks have been stored.
