@@ -38,7 +38,9 @@ On failure it returns `-1` and sets `errOut` to an allocated UTF-8 string.
 Read buffers and error strings belong to the caller and must be released with
 `eegdb_storage_free`. An empty read returns a null buffer and count zero.
 Single-segment read-only functions use the `eegdb_edb_*` prefix. Python's
-`EDBFile(path)` exposes channel metadata and int16 index-range reads.
+`EDBFile(path)` and C#'s `EDBFile` expose channel metadata and int16 index-range
+reads from an existing `.edb` segment. Both wrappers support managed cleanup
+(`with` in Python, `using` in C#).
 JSON result strings also belong to the caller. Event query filters use Go's
 field names in JSON, for example `{"CodePrefix":"stim-"}`; Python maps
 snake_case keys such as `code_prefix` to those names.
@@ -84,6 +86,8 @@ LD_LIBRARY_PATH=. dotnet run --project csharp/SmokeTest/SmokeTest.csproj
 
 The C# projects target .NET 8. On a machine with only .NET 10 installed, set
 `DOTNET_ROLL_FORWARD=Major` for the test command.
+The smoke program also opens the generated `.edb` segment with `EDBFile`, reads
+its channel metadata, and reads an int16 range.
 
 The module has no dependency on `github.com/eegdb/eegdb`. Its `go.mod` still
 uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds
