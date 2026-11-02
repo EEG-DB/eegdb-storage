@@ -6,6 +6,8 @@ which contains the metadata catalog, WAL, and immutable `.edb` data files.
 The `.edb` extension names individual SSTable files, not the writable database.
 The shared `pkg/domain` models now live in this module; the server imports
 them from `github.com/eegdb/eegdb-storage/pkg/domain`.
+The time-window and unique-channel block grouping utilities also live here,
+under `pkg/sstable/blockseg`.
 
 Build the native library and generated C header on Ubuntu:
 
