@@ -229,6 +229,53 @@ func eegdb_storage_write_float32(id C.uint64_t, studyID *C.char, channelID C.uin
 	return 0
 }
 
+func writeWideSamples(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, values unsafe.Pointer, count C.size_t, dataType uint8, errOut **C.char) C.int {
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil || values == nil || count == 0 || uint64(count) > uint64(^uint(0)>>1) {
+		return fail(errOut, errors.New("invalid study ID, buffer, or count"))
+	}
+	n := int(count)
+	batch := storage.SampleBatch{DataType: dataType}
+	switch dataType {
+	case domain.DataTypeADC_RAW_INT24:
+		batch.Int24 = append([]int32(nil), unsafe.Slice((*int32)(values), n)...)
+		for _, value := range batch.Int24 {
+			if value < -1<<23 || value >= 1<<23 {
+				return fail(errOut, errors.New("int24 sample out of range"))
+			}
+		}
+	case domain.DataTypeFLOAT64:
+		batch.Float64 = append([]float64(nil), unsafe.Slice((*float64)(values), n)...)
+	case domain.DataTypeINT64:
+		batch.Int64 = append([]int64(nil), unsafe.Slice((*int64)(values), n)...)
+	default:
+		return fail(errOut, errors.New("unsupported sample type"))
+	}
+	_, err = s.WriteContinuousBatch(context.Background(), C.GoString(studyID), uint16(channelID), uint64(start), batch)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
+//export eegdb_storage_write_int24
+func eegdb_storage_write_int24(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, values *C.int32_t, count C.size_t, errOut **C.char) C.int {
+	return writeWideSamples(id, studyID, channelID, start, unsafe.Pointer(values), count, domain.DataTypeADC_RAW_INT24, errOut)
+}
+
+//export eegdb_storage_write_float64
+func eegdb_storage_write_float64(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, values *C.double, count C.size_t, errOut **C.char) C.int {
+	return writeWideSamples(id, studyID, channelID, start, unsafe.Pointer(values), count, domain.DataTypeFLOAT64, errOut)
+}
+
+//export eegdb_storage_write_int64
+func eegdb_storage_write_int64(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, values *C.int64_t, count C.size_t, errOut **C.char) C.int {
+	return writeWideSamples(id, studyID, channelID, start, unsafe.Pointer(values), count, domain.DataTypeINT64, errOut)
+}
+
 //export eegdb_storage_read_int16
 func eegdb_storage_read_int16(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.int16_t, count *C.size_t, errOut **C.char) C.int {
 	s, err := lookup(id)
@@ -289,6 +336,87 @@ func eegdb_storage_read_float32(id C.uint64_t, studyID *C.char, channelID C.uint
 	*out = (*C.float)(ptr)
 	*count = C.size_t(len(samples))
 	return 0
+}
+
+func mallocSamples[T any](values []T) unsafe.Pointer {
+	if len(values) == 0 {
+		return nil
+	}
+	elementSize := C.size_t(unsafe.Sizeof(values[0]))
+	if C.size_t(len(values)) > ^C.size_t(0)/elementSize {
+		return nil
+	}
+	ptr := C.malloc(C.size_t(len(values)) * elementSize)
+	if ptr != nil {
+		copy(unsafe.Slice((*T)(ptr), len(values)), values)
+	}
+	return ptr
+}
+
+func readWideSamples(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, end C.uint64_t, out *unsafe.Pointer, count *C.size_t, dataType uint8, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if count != nil {
+		*count = 0
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil || out == nil || count == nil {
+		return fail(errOut, errors.New("study ID and output pointers are required"))
+	}
+	ctx := context.Background()
+	name := C.GoString(studyID)
+	var ptr unsafe.Pointer
+	var n int
+	switch dataType {
+	case domain.DataTypeADC_RAW_INT24:
+		var values []int32
+		values, err = s.ReadInt24ByIndex(ctx, name, uint16(channelID), uint64(start), uint64(end))
+		n = len(values)
+		ptr = mallocSamples(values)
+	case domain.DataTypeFLOAT64:
+		var values []float64
+		values, err = s.ReadFloat64ByIndex(ctx, name, uint16(channelID), uint64(start), uint64(end))
+		n = len(values)
+		ptr = mallocSamples(values)
+	case domain.DataTypeINT64:
+		var values []int64
+		values, err = s.ReadInt64ByIndex(ctx, name, uint16(channelID), uint64(start), uint64(end))
+		n = len(values)
+		ptr = mallocSamples(values)
+	default:
+		return fail(errOut, errors.New("unsupported sample type"))
+	}
+	if err != nil {
+		if ptr != nil {
+			C.free(ptr)
+		}
+		return fail(errOut, err)
+	}
+	if n != 0 && ptr == nil {
+		return fail(errOut, errors.New("allocate read buffer"))
+	}
+	*out = ptr
+	*count = C.size_t(n)
+	return 0
+}
+
+//export eegdb_storage_read_int24
+func eegdb_storage_read_int24(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.int32_t, count *C.size_t, errOut **C.char) C.int {
+	return readWideSamples(id, studyID, channelID, start, end, (*unsafe.Pointer)(unsafe.Pointer(out)), count, domain.DataTypeADC_RAW_INT24, errOut)
+}
+
+//export eegdb_storage_read_float64
+func eegdb_storage_read_float64(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.double, count *C.size_t, errOut **C.char) C.int {
+	return readWideSamples(id, studyID, channelID, start, end, (*unsafe.Pointer)(unsafe.Pointer(out)), count, domain.DataTypeFLOAT64, errOut)
+}
+
+//export eegdb_storage_read_int64
+func eegdb_storage_read_int64(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.int64_t, count *C.size_t, errOut **C.char) C.int {
+	return readWideSamples(id, studyID, channelID, start, end, (*unsafe.Pointer)(unsafe.Pointer(out)), count, domain.DataTypeINT64, errOut)
 }
 
 //export eegdb_storage_flush

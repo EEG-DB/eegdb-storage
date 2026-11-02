@@ -30,7 +30,8 @@ go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
 The exported C ABI has `open`, `close`, `create_study_json`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
-`read_float32`, and `flush` functions.
+`read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
+`write_int64`, `read_int64`, and `flush` functions.
 Every function returns `0` on success.
 On failure it returns `-1` and sets `errOut` to an allocated UTF-8 string.
 Read buffers and error strings belong to the caller and must be released with
@@ -38,6 +39,8 @@ Read buffers and error strings belong to the caller and must be released with
 JSON result strings also belong to the caller. Event query filters use Go's
 field names in JSON, for example `{"CodePrefix":"stim-"}`; Python maps
 snake_case keys such as `code_prefix` to those names.
+Int24 values use signed int32 buffers at the C boundary and must fit
+`[-8388608, 8388607]`. Int64 uses signed 64-bit buffers.
 Index ranges use `[start, end)` semantics. Callers must close a handle before
 reusing its directory in another process. The generated `.h` file is the
 authoritative declaration for Python ctypes and C# P/Invoke bindings.
@@ -82,6 +85,5 @@ The C# projects target .NET 8. On a machine with only .NET 10 installed, set
 The module has no dependency on `github.com/eegdb/eegdb`. Its `go.mod` still
 uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds
 will need a published codec version or a workspace containing both sources.
-The Python and C# wrappers currently support int16 and float32 samples;
-int24, float64 and int64 bindings are not yet implemented. Existing `.edb`
-compatibility is required.
+The Python and C# wrappers support int16, int24, float32, float64 and int64
+samples. Existing `.edb` compatibility is required.

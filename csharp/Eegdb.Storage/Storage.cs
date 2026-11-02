@@ -63,6 +63,32 @@ public sealed class Storage : IDisposable
         Check(Native.WriteFloat32(Handle, studyId, channelId, startIndex, samples, (nuint)samples.Length, out var error), error);
     }
 
+    public void WriteInt24(string studyId, ushort channelId, ulong startIndex, int[] samples)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentNullException.ThrowIfNull(samples);
+        if (samples.Length == 0 || samples.Any(value => value < -(1 << 23) || value >= 1 << 23))
+            throw new ArgumentException("Samples must fit signed int24.", nameof(samples));
+        Check(Native.WriteInt24(Handle, studyId, channelId, startIndex, samples, (nuint)samples.Length, out var error), error);
+    }
+
+    public void WriteFloat64(string studyId, ushort channelId, ulong startIndex, double[] samples)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentNullException.ThrowIfNull(samples);
+        if (samples.Length == 0 || samples.Any(value => !double.IsFinite(value)))
+            throw new ArgumentException("Samples must contain finite float64 values.", nameof(samples));
+        Check(Native.WriteFloat64(Handle, studyId, channelId, startIndex, samples, (nuint)samples.Length, out var error), error);
+    }
+
+    public void WriteInt64(string studyId, ushort channelId, ulong startIndex, long[] samples)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentNullException.ThrowIfNull(samples);
+        if (samples.Length == 0) throw new ArgumentException("Samples are required.", nameof(samples));
+        Check(Native.WriteInt64(Handle, studyId, channelId, startIndex, samples, (nuint)samples.Length, out var error), error);
+    }
+
     public short[] ReadInt16(string studyId, ushort channelId, ulong startIndex, ulong endIndex)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
@@ -99,6 +125,45 @@ public sealed class Storage : IDisposable
         }
     }
 
+    public int[] ReadInt24(string studyId, ushort channelId, ulong startIndex, ulong endIndex)
+    {
+        CheckRange(studyId, startIndex, endIndex);
+        Check(Native.ReadInt24(Handle, studyId, channelId, startIndex, endIndex, out var buffer, out var count, out var error), error);
+        try
+        {
+            var result = new int[ArrayCount(count)];
+            if (result.Length != 0) Marshal.Copy(buffer, result, 0, result.Length);
+            return result;
+        }
+        finally { if (buffer != IntPtr.Zero) Native.Free(buffer); }
+    }
+
+    public double[] ReadFloat64(string studyId, ushort channelId, ulong startIndex, ulong endIndex)
+    {
+        CheckRange(studyId, startIndex, endIndex);
+        Check(Native.ReadFloat64(Handle, studyId, channelId, startIndex, endIndex, out var buffer, out var count, out var error), error);
+        try
+        {
+            var result = new double[ArrayCount(count)];
+            if (result.Length != 0) Marshal.Copy(buffer, result, 0, result.Length);
+            return result;
+        }
+        finally { if (buffer != IntPtr.Zero) Native.Free(buffer); }
+    }
+
+    public long[] ReadInt64(string studyId, ushort channelId, ulong startIndex, ulong endIndex)
+    {
+        CheckRange(studyId, startIndex, endIndex);
+        Check(Native.ReadInt64(Handle, studyId, channelId, startIndex, endIndex, out var buffer, out var count, out var error), error);
+        try
+        {
+            var result = new long[ArrayCount(count)];
+            if (result.Length != 0) Marshal.Copy(buffer, result, 0, result.Length);
+            return result;
+        }
+        finally { if (buffer != IntPtr.Zero) Native.Free(buffer); }
+    }
+
     public void Flush(string studyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
@@ -116,6 +181,15 @@ public sealed class Storage : IDisposable
     }
 
     private ulong Handle => !disposed && handle != 0 ? handle : throw new ObjectDisposedException(nameof(Storage));
+
+    private static void CheckRange(string studyId, ulong startIndex, ulong endIndex)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        if (endIndex < startIndex) throw new ArgumentOutOfRangeException(nameof(endIndex));
+    }
+
+    private static int ArrayCount(nuint count) => count <= int.MaxValue
+        ? (int)count : throw new InvalidOperationException("Read result exceeds .NET array size.");
 
     private static string DecodeJson(IntPtr result)
     {
@@ -179,12 +253,36 @@ public sealed class Storage : IDisposable
         internal static extern int WriteFloat32(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
             ushort channelId, ulong startIndex, float[] values, nuint count, out IntPtr error);
 
+        [DllImport(Library, EntryPoint = "eegdb_storage_write_int24", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int WriteInt24(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, int[] values, nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_write_float64", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int WriteFloat64(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, double[] values, nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_write_int64", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int WriteInt64(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, long[] values, nuint count, out IntPtr error);
+
         [DllImport(Library, EntryPoint = "eegdb_storage_read_int16", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ReadInt16(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
             ushort channelId, ulong startIndex, ulong endIndex, out IntPtr values, out nuint count, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_read_float32", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ReadFloat32(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, ulong endIndex, out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_read_int24", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadInt24(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, ulong endIndex, out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_read_float64", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadFloat64(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, ulong endIndex, out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_read_int64", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadInt64(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
             ushort channelId, ulong startIndex, ulong endIndex, out IntPtr values, out nuint count, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_flush", CallingConvention = CallingConvention.Cdecl)]
