@@ -72,6 +72,20 @@ type qualityScanJob struct {
 	err    error
 }
 
+type signalSnapshotJob struct {
+	owner  uint64
+	cancel context.CancelFunc
+	done   chan struct{}
+	result *storage.StudySignalSnapshot
+	err    error
+}
+
+var signalSnapshots = struct {
+	sync.Mutex
+	next uint64
+	jobs map[uint64]*signalSnapshotJob
+}{jobs: make(map[uint64]*signalSnapshotJob)}
+
 var qualityScans = struct {
 	sync.Mutex
 	next uint64
@@ -264,6 +278,7 @@ func eegdb_storage_close(id C.uint64_t, errOut **C.char) C.int {
 	cancelExportsForStore(uint64(id))
 	cancelIntegrityChecksForStore(uint64(id))
 	cancelQualityScansForStore(uint64(id))
+	cancelSignalSnapshotsForStore(uint64(id))
 	if err := s.Close(); err != nil {
 		return fail(errOut, err)
 	}
@@ -602,6 +617,30 @@ func cancelQualityScansForStore(owner uint64) {
 	qualityScans.Unlock()
 }
 
+func cancelSignalSnapshotsForStore(owner uint64) {
+	signalSnapshots.Lock()
+	var jobs []*signalSnapshotJob
+	for _, job := range signalSnapshots.jobs {
+		if job.owner == owner {
+			jobs = append(jobs, job)
+		}
+	}
+	signalSnapshots.Unlock()
+	for _, job := range jobs {
+		job.cancel()
+	}
+	for _, job := range jobs {
+		<-job.done
+	}
+	signalSnapshots.Lock()
+	for id, job := range signalSnapshots.jobs {
+		if job.owner == owner {
+			delete(signalSnapshots.jobs, id)
+		}
+	}
+	signalSnapshots.Unlock()
+}
+
 //export eegdb_storage_update_study_json
 func eegdb_storage_update_study_json(id C.uint64_t, payload *C.char, errOut **C.char) C.int {
 	s, err := lookup(id)
@@ -738,6 +777,89 @@ func eegdb_storage_query_study_signal_snapshot_json(id C.uint64_t, studyID *C.ch
 		return fail(errOut, err)
 	}
 	return jsonResult(out, errOut, snapshot)
+}
+
+//export eegdb_storage_query_study_signal_snapshot_start
+func eegdb_storage_query_study_signal_snapshot_start(id C.uint64_t, studyID *C.char, startIndex C.uint64_t, endIndex C.uint64_t, outJobID *C.uint64_t, errOut **C.char) C.int {
+	if outJobID != nil {
+		*outJobID = 0
+	}
+	if studyID == nil || outJobID == nil {
+		return fail(errOut, errors.New("study ID and snapshot job output are required"))
+	}
+	if endIndex < startIndex {
+		return fail(errOut, errors.New("end index must be greater than or equal to start index"))
+	}
+	studyIDValue := C.GoString(studyID)
+	handles.Lock()
+	s := handles.stores[uint64(id)]
+	if s == nil {
+		handles.Unlock()
+		return fail(errOut, errors.New("invalid storage handle"))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &signalSnapshotJob{owner: uint64(id), cancel: cancel, done: make(chan struct{})}
+	signalSnapshots.Lock()
+	signalSnapshots.next++
+	jobID := signalSnapshots.next
+	signalSnapshots.jobs[jobID] = job
+	signalSnapshots.Unlock()
+	handles.Unlock()
+	*outJobID = C.uint64_t(jobID)
+	go func() {
+		job.result, job.err = s.QueryStudySignalSnapshot(ctx, studyIDValue, uint64(startIndex), uint64(endIndex))
+		close(job.done)
+	}()
+	return 0
+}
+
+//export eegdb_storage_query_study_signal_snapshot_poll
+func eegdb_storage_query_study_signal_snapshot_poll(id C.uint64_t, jobID C.uint64_t, out **C.char, done *C.int, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if done != nil {
+		*done = 0
+	}
+	if out == nil || done == nil {
+		return fail(errOut, errors.New("result and completion outputs are required"))
+	}
+	signalSnapshots.Lock()
+	job := signalSnapshots.jobs[uint64(jobID)]
+	if job == nil || job.owner != uint64(id) {
+		signalSnapshots.Unlock()
+		return fail(errOut, errors.New("invalid signal snapshot job"))
+	}
+	signalSnapshots.Unlock()
+	select {
+	case <-job.done:
+		*done = 1
+		signalSnapshots.Lock()
+		if signalSnapshots.jobs[uint64(jobID)] == job {
+			delete(signalSnapshots.jobs, uint64(jobID))
+		}
+		signalSnapshots.Unlock()
+		if job.err != nil {
+			return fail(errOut, job.err)
+		}
+		return jsonResult(out, errOut, job.result)
+	default:
+		return 0
+	}
+}
+
+//export eegdb_storage_query_study_signal_snapshot_cancel
+func eegdb_storage_query_study_signal_snapshot_cancel(id C.uint64_t, jobID C.uint64_t, errOut **C.char) C.int {
+	signalSnapshots.Lock()
+	job := signalSnapshots.jobs[uint64(jobID)]
+	if job == nil || job.owner != uint64(id) {
+		signalSnapshots.Unlock()
+		return fail(errOut, errors.New("invalid signal snapshot job"))
+	}
+	cancel := job.cancel
+	signalSnapshots.Unlock()
+	cancel()
+	return 0
 }
 
 //export eegdb_storage_scan_quality_json

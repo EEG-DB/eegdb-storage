@@ -48,6 +48,9 @@ class Storage:
         self._lib.eegdb_storage_append_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err]
         self._lib.eegdb_storage_query_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_query_study_signal_snapshot_json.argtypes = [u64, ctypes.c_char_p, u64, u64, err, err]
+        self._lib.eegdb_storage_query_study_signal_snapshot_start.argtypes = [u64, ctypes.c_char_p, u64, u64, ctypes.POINTER(u64), err]
+        self._lib.eegdb_storage_query_study_signal_snapshot_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
+        self._lib.eegdb_storage_query_study_signal_snapshot_cancel.argtypes = [u64, u64, err]
         self._lib.eegdb_storage_scan_quality_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_scan_quality_start.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(u64), err]
         self._lib.eegdb_storage_scan_quality_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
@@ -73,7 +76,7 @@ class Storage:
         self._lib.eegdb_storage_check_integrity_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
         self._lib.eegdb_storage_cancel_integrity_check.argtypes = [u64, u64, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "query_study_signal_snapshot_json", "scan_quality_json", "scan_quality_start", "scan_quality_poll", "cancel_quality_scan", "query_quality_annotations_json", "query_quality_overview_json", "quality_summaries_json", "quality_score_json", "add_quality_annotation_json", "update_quality_annotation_json", "delete_quality_annotation", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
+        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "query_study_signal_snapshot_json", "query_study_signal_snapshot_start", "query_study_signal_snapshot_poll", "query_study_signal_snapshot_cancel", "scan_quality_json", "scan_quality_start", "scan_quality_poll", "cancel_quality_scan", "query_quality_annotations_json", "query_quality_overview_json", "quality_summaries_json", "quality_score_json", "add_quality_annotation_json", "update_quality_annotation_json", "delete_quality_annotation", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -246,14 +249,53 @@ class Storage:
             encoded = json.dumps({field_names[key]: value for key, value in filter.items()}).encode("utf-8")
         return self._json_result(self._lib.eegdb_storage_query_events_json, study_id.encode("utf-8"), encoded)
 
-    def query_study_signal_snapshot(self, study_id, start_index, end_index):
-        """Read every channel at one stable database point, preserving sparse spans."""
+    def query_study_signal_snapshot(self, study_id, start_index, end_index, cancel_event=None, poll_interval=0.05):
+        """Read every channel at one stable database point; optionally cancel with a threading.Event."""
         _unsigned(start_index, 64, "start_index")
         _unsigned(end_index, 64, "end_index")
         if end_index < start_index:
             raise ValueError("end_index must be >= start_index")
-        return self._json_result(self._lib.eegdb_storage_query_study_signal_snapshot_json,
-                                 study_id.encode("utf-8"), start_index, end_index)
+        if poll_interval <= 0:
+            raise ValueError("poll_interval must be positive")
+        job_id, error = ctypes.c_uint64(), ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_query_study_signal_snapshot_start(
+            self._id(), study_id.encode("utf-8"), start_index, end_index,
+            ctypes.byref(job_id), ctypes.byref(error)), error)
+        try:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("signal snapshot cancelled")
+                result, done, error = ctypes.c_void_p(), ctypes.c_int(), ctypes.c_void_p()
+                status = self._lib.eegdb_storage_query_study_signal_snapshot_poll(
+                    self._id(), job_id, ctypes.byref(result), ctypes.byref(done), ctypes.byref(error))
+                if status != 0:
+                    self._check(status, error)
+                if done.value:
+                    try:
+                        return json.loads(ctypes.string_at(result).decode("utf-8"))
+                    finally:
+                        if result.value: self._lib.eegdb_storage_free(result)
+                time.sleep(poll_interval)
+        except BaseException:
+            self._cancel_signal_snapshot(job_id.value)
+            raise
+
+    def _cancel_signal_snapshot(self, job_id):
+        error = ctypes.c_void_p()
+        status = self._lib.eegdb_storage_query_study_signal_snapshot_cancel(self._id(), job_id, ctypes.byref(error))
+        if status != 0:
+            try: self._check(status, error)
+            except StorageError: return
+        while True:
+            result, done, error = ctypes.c_void_p(), ctypes.c_int(), ctypes.c_void_p()
+            status = self._lib.eegdb_storage_query_study_signal_snapshot_poll(
+                self._id(), job_id, ctypes.byref(result), ctypes.byref(done), ctypes.byref(error))
+            if result.value: self._lib.eegdb_storage_free(result)
+            if status != 0:
+                try: self._check(status, error)
+                except StorageError: return
+            if done.value: return
+            time.sleep(0.01)
 
     def scan_quality(self, study_id, options=None, cancel_event=None, poll_interval=0.05):
         """Run quality detection; optionally cancel with a threading.Event."""

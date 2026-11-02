@@ -41,7 +41,9 @@ The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `quality_score_json`, `add_quality_annotation_json`,
 `update_quality_annotation_json`, `delete_quality_annotation`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
-`query_events_json`, `query_study_signal_snapshot_json`, `write_int16`,
+`query_events_json`, `query_study_signal_snapshot_json`,
+`query_study_signal_snapshot_start`, `query_study_signal_snapshot_poll`,
+`query_study_signal_snapshot_cancel`, `write_int16`,
 `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
 `write_int64`, `read_int64`, and `flush` functions.
@@ -132,8 +134,9 @@ the corresponding JSON methods `ScanQualityJson`,
 `QueryQualityAnnotationsJson`, `QueryQualityOverviewJson`,
 `QualitySummariesJson`, `QualityScoreJson`, `AddQualityAnnotationJson`,
 `UpdateQualityAnnotationJson`, and `DeleteQualityAnnotation`.
-Python and C# also expose `query_study_signal_snapshot` and
-`QueryStudySignalSnapshotJson`. The snapshot reads a half-open index interval
+Python exposes `query_study_signal_snapshot(..., cancel_event=...)`; C# exposes
+`QueryStudySignalSnapshotAsync(..., cancellationToken)` and the synchronous
+`QueryStudySignalSnapshotJson` convenience method. The snapshot reads a half-open index interval
 from every channel at one stable point and preserves sparse gaps in typed spans;
 it pauses writes, imports, compaction, deletion, and garbage collection across
 the database while running.
@@ -146,7 +149,7 @@ native `libeegdb-storage.so` on the library search path. The wrapper exposes
 `Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
 `ListEDFImportJobsJson`, `CancelEDFImport`, `ExportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
 `AppendEventsJson`, `QueryEventsJson`, `ScanQualityJson`,
-`QueryStudySignalSnapshotJson`,
+`QueryStudySignalSnapshotJson`, `QueryStudySignalSnapshotAsync`,
 `QueryQualityAnnotationsJson`, `QueryQualityOverviewJson`,
 `QualitySummariesJson`, `QualityScoreJson`, `AddQualityAnnotationJson`,
 `UpdateQualityAnnotationJson`, `DeleteQualityAnnotation`, `WriteInt16`,
