@@ -885,6 +885,25 @@ func eegdb_storage_flush(id C.uint64_t, studyID *C.char, errOut **C.char) C.int 
 	return 0
 }
 
+//export eegdb_storage_check_integrity
+func eegdb_storage_check_integrity(id C.uint64_t, quick C.int, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if out == nil {
+		return fail(errOut, errors.New("integrity check output is required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	result, err := s.CheckIntegrity(context.Background(), quick != 0)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, result)
+}
+
 //export eegdb_storage_free
 func eegdb_storage_free(ptr unsafe.Pointer) { C.free(ptr) }
 

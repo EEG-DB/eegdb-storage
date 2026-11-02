@@ -279,6 +279,13 @@ public sealed class Storage : IDisposable
         Check(Native.Flush(Handle, studyId, out var error), error);
     }
 
+    /// <summary>Returns a read-only integrity report; quick mode skips block reads and checksums.</summary>
+    public string CheckIntegrityJson(bool quick = false)
+    {
+        Check(Native.CheckIntegrity(Handle, quick ? 1 : 0, out var result, out var error), error);
+        return DecodeJson(result);
+    }
+
     public ulong WriteInt16Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<short> samples, int chunkSize = 65536) =>
         WriteChunks(studyId, channelId, startIndex, samples, chunkSize, WriteInt16);
     public ulong WriteInt24Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<int> samples, int chunkSize = 65536) =>
@@ -496,6 +503,9 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_flush", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Flush(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_check_integrity", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int CheckIntegrity(ulong handle, int quick, out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_free", CallingConvention = CallingConvention.Cdecl)]
         internal static extern void Free(IntPtr value);

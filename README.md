@@ -34,7 +34,9 @@ The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
-`write_int64`, `read_int64`, and `flush` functions.
+`write_int64`, `read_int64`, `flush`, and `check_integrity` functions.
+Integrity checks are read-only and return a report with per-file issues;
+`quick=true` checks metadata and file presence without reading SSTable blocks.
 Functions return `0` on success. `eegdb_storage_import_edf` also returns `1`
 when an interrupted import was saved as a resumable job; other failures return
 `-1`.
@@ -103,6 +105,8 @@ and `progress_callback(status)` for status dictionaries. C# accepts
 `IProgress<ExportProgress>`. Progress stages include `preparing`, `spooling`,
 `writing`, `finalizing`, `completed`, `cancelled`, and `failed`; `total` is zero
 when a stage has no known total. Cancellation waits for temporary-file cleanup.
+Python exposes the read-only database check as `check_integrity(quick=False)`;
+the C# wrapper exposes the JSON report through `CheckIntegrityJson(quick)`.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
@@ -111,7 +115,8 @@ C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
 `Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
 `ListEDFImportJobsJson`, `CancelEDFImport`, `ExportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
-`AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, and `Flush`; dispose the
+`AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, `Flush`, and
+`CheckIntegrityJson(quick)`; dispose the
 storage handle with `using`. A roundtrip test is available at
 `csharp/SmokeTest`:
 

@@ -56,8 +56,9 @@ class Storage:
         for name in ("int24", "float64", "int64"):
             getattr(self._lib, f"eegdb_storage_read_{name}").argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
         self._lib.eegdb_storage_flush.argtypes = [u64, ctypes.c_char_p, err]
+        self._lib.eegdb_storage_check_integrity.argtypes = [u64, ctypes.c_int, err, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush"):
+        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -409,6 +410,16 @@ class Storage:
     def flush(self, study_id):
         error = ctypes.c_void_p()
         self._check(self._lib.eegdb_storage_flush(self._id(), study_id.encode("utf-8"), ctypes.byref(error)), error)
+
+    def check_integrity(self, quick=False):
+        """Return an integrity report. Quick mode skips SSTable block CRC reads."""
+        result, error = ctypes.c_void_p(), ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_check_integrity(
+            self._id(), int(bool(quick)), ctypes.byref(result), ctypes.byref(error)), error)
+        try:
+            return json.loads(ctypes.string_at(result).decode("utf-8"))
+        finally:
+            if result.value: self._lib.eegdb_storage_free(result)
 
 
 class EDBFile:

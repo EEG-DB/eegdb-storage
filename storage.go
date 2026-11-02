@@ -12,6 +12,7 @@ import (
 	"github.com/eegdb/eegdb-storage/pkg/db"
 	"github.com/eegdb/eegdb-storage/pkg/domain"
 	"github.com/eegdb/eegdb-storage/pkg/ingest"
+	"github.com/eegdb/eegdb-storage/pkg/maintenance"
 )
 
 type Study = domain.Study
@@ -20,6 +21,7 @@ type Event = domain.Event
 type SampleBatch = domain.SampleBatch
 type QueryEventsFilter = domain.QueryEventsFilter
 type ExportResult = ingest.ExportResult
+type IntegrityCheckResult = maintenance.CheckResult
 
 // Store owns one local EEGDB data directory. Close releases all resources.
 type Store struct {
@@ -81,6 +83,14 @@ func (s *Store) ImportEDF(ctx context.Context, path string, attrs domain.StudyAt
 func (s *Store) ExportEDF(ctx context.Context, studyID, outputPath string) (*ExportResult, error) {
 	return use(s, func(core *db.Database) (*ExportResult, error) {
 		return core.ExportEDF(ctx, studyID, outputPath)
+	})
+}
+
+// CheckIntegrity inspects metadata and SSTables without modifying the database.
+// Quick skips SSTable block reads and checksum verification.
+func (s *Store) CheckIntegrity(ctx context.Context, quick bool) (*IntegrityCheckResult, error) {
+	return use(s, func(core *db.Database) (*IntegrityCheckResult, error) {
+		return core.Maintenance().CheckWithOptions(ctx, maintenance.CheckOptions{Quick: quick})
 	})
 }
 
