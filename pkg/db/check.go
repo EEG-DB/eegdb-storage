@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,15 +94,21 @@ func (m *Maintenance) CheckWithOptions(ctx context.Context, opts maintenance.Che
 						fmt.Sprintf("study channels=%d but file header channels=%d", len(study.Channels), header.NumChannels))
 				}
 				m.checkSSTableHeader(study.StudyID, path, ref, header, res)
-				m.checkSSTableBlocks(study.StudyID, path, r, res)
+				checkErr := m.checkSSTableBlocks(ctx, study.StudyID, path, r, res)
 				_ = r.Close()
+				if checkErr != nil {
+					return nil, checkErr
+				}
 				res.CheckedSSTables++
 			}
 		}
 		m.checkStudySSTableCoverage(study, activeRefs, res)
 	}
 
-	if err := m.findOrphanSSTables(referenced, res); err != nil {
+	if err := m.findOrphanSSTables(ctx, referenced, res); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	res.OK = res.OK && res.MissingSSTables == 0 && res.CorruptSSTables == 0
@@ -181,10 +188,13 @@ func (m *Maintenance) checkSSTableHeader(studyID, path string, ref domain.SSTabl
 	}
 }
 
-func (m *Maintenance) checkSSTableBlocks(studyID, path string, r *sstable.Reader, res *maintenance.CheckResult) {
+func (m *Maintenance) checkSSTableBlocks(ctx context.Context, studyID, path string, r *sstable.Reader, res *maintenance.CheckResult) error {
 	entries := r.BlockIndexEntries()
 	res.CheckedBlocks += len(entries)
-	if checked, err := r.VerifyBlockCRCs(); err != nil {
+	if checked, err := r.VerifyBlockCRCsContext(ctx); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 		res.CorruptSSTables++
 		res.AddIssue("error", studyID, path, fmt.Sprintf("sstable block checksum failed after %d block(s): %v", checked, err))
 	} else {
@@ -208,6 +218,7 @@ func (m *Maintenance) checkSSTableBlocks(studyID, path string, r *sstable.Reader
 			res.AddIssue("warning", studyID, path, fmt.Sprintf("block %d has index gap from previous block: prev_end=%d start=%d", i, prev.MaxSampleIndex, entry.MinSampleIndex))
 		}
 	}
+	return nil
 }
 
 func (m *Maintenance) checkStudySSTableCoverage(study *storage.StudyRecord, refs []domain.SSTableRef, res *maintenance.CheckResult) {
@@ -259,7 +270,7 @@ func (m *Maintenance) resolveSSTablePath(path string) string {
 	return filepath.Clean(filepath.Join(m.dataDir, path))
 }
 
-func (m *Maintenance) findOrphanSSTables(referenced map[string]struct{}, res *maintenance.CheckResult) error {
+func (m *Maintenance) findOrphanSSTables(ctx context.Context, referenced map[string]struct{}, res *maintenance.CheckResult) error {
 	root := filepath.Join(m.dataDir, "sstables")
 	if _, err := os.Stat(root); err != nil {
 		if os.IsNotExist(err) {
@@ -268,6 +279,9 @@ func (m *Maintenance) findOrphanSSTables(referenced map[string]struct{}, res *ma
 		return err
 	}
 	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
 			return err
 		}

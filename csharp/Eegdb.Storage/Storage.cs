@@ -281,9 +281,50 @@ public sealed class Storage : IDisposable
 
     /// <summary>Returns a read-only integrity report; quick mode skips block reads and checksums.</summary>
     public string CheckIntegrityJson(bool quick = false)
+        => CheckIntegrityAsync(quick).GetAwaiter().GetResult();
+
+    public async Task<string> CheckIntegrityAsync(bool quick = false, CancellationToken cancellationToken = default,
+        int pollIntervalMilliseconds = 50)
     {
-        Check(Native.CheckIntegrity(Handle, quick ? 1 : 0, out var result, out var error), error);
-        return DecodeJson(result);
+        if (pollIntervalMilliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(pollIntervalMilliseconds));
+        Check(Native.CheckIntegrityStart(Handle, quick ? 1 : 0, out var jobId, out var error), error);
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var status = Native.CheckIntegrityPoll(Handle, jobId, out var result, out var done, out error);
+                if (status != 0) Check(status, error);
+                if (done != 0) return DecodeJson(result);
+                await Task.Delay(pollIntervalMilliseconds, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            await CancelIntegrityCheckAndWait(jobId).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task CancelIntegrityCheckAndWait(ulong jobId)
+    {
+        try
+        {
+            Check(Native.CancelIntegrityCheck(Handle, jobId, out var error), error);
+            while (true)
+            {
+                var status = Native.CheckIntegrityPoll(Handle, jobId, out var result, out var done, out error);
+                if (result != IntPtr.Zero) Native.Free(result);
+                if (status != 0)
+                {
+                    try { Check(status, error); }
+                    catch { return; }
+                }
+                if (done != 0) return;
+                await Task.Delay(10).ConfigureAwait(false);
+            }
+        }
+        catch { }
     }
 
     public ulong WriteInt16Chunks(string studyId, ushort channelId, ulong startIndex, IEnumerable<short> samples, int chunkSize = 65536) =>
@@ -506,6 +547,15 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_check_integrity", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CheckIntegrity(ulong handle, int quick, out IntPtr result, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_check_integrity_start", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int CheckIntegrityStart(ulong handle, int quick, out ulong jobId, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_check_integrity_poll", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int CheckIntegrityPoll(ulong handle, ulong jobId, out IntPtr result, out int done, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_cancel_integrity_check", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int CancelIntegrityCheck(ulong handle, ulong jobId, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_free", CallingConvention = CallingConvention.Cdecl)]
         internal static extern void Free(IntPtr value);

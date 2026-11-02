@@ -1,6 +1,7 @@
 package sstable
 
 import (
+	"context"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -247,7 +248,16 @@ func (r *Reader) BlockIndexEntries() []BlockIndexEntry {
 
 // VerifyBlockCRCs verifies every indexed block body against its stored CRC32.
 func (r *Reader) VerifyBlockCRCs() (int, error) {
+	return r.VerifyBlockCRCsContext(context.Background())
+}
+
+// VerifyBlockCRCsContext verifies every indexed block and checks cancellation
+// between blocks.
+func (r *Reader) VerifyBlockCRCsContext(ctx context.Context) (int, error) {
 	for i, entry := range r.blockEntries {
+		if err := ctx.Err(); err != nil {
+			return i, err
+		}
 		if entry.Offset+uint64(entry.Size) > uint64(len(r.data)) {
 			return i, fmt.Errorf("block %d out of bounds", i)
 		}

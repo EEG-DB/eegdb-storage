@@ -31,10 +31,12 @@ The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `resume_edf_import`, `list_edf_import_jobs`,
 `cancel_edf_import`, `export_edf`, `export_edf_start`, `export_edf_poll`,
 `export_edf_status`, `cancel_edf_export`, `update_study_json`, `delete_study`,
+`check_integrity`, `check_integrity_start`, `check_integrity_poll`,
+`cancel_integrity_check`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
-`write_int64`, `read_int64`, `flush`, and `check_integrity` functions.
+`write_int64`, `read_int64`, and `flush` functions.
 Integrity checks are read-only and return a report with per-file issues;
 `quick=true` checks metadata and file presence without reading SSTable blocks.
 Functions return `0` on success. `eegdb_storage_import_edf` also returns `1`
@@ -106,7 +108,10 @@ and `progress_callback(status)` for status dictionaries. C# accepts
 `writing`, `finalizing`, `completed`, `cancelled`, and `failed`; `total` is zero
 when a stage has no known total. Cancellation waits for temporary-file cleanup.
 Python exposes the read-only database check as `check_integrity(quick=False)`;
-the C# wrapper exposes the JSON report through `CheckIntegrityJson(quick)`.
+it accepts `cancel_event` and waits for the check job to stop when cancelled.
+The C# wrapper exposes `CheckIntegrityJson(quick)` and
+`CheckIntegrityAsync(quick, cancellationToken)`; closing a storage handle also
+cancels and waits for its active checks.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.

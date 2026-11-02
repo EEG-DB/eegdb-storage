@@ -50,6 +50,20 @@ var exports = struct {
 	jobs map[uint64]*exportJob
 }{jobs: make(map[uint64]*exportJob)}
 
+type integrityJob struct {
+	owner  uint64
+	cancel context.CancelFunc
+	done   chan struct{}
+	result *storage.IntegrityCheckResult
+	err    error
+}
+
+var integrityChecks = struct {
+	sync.Mutex
+	next uint64
+	jobs map[uint64]*integrityJob
+}{jobs: make(map[uint64]*integrityJob)}
+
 func fail(out **C.char, err error) C.int {
 	if out != nil {
 		*out = C.CString(err.Error())
@@ -234,6 +248,7 @@ func eegdb_storage_close(id C.uint64_t, errOut **C.char) C.int {
 		return fail(errOut, errors.New("invalid storage handle"))
 	}
 	cancelExportsForStore(uint64(id))
+	cancelIntegrityChecksForStore(uint64(id))
 	if err := s.Close(); err != nil {
 		return fail(errOut, err)
 	}
@@ -522,6 +537,30 @@ func cancelExportsForStore(owner uint64) {
 		}
 	}
 	exports.Unlock()
+}
+
+func cancelIntegrityChecksForStore(owner uint64) {
+	integrityChecks.Lock()
+	var jobs []*integrityJob
+	for _, job := range integrityChecks.jobs {
+		if job.owner == owner {
+			jobs = append(jobs, job)
+		}
+	}
+	integrityChecks.Unlock()
+	for _, job := range jobs {
+		job.cancel()
+	}
+	for _, job := range jobs {
+		<-job.done
+	}
+	integrityChecks.Lock()
+	for id, job := range integrityChecks.jobs {
+		if job.owner == owner {
+			delete(integrityChecks.jobs, id)
+		}
+	}
+	integrityChecks.Unlock()
 }
 
 //export eegdb_storage_update_study_json
@@ -902,6 +941,85 @@ func eegdb_storage_check_integrity(id C.uint64_t, quick C.int, out **C.char, err
 		return fail(errOut, err)
 	}
 	return jsonResult(out, errOut, result)
+}
+
+//export eegdb_storage_check_integrity_start
+func eegdb_storage_check_integrity_start(id C.uint64_t, quick C.int, outJobID *C.uint64_t, errOut **C.char) C.int {
+	if outJobID != nil {
+		*outJobID = 0
+	}
+	if outJobID == nil {
+		return fail(errOut, errors.New("integrity check job output is required"))
+	}
+	handles.Lock()
+	s := handles.stores[uint64(id)]
+	if s == nil {
+		handles.Unlock()
+		return fail(errOut, errors.New("invalid storage handle"))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &integrityJob{owner: uint64(id), cancel: cancel, done: make(chan struct{})}
+	integrityChecks.Lock()
+	integrityChecks.next++
+	jobID := integrityChecks.next
+	integrityChecks.jobs[jobID] = job
+	integrityChecks.Unlock()
+	handles.Unlock()
+	*outJobID = C.uint64_t(jobID)
+	go func() {
+		job.result, job.err = s.CheckIntegrity(ctx, quick != 0)
+		close(job.done)
+	}()
+	return 0
+}
+
+//export eegdb_storage_check_integrity_poll
+func eegdb_storage_check_integrity_poll(id C.uint64_t, jobID C.uint64_t, out **C.char, done *C.int, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if done != nil {
+		*done = 0
+	}
+	if out == nil || done == nil {
+		return fail(errOut, errors.New("result and completion outputs are required"))
+	}
+	integrityChecks.Lock()
+	job := integrityChecks.jobs[uint64(jobID)]
+	if job == nil || job.owner != uint64(id) {
+		integrityChecks.Unlock()
+		return fail(errOut, errors.New("invalid integrity check job"))
+	}
+	integrityChecks.Unlock()
+	select {
+	case <-job.done:
+		*done = 1
+		integrityChecks.Lock()
+		if integrityChecks.jobs[uint64(jobID)] == job {
+			delete(integrityChecks.jobs, uint64(jobID))
+		}
+		integrityChecks.Unlock()
+		if job.err != nil {
+			return fail(errOut, job.err)
+		}
+		return jsonResult(out, errOut, job.result)
+	default:
+		return 0
+	}
+}
+
+//export eegdb_storage_cancel_integrity_check
+func eegdb_storage_cancel_integrity_check(id C.uint64_t, jobID C.uint64_t, errOut **C.char) C.int {
+	integrityChecks.Lock()
+	job := integrityChecks.jobs[uint64(jobID)]
+	if job == nil || job.owner != uint64(id) {
+		integrityChecks.Unlock()
+		return fail(errOut, errors.New("invalid integrity check job"))
+	}
+	cancel := job.cancel
+	integrityChecks.Unlock()
+	cancel()
+	return 0
 }
 
 //export eegdb_storage_free
