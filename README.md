@@ -8,6 +8,7 @@ The shared `pkg/domain` models now live in this module; the server imports
 them from `github.com/eegdb/eegdb-storage/pkg/domain`.
 The time-window and unique-channel block grouping utilities also live here,
 under `pkg/sstable/blockseg`.
+The `.edb` SSTable reader and writer now live in `pkg/sstable`.
 
 Build the native library and generated C header on Ubuntu:
 
