@@ -6,6 +6,8 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"sync"
 
 	"github.com/eegdb/eegdb-storage/pkg/db"
 	"github.com/eegdb/eegdb-storage/pkg/domain"
@@ -19,7 +21,26 @@ type QueryEventsFilter = domain.QueryEventsFilter
 
 // Store owns one local EEGDB data directory. Close releases all resources.
 type Store struct {
-	core *db.Database
+	mu     sync.RWMutex
+	core   *db.Database
+	closed bool
+}
+
+var ErrClosed = errors.New("eegdb storage is closed")
+
+func use[T any](s *Store, fn func(*db.Database) (T, error)) (T, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		var zero T
+		return zero, ErrClosed
+	}
+	return fn(s.core)
+}
+
+func useErr(s *Store, fn func(*db.Database) error) error {
+	_, err := use(s, func(core *db.Database) (struct{}, error) { return struct{}{}, fn(core) })
+	return err
 }
 
 // Open opens or creates a local database directory without starting a server.
@@ -33,60 +54,80 @@ func Open(path string) (*Store, error) {
 	return &Store{core: core}, nil
 }
 
-func (s *Store) Close() error { return s.core.Close() }
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+	return s.core.Close()
+}
 
 func (s *Store) CreateStudy(ctx context.Context, study *Study) error {
-	return s.core.CreateStudy(ctx, study)
+	return useErr(s, func(core *db.Database) error { return core.CreateStudy(ctx, study) })
 }
 
 func (s *Store) GetStudy(ctx context.Context, studyID string) (*Study, error) {
-	return s.core.GetStudy(ctx, studyID)
+	return use(s, func(core *db.Database) (*Study, error) { return core.GetStudy(ctx, studyID) })
 }
 
 func (s *Store) UpdateStudy(ctx context.Context, study *Study) error {
-	return s.core.UpdateStudy(ctx, study)
+	return useErr(s, func(core *db.Database) error { return core.UpdateStudy(ctx, study) })
 }
 
 func (s *Store) DeleteStudy(ctx context.Context, studyID string) error {
-	return s.core.DeleteStudy(ctx, studyID)
+	return useErr(s, func(core *db.Database) error { return core.DeleteStudy(ctx, studyID) })
 }
 
 func (s *Store) ListStudies(ctx context.Context) ([]string, error) {
-	return s.core.ListStudies(ctx)
+	return use(s, func(core *db.Database) ([]string, error) { return core.ListStudies(ctx) })
 }
 
 func (s *Store) AppendEvents(ctx context.Context, studyID string, events []Event) error {
-	return s.core.Events().AppendEvents(ctx, studyID, events)
+	return useErr(s, func(core *db.Database) error { return core.Events().AppendEvents(ctx, studyID, events) })
 }
 
 func (s *Store) QueryEvents(ctx context.Context, studyID string, filter QueryEventsFilter) ([]Event, error) {
-	return s.core.Events().QueryEvents(ctx, studyID, filter)
+	return use(s, func(core *db.Database) ([]Event, error) { return core.Events().QueryEvents(ctx, studyID, filter) })
 }
 
 func (s *Store) WriteContinuousBatch(ctx context.Context, studyID string, channelID uint16, startIndex uint64, batch SampleBatch) (int, error) {
-	return s.core.WriteContinuousBatch(ctx, studyID, channelID, startIndex, batch)
+	return use(s, func(core *db.Database) (int, error) {
+		return core.WriteContinuousBatch(ctx, studyID, channelID, startIndex, batch)
+	})
 }
 
 func (s *Store) ReadInt16ByIndex(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int16, error) {
-	return s.core.QueryChannelByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	return use(s, func(core *db.Database) ([]int16, error) {
+		return core.QueryChannelByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	})
 }
 
 func (s *Store) ReadFloat32ByIndex(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]float32, error) {
-	return s.core.QueryChannelFloat32ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	return use(s, func(core *db.Database) ([]float32, error) {
+		return core.QueryChannelFloat32ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	})
 }
 
 func (s *Store) ReadInt24ByIndex(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int32, error) {
-	return s.core.QueryChannelInt24ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	return use(s, func(core *db.Database) ([]int32, error) {
+		return core.QueryChannelInt24ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	})
 }
 
 func (s *Store) ReadFloat64ByIndex(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]float64, error) {
-	return s.core.QueryChannelFloat64ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	return use(s, func(core *db.Database) ([]float64, error) {
+		return core.QueryChannelFloat64ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	})
 }
 
 func (s *Store) ReadInt64ByIndex(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int64, error) {
-	return s.core.QueryChannelInt64ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	return use(s, func(core *db.Database) ([]int64, error) {
+		return core.QueryChannelInt64ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	})
 }
 
 func (s *Store) Flush(ctx context.Context, studyID string) error {
-	return s.core.FlushMemTable(ctx, studyID)
+	return useErr(s, func(core *db.Database) error { return core.FlushMemTable(ctx, studyID) })
 }
