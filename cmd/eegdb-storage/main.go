@@ -107,6 +107,40 @@ func eegdb_storage_create_study_json(id C.uint64_t, payload *C.char, errOut **C.
 	return 0
 }
 
+//export eegdb_storage_update_study_json
+func eegdb_storage_update_study_json(id C.uint64_t, payload *C.char, errOut **C.char) C.int {
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if payload == nil {
+		return fail(errOut, errors.New("study JSON is required"))
+	}
+	var study storage.Study
+	if err := json.Unmarshal([]byte(C.GoString(payload)), &study); err != nil {
+		return fail(errOut, err)
+	}
+	if err := s.UpdateStudy(context.Background(), &study); err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
+//export eegdb_storage_delete_study
+func eegdb_storage_delete_study(id C.uint64_t, studyID *C.char, errOut **C.char) C.int {
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil {
+		return fail(errOut, errors.New("study ID is required"))
+	}
+	if err := s.DeleteStudy(context.Background(), C.GoString(studyID)); err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
 //export eegdb_storage_get_study_json
 func eegdb_storage_get_study_json(id C.uint64_t, studyID *C.char, out **C.char, errOut **C.char) C.int {
 	if out != nil {

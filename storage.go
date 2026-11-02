@@ -43,6 +43,14 @@ func (s *Store) GetStudy(ctx context.Context, studyID string) (*Study, error) {
 	return s.core.GetStudy(ctx, studyID)
 }
 
+func (s *Store) UpdateStudy(ctx context.Context, study *Study) error {
+	return s.core.UpdateStudy(ctx, study)
+}
+
+func (s *Store) DeleteStudy(ctx context.Context, studyID string) error {
+	return s.core.DeleteStudy(ctx, studyID)
+}
+
 func (s *Store) ListStudies(ctx context.Context) ([]string, error) {
 	return s.core.ListStudies(ctx)
 }
