@@ -682,6 +682,183 @@ func eegdb_storage_query_events_json(id C.uint64_t, studyID *C.char, filterJSON 
 	return jsonResult(out, errOut, events)
 }
 
+//export eegdb_storage_scan_quality_json
+func eegdb_storage_scan_quality_json(id C.uint64_t, studyID *C.char, optionsJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if studyID == nil || out == nil {
+		return fail(errOut, errors.New("study ID and quality scan output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	var options storage.QualityDetectorOptions
+	if optionsJSON != nil {
+		if err := json.Unmarshal([]byte(C.GoString(optionsJSON)), &options); err != nil {
+			return fail(errOut, err)
+		}
+	}
+	report, err := s.ScanQuality(context.Background(), C.GoString(studyID), options)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, report)
+}
+
+//export eegdb_storage_query_quality_annotations_json
+func eegdb_storage_query_quality_annotations_json(id C.uint64_t, filterJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if filterJSON == nil || out == nil {
+		return fail(errOut, errors.New("quality filter and result output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	var filter storage.QualityFilter
+	if err := json.Unmarshal([]byte(C.GoString(filterJSON)), &filter); err != nil {
+		return fail(errOut, err)
+	}
+	annotations, err := s.QueryQualityAnnotations(context.Background(), filter)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if annotations == nil {
+		annotations = []storage.QualityAnnotation{}
+	}
+	return jsonResult(out, errOut, annotations)
+}
+
+//export eegdb_storage_query_quality_overview_json
+func eegdb_storage_query_quality_overview_json(id C.uint64_t, filterJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if filterJSON == nil || out == nil {
+		return fail(errOut, errors.New("quality filter and result output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	var filter storage.QualityFilter
+	if err := json.Unmarshal([]byte(C.GoString(filterJSON)), &filter); err != nil {
+		return fail(errOut, err)
+	}
+	result, err := s.QueryQualityOverview(context.Background(), filter)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, result)
+}
+
+//export eegdb_storage_quality_summaries_json
+func eegdb_storage_quality_summaries_json(id C.uint64_t, studyID *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if studyID == nil || out == nil {
+		return fail(errOut, errors.New("study ID and quality summary output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	summaries, err := s.QualitySummaries(context.Background(), C.GoString(studyID))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, summaries)
+}
+
+//export eegdb_storage_quality_score_json
+func eegdb_storage_quality_score_json(id C.uint64_t, filterJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if filterJSON == nil || out == nil {
+		return fail(errOut, errors.New("quality filter and score output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	var filter storage.QualityFilter
+	if err := json.Unmarshal([]byte(C.GoString(filterJSON)), &filter); err != nil {
+		return fail(errOut, err)
+	}
+	score, err := s.QualityScore(context.Background(), filter)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, score)
+}
+
+//export eegdb_storage_add_quality_annotation_json
+func eegdb_storage_add_quality_annotation_json(id C.uint64_t, annotationJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if annotationJSON == nil || out == nil {
+		return fail(errOut, errors.New("quality annotation and result output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	var annotation storage.QualityAnnotation
+	if err := json.Unmarshal([]byte(C.GoString(annotationJSON)), &annotation); err != nil {
+		return fail(errOut, err)
+	}
+	stored, err := s.AddQualityAnnotation(context.Background(), annotation)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, stored)
+}
+
+//export eegdb_storage_update_quality_annotation_json
+func eegdb_storage_update_quality_annotation_json(id C.uint64_t, annotationJSON *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if annotationJSON == nil || out == nil {
+		return fail(errOut, errors.New("quality annotation and result output are required"))
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	var annotation storage.QualityAnnotation
+	if err := json.Unmarshal([]byte(C.GoString(annotationJSON)), &annotation); err != nil {
+		return fail(errOut, err)
+	}
+	stored, err := s.UpdateQualityAnnotation(context.Background(), annotation)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, stored)
+}
+
+//export eegdb_storage_delete_quality_annotation
+func eegdb_storage_delete_quality_annotation(id C.uint64_t, studyID *C.char, annotationID C.int64_t, errOut **C.char) C.int {
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil || annotationID <= 0 {
+		return fail(errOut, errors.New("study ID and positive annotation ID are required"))
+	}
+	if err := s.DeleteQualityAnnotation(context.Background(), C.GoString(studyID), int64(annotationID)); err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
 //export eegdb_storage_write_int16
 func eegdb_storage_write_int16(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, values *C.int16_t, count C.size_t, errOut **C.char) C.int {
 	s, err := lookup(id)

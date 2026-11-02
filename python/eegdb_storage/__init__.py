@@ -47,6 +47,14 @@ class Storage:
         self._lib.eegdb_storage_list_studies_json.argtypes = [u64, err, err]
         self._lib.eegdb_storage_append_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err]
         self._lib.eegdb_storage_query_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_scan_quality_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_query_quality_annotations_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_query_quality_overview_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_quality_summaries_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_quality_score_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_add_quality_annotation_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_update_quality_annotation_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_delete_quality_annotation.argtypes = [u64, ctypes.c_char_p, ctypes.c_int64, err]
         self._lib.eegdb_storage_write_int16.argtypes = [u64, ctypes.c_char_p, u16, u64, ctypes.POINTER(ctypes.c_int16), size, err]
         self._lib.eegdb_storage_write_float32.argtypes = [u64, ctypes.c_char_p, u16, u64, ctypes.POINTER(ctypes.c_float), size, err]
         for name, value_type in (("int24", ctypes.c_int32), ("float64", ctypes.c_double), ("int64", ctypes.c_int64)):
@@ -61,7 +69,7 @@ class Storage:
         self._lib.eegdb_storage_check_integrity_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
         self._lib.eegdb_storage_cancel_integrity_check.argtypes = [u64, u64, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
+        for function in ("open", "close", "create_study_json", "import_edf", "resume_edf_import", "list_edf_import_jobs", "cancel_edf_import", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "scan_quality_json", "query_quality_annotations_json", "query_quality_overview_json", "quality_summaries_json", "quality_score_json", "add_quality_annotation_json", "update_quality_annotation_json", "delete_quality_annotation", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -233,6 +241,43 @@ class Storage:
                 raise ValueError(f"unknown event filter fields: {sorted(unknown)}")
             encoded = json.dumps({field_names[key]: value for key, value in filter.items()}).encode("utf-8")
         return self._json_result(self._lib.eegdb_storage_query_events_json, study_id.encode("utf-8"), encoded)
+
+    def scan_quality(self, study_id, options=None):
+        """Run the automatic quality detector and return annotations/summaries."""
+        options_json = json.dumps(options or {}, ensure_ascii=False).encode("utf-8")
+        return self._json_result(self._lib.eegdb_storage_scan_quality_json,
+                                 study_id.encode("utf-8"), options_json)
+
+    def query_quality_annotations(self, filter):
+        return self._json_result(self._lib.eegdb_storage_query_quality_annotations_json,
+                                 json.dumps(filter, ensure_ascii=False).encode("utf-8"))
+
+    def query_quality_overview(self, filter):
+        return self._json_result(self._lib.eegdb_storage_query_quality_overview_json,
+                                 json.dumps(filter, ensure_ascii=False).encode("utf-8"))
+
+    def quality_summaries(self, study_id):
+        return self._json_result(self._lib.eegdb_storage_quality_summaries_json,
+                                 study_id.encode("utf-8"))
+
+    def quality_score(self, filter):
+        return self._json_result(self._lib.eegdb_storage_quality_score_json,
+                                 json.dumps(filter, ensure_ascii=False).encode("utf-8"))
+
+    def add_quality_annotation(self, annotation):
+        return self._json_result(self._lib.eegdb_storage_add_quality_annotation_json,
+                                 json.dumps(annotation, ensure_ascii=False).encode("utf-8"))
+
+    def update_quality_annotation(self, annotation):
+        return self._json_result(self._lib.eegdb_storage_update_quality_annotation_json,
+                                 json.dumps(annotation, ensure_ascii=False).encode("utf-8"))
+
+    def delete_quality_annotation(self, study_id, annotation_id):
+        if not isinstance(annotation_id, int) or not 0 < annotation_id < 1 << 63:
+            raise ValueError("annotation_id must be a positive signed int64")
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_delete_quality_annotation(
+            self._id(), study_id.encode("utf-8"), annotation_id, ctypes.byref(error)), error)
 
     @staticmethod
     def _chunk_size(chunk_size):

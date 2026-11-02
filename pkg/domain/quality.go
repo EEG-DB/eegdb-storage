@@ -59,15 +59,15 @@ const (
 
 // QueryQualityFilter filters quality annotations by study, range, and metadata.
 type QueryQualityFilter struct {
-	StudyID     string
-	ChannelID   *uint16
-	StartIndex  *uint64
-	EndIndex    *uint64
-	StartTimeUS *int64
-	EndTimeUS   *int64
-	Type        string
-	Severity    string
-	Source      string
+	StudyID     string  `json:"study_id"`
+	ChannelID   *uint16 `json:"channel_id,omitempty"`
+	StartIndex  *uint64 `json:"start_index,omitempty"`
+	EndIndex    *uint64 `json:"end_index,omitempty"`
+	StartTimeUS *int64  `json:"start_time_us,omitempty"`
+	EndTimeUS   *int64  `json:"end_time_us,omitempty"`
+	Type        string  `json:"type,omitempty"`
+	Severity    string  `json:"severity,omitempty"`
+	Source      string  `json:"source,omitempty"`
 }
 
 // QualitySummary is a precomputed rollup for a study or channel.

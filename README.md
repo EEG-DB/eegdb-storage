@@ -35,6 +35,10 @@ The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
 `export_edf_status`, `cancel_edf_export`, `update_study_json`, `delete_study`,
 `check_integrity`, `check_integrity_start`, `check_integrity_poll`,
 `cancel_integrity_check`,
+`scan_quality_json`, `query_quality_annotations_json`,
+`query_quality_overview_json`, `quality_summaries_json`,
+`quality_score_json`, `add_quality_annotation_json`,
+`update_quality_annotation_json`, `delete_quality_annotation`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
@@ -114,6 +118,16 @@ it accepts `cancel_event` and waits for the check job to stop when cancelled.
 The C# wrapper exposes `CheckIntegrityJson(quick)` and
 `CheckIntegrityAsync(quick, cancellationToken)`; closing a storage handle also
 cancels and waits for its active checks.
+Python exposes `scan_quality`, `query_quality_annotations`,
+`query_quality_overview`, `quality_summaries`, `quality_score`,
+`add_quality_annotation`, `update_quality_annotation`, and
+`delete_quality_annotation`. `scan_quality` uses the conservative int16
+detector, persists automatic annotations and mirrored artifact events, and
+returns updated summaries. C# exposes
+the corresponding JSON methods `ScanQualityJson`,
+`QueryQualityAnnotationsJson`, `QueryQualityOverviewJson`,
+`QualitySummariesJson`, `QualityScoreJson`, `AddQualityAnnotationJson`,
+`UpdateQualityAnnotationJson`, and `DeleteQualityAnnotation`.
 
 Run the integration test with
 `PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
@@ -122,8 +136,12 @@ C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
 `Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
 `ListEDFImportJobsJson`, `CancelEDFImport`, `ExportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
-`AppendEventsJson`, `QueryEventsJson`, `WriteInt16`, `ReadInt16`, `Flush`, and
-`CheckIntegrityJson(quick)`; dispose the
+`AppendEventsJson`, `QueryEventsJson`, `ScanQualityJson`,
+`QueryQualityAnnotationsJson`, `QueryQualityOverviewJson`,
+`QualitySummariesJson`, `QualityScoreJson`, `AddQualityAnnotationJson`,
+`UpdateQualityAnnotationJson`, `DeleteQualityAnnotation`, `WriteInt16`,
+`ReadInt16`, `Flush`,
+and `CheckIntegrityJson(quick)`; dispose the
 storage handle with `using`. A roundtrip test is available at
 `csharp/SmokeTest`:
 

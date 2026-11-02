@@ -164,6 +164,10 @@ func (s *Quality) ScanQuality(ctx context.Context, studyID string, opts quality.
 	if err := ctx.Err(); err != nil {
 		return domain.QualityScanReport{}, err
 	}
+	opts = opts.Normalize()
+	if err := opts.Validate(); err != nil {
+		return domain.QualityScanReport{}, err
+	}
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
 

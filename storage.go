@@ -13,6 +13,7 @@ import (
 	"github.com/eegdb/eegdb-storage/pkg/domain"
 	"github.com/eegdb/eegdb-storage/pkg/ingest"
 	"github.com/eegdb/eegdb-storage/pkg/maintenance"
+	"github.com/eegdb/eegdb-storage/pkg/quality"
 )
 
 type Study = domain.Study
@@ -22,6 +23,17 @@ type SampleBatch = domain.SampleBatch
 type QueryEventsFilter = domain.QueryEventsFilter
 type ExportResult = ingest.ExportResult
 type IntegrityCheckResult = maintenance.CheckResult
+type QualityAnnotation = domain.QualityAnnotation
+type QualityFilter = domain.QueryQualityFilter
+type QualitySummary = domain.QualitySummary
+type QualityScore = domain.QualityScore
+type QualityScanReport = domain.QualityScanReport
+type QualityDetectorOptions = quality.DetectorOptions
+
+type QualityOverview struct {
+	Annotations []QualityAnnotation `json:"annotations"`
+	Summaries   []QualitySummary    `json:"summaries"`
+}
 
 // Store owns one local EEGDB data directory. Close releases all resources.
 type Store struct {
@@ -91,6 +103,71 @@ func (s *Store) ExportEDF(ctx context.Context, studyID, outputPath string) (*Exp
 func (s *Store) CheckIntegrity(ctx context.Context, quick bool) (*IntegrityCheckResult, error) {
 	return use(s, func(core *db.Database) (*IntegrityCheckResult, error) {
 		return core.Maintenance().CheckWithOptions(ctx, maintenance.CheckOptions{Quick: quick})
+	})
+}
+
+// ScanQuality detects supported artifacts, replaces the current automatic
+// detector output, mirrors it into events, and returns refreshed summaries.
+func (s *Store) ScanQuality(ctx context.Context, studyID string, options QualityDetectorOptions) (*QualityScanReport, error) {
+	return use(s, func(core *db.Database) (*QualityScanReport, error) {
+		report, err := core.Quality().ScanQuality(ctx, studyID, options)
+		return &report, err
+	})
+}
+
+// AddQualityAnnotation stores a manual or imported quality annotation.
+func (s *Store) AddQualityAnnotation(ctx context.Context, annotation QualityAnnotation) (*QualityAnnotation, error) {
+	return use(s, func(core *db.Database) (*QualityAnnotation, error) {
+		stored, err := core.Quality().AddQualityAnnotation(ctx, annotation)
+		return &stored, err
+	})
+}
+
+// UpdateQualityAnnotation updates a reviewed quality annotation.
+func (s *Store) UpdateQualityAnnotation(ctx context.Context, annotation QualityAnnotation) (*QualityAnnotation, error) {
+	return use(s, func(core *db.Database) (*QualityAnnotation, error) {
+		stored, err := core.Quality().UpdateQualityAnnotation(ctx, annotation)
+		return &stored, err
+	})
+}
+
+// DeleteQualityAnnotation removes one annotation and updates mirrored auto events.
+func (s *Store) DeleteQualityAnnotation(ctx context.Context, studyID string, annotationID int64) error {
+	return useErr(s, func(core *db.Database) error {
+		return core.Quality().DeleteQualityAnnotation(ctx, studyID, annotationID)
+	})
+}
+
+// QueryQualityAnnotations returns annotations matching filter.
+func (s *Store) QueryQualityAnnotations(ctx context.Context, filter QualityFilter) ([]QualityAnnotation, error) {
+	return use(s, func(core *db.Database) ([]QualityAnnotation, error) {
+		return core.Quality().QueryQualityAnnotations(ctx, filter)
+	})
+}
+
+// QueryQualityOverview returns matching annotations and persisted rollups.
+func (s *Store) QueryQualityOverview(ctx context.Context, filter QualityFilter) (*QualityOverview, error) {
+	return use(s, func(core *db.Database) (*QualityOverview, error) {
+		annotations, summaries, err := core.Quality().QueryQualityOverview(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		return &QualityOverview{Annotations: annotations, Summaries: summaries}, nil
+	})
+}
+
+// QualitySummaries returns study and channel quality rollups.
+func (s *Store) QualitySummaries(ctx context.Context, studyID string) ([]QualitySummary, error) {
+	return use(s, func(core *db.Database) ([]QualitySummary, error) {
+		return core.Quality().QualitySummaries(ctx, studyID)
+	})
+}
+
+// QualityScore computes the current score for a study/channel/range filter.
+func (s *Store) QualityScore(ctx context.Context, filter QualityFilter) (*QualityScore, error) {
+	return use(s, func(core *db.Database) (*QualityScore, error) {
+		score, err := core.Quality().QualityScore(ctx, filter)
+		return &score, err
 	})
 }
 
