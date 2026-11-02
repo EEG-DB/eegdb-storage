@@ -19,6 +19,18 @@ public sealed class Storage : IDisposable
         Check(Native.CreateStudyJson(Handle, json, out var error), error);
     }
 
+    public void UpdateStudyJson(string json)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(json);
+        Check(Native.UpdateStudyJson(Handle, json, out var error), error);
+    }
+
+    public void DeleteStudy(string studyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        Check(Native.DeleteStudy(Handle, studyId, out var error), error);
+    }
+
     public string GetStudyJson(string studyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
@@ -230,6 +242,12 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_create_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CreateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_update_study_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int UpdateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_delete_study", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int DeleteStudy(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_get_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int GetStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId, out IntPtr result, out IntPtr error);

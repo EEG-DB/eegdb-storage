@@ -28,6 +28,7 @@ go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
 ```
 
 The exported C ABI has `open`, `close`, `create_study_json`,
+`update_study_json`, `delete_study`,
 `get_study_json`, `list_studies_json`, `append_events_json`,
 `query_events_json`, `write_int16`, `read_int16`, `write_float32`,
 `read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
@@ -85,5 +86,5 @@ The C# projects target .NET 8. On a machine with only .NET 10 installed, set
 The module has no dependency on `github.com/eegdb/eegdb`. Its `go.mod` still
 uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds
 will need a published codec version or a workspace containing both sources.
-The Python and C# wrappers support int16, int24, float32, float64 and int64
-samples. Existing `.edb` compatibility is required.
+The Python and C# wrappers support Study update/delete and int16, int24,
+float32, float64 and int64 samples. Existing `.edb` compatibility is required.
