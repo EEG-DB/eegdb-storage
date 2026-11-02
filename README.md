@@ -1,7 +1,7 @@
 # eegdb-storage
 
-Embedded storage component for EEGDB. This module currently provides a small
-Go API over the existing storage core. It opens a local database directory,
+Embedded storage component for EEGDB. This module owns the database core and
+opens a local database directory,
 which contains the metadata catalog, WAL, and immutable `.edb` data files.
 The `.edb` extension names individual SSTable files, not the writable database.
 The shared `pkg/domain` models now live in this module; the server imports
@@ -18,8 +18,8 @@ Account persistence records shared with the server authentication layer live
 in `pkg/accountdata`; the storage module no longer imports server auth types.
 Shared logging settings, timing and metrics live in `pkg/logging`; the server
 logging package forwards to them while retaining access and audit log outputs.
-The database facade's supporting import, query, quality, cold-storage,
-maintenance, ID and audit packages have also moved into this module.
+The database facade and its import, query, quality, cold-storage, maintenance,
+ID and audit packages live in this module. EEGDB's server imports them here.
 
 Build the native library and generated C header on Ubuntu:
 
@@ -68,13 +68,8 @@ LD_LIBRARY_PATH=. dotnet run --project csharp/SmokeTest/SmokeTest.csproj
 The C# projects target .NET 8. On a machine with only .NET 10 installed, set
 `DOTNET_ROLL_FORWARD=Major` for the test command.
 
-This is an intermediate extraction stage. The module currently depends on
-`github.com/eegdb/eegdb` and uses the adjacent source trees through local
-`replace` directives. Copying this module alone into another checkout will
-not build yet. The Python and C# wrappers currently support int16 samples;
-other sample types are not yet implemented.
-
-Next migration stages: move domain and SSTable format, WAL/MemTable, metadata
-and database orchestration into this module; remove authentication and audit
-dependencies from those packages; then switch the server to this module.
-Existing `.edb` compatibility is required.
+The module has no dependency on `github.com/eegdb/eegdb`. Its `go.mod` still
+uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds
+will need a published codec version or a workspace containing both sources.
+The Python and C# wrappers currently support int16 samples; other sample
+types are not yet implemented. Existing `.edb` compatibility is required.
