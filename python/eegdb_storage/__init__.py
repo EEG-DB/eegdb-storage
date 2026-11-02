@@ -2,6 +2,7 @@
 
 import ctypes
 import json
+import math
 import os
 from pathlib import Path
 
@@ -34,10 +35,12 @@ class Storage:
         self._lib.eegdb_storage_append_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err]
         self._lib.eegdb_storage_query_events_json.argtypes = [u64, ctypes.c_char_p, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_write_int16.argtypes = [u64, ctypes.c_char_p, u16, u64, ctypes.POINTER(ctypes.c_int16), size, err]
+        self._lib.eegdb_storage_write_float32.argtypes = [u64, ctypes.c_char_p, u16, u64, ctypes.POINTER(ctypes.c_float), size, err]
         self._lib.eegdb_storage_read_int16.argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
+        self._lib.eegdb_storage_read_float32.argtypes = [u64, ctypes.c_char_p, u16, u64, u64, ctypes.POINTER(ptr), ctypes.POINTER(size), err]
         self._lib.eegdb_storage_flush.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "read_int16", "flush"):
+        for function in ("open", "close", "create_study_json", "get_study_json", "list_studies_json", "append_events_json", "query_events_json", "write_int16", "write_float32", "read_int16", "read_float32", "flush"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -138,6 +141,34 @@ class Storage:
             if not count.value:
                 return []
             return list(ctypes.cast(result, ctypes.POINTER(ctypes.c_int16 * count.value)).contents)
+        finally:
+            if result.value:
+                self._lib.eegdb_storage_free(result)
+
+    def write_float32(self, study_id, channel_id, start_index, samples):
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        values = [float(value) for value in samples]
+        if not values or any(not math.isfinite(value) or abs(value) > 3.4028235e38 for value in values):
+            raise ValueError("samples must contain finite float32 values")
+        data = (ctypes.c_float * len(values))(*values)
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_write_float32(self._id(), study_id.encode("utf-8"), channel_id, start_index, data, len(values), ctypes.byref(error)), error)
+
+    def read_float32(self, study_id, channel_id, start_index, end_index):
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        _unsigned(end_index, 64, "end_index")
+        if end_index < start_index:
+            raise ValueError("end_index must be >= start_index")
+        result = ctypes.c_void_p()
+        count = ctypes.c_size_t()
+        error = ctypes.c_void_p()
+        self._check(self._lib.eegdb_storage_read_float32(self._id(), study_id.encode("utf-8"), channel_id, start_index, end_index, ctypes.byref(result), ctypes.byref(count), ctypes.byref(error)), error)
+        try:
+            if not count.value:
+                return []
+            return list(ctypes.cast(result, ctypes.POINTER(ctypes.c_float * count.value)).contents)
         finally:
             if result.value:
                 self._lib.eegdb_storage_free(result)

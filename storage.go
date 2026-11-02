@@ -63,6 +63,10 @@ func (s *Store) ReadInt16ByIndex(ctx context.Context, studyID string, channelID 
 	return s.core.QueryChannelByIndex(ctx, studyID, channelID, startIndex, endIndex)
 }
 
+func (s *Store) ReadFloat32ByIndex(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]float32, error) {
+	return s.core.QueryChannelFloat32ByIndex(ctx, studyID, channelID, startIndex, endIndex)
+}
+
 func (s *Store) Flush(ctx context.Context, studyID string) error {
 	return s.core.FlushMemTable(ctx, studyID)
 }

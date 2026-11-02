@@ -212,6 +212,23 @@ func eegdb_storage_write_int16(id C.uint64_t, studyID *C.char, channelID C.uint1
 	return 0
 }
 
+//export eegdb_storage_write_float32
+func eegdb_storage_write_float32(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, values *C.float, count C.size_t, errOut **C.char) C.int {
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil || values == nil || count == 0 || uint64(count) > uint64(^uint(0)>>1) {
+		return fail(errOut, errors.New("invalid study ID, buffer, or count"))
+	}
+	samples := append([]float32(nil), unsafe.Slice((*float32)(unsafe.Pointer(values)), int(count))...)
+	_, err = s.WriteContinuousBatch(context.Background(), C.GoString(studyID), uint16(channelID), uint64(start), storage.SampleBatch{DataType: domain.DataTypeFLOAT32, Float32: samples})
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return 0
+}
+
 //export eegdb_storage_read_int16
 func eegdb_storage_read_int16(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.int16_t, count *C.size_t, errOut **C.char) C.int {
 	s, err := lookup(id)
@@ -237,6 +254,39 @@ func eegdb_storage_read_int16(id C.uint64_t, studyID *C.char, channelID C.uint16
 	}
 	copy(unsafe.Slice((*int16)(ptr), len(samples)), samples)
 	*out = (*C.int16_t)(ptr)
+	*count = C.size_t(len(samples))
+	return 0
+}
+
+//export eegdb_storage_read_float32
+func eegdb_storage_read_float32(id C.uint64_t, studyID *C.char, channelID C.uint16_t, start C.uint64_t, end C.uint64_t, out **C.float, count *C.size_t, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	if count != nil {
+		*count = 0
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil || out == nil || count == nil {
+		return fail(errOut, errors.New("study ID and output pointers are required"))
+	}
+	samples, err := s.ReadFloat32ByIndex(context.Background(), C.GoString(studyID), uint16(channelID), uint64(start), uint64(end))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if len(samples) == 0 {
+		return 0
+	}
+	size := C.size_t(len(samples)) * C.size_t(unsafe.Sizeof(C.float(0)))
+	ptr := C.malloc(size)
+	if ptr == nil {
+		return fail(errOut, fmt.Errorf("allocate %d bytes", size))
+	}
+	copy(unsafe.Slice((*float32)(ptr), len(samples)), samples)
+	*out = (*C.float)(ptr)
 	*count = C.size_t(len(samples))
 	return 0
 }

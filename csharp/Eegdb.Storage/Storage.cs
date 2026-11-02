@@ -54,6 +54,15 @@ public sealed class Storage : IDisposable
         Check(Native.WriteInt16(Handle, studyId, channelId, startIndex, samples, (nuint)samples.Length, out var error), error);
     }
 
+    public void WriteFloat32(string studyId, ushort channelId, ulong startIndex, float[] samples)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        ArgumentNullException.ThrowIfNull(samples);
+        if (samples.Length == 0 || samples.Any(value => !float.IsFinite(value)))
+            throw new ArgumentException("Samples must contain finite float32 values.", nameof(samples));
+        Check(Native.WriteFloat32(Handle, studyId, channelId, startIndex, samples, (nuint)samples.Length, out var error), error);
+    }
+
     public short[] ReadInt16(string studyId, ushort channelId, ulong startIndex, ulong endIndex)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
@@ -63,6 +72,24 @@ public sealed class Storage : IDisposable
         {
             if (count > int.MaxValue) throw new InvalidOperationException("Read result exceeds .NET array size.");
             var result = new short[(int)count];
+            if (result.Length != 0) Marshal.Copy(buffer, result, 0, result.Length);
+            return result;
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Native.Free(buffer);
+        }
+    }
+
+    public float[] ReadFloat32(string studyId, ushort channelId, ulong startIndex, ulong endIndex)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
+        if (endIndex < startIndex) throw new ArgumentOutOfRangeException(nameof(endIndex));
+        Check(Native.ReadFloat32(Handle, studyId, channelId, startIndex, endIndex, out var buffer, out var count, out var error), error);
+        try
+        {
+            if (count > int.MaxValue) throw new InvalidOperationException("Read result exceeds .NET array size.");
+            var result = new float[(int)count];
             if (result.Length != 0) Marshal.Copy(buffer, result, 0, result.Length);
             return result;
         }
@@ -148,8 +175,16 @@ public sealed class Storage : IDisposable
         internal static extern int WriteInt16(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
             ushort channelId, ulong startIndex, short[] values, nuint count, out IntPtr error);
 
+        [DllImport(Library, EntryPoint = "eegdb_storage_write_float32", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int WriteFloat32(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, float[] values, nuint count, out IntPtr error);
+
         [DllImport(Library, EntryPoint = "eegdb_storage_read_int16", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ReadInt16(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
+            ushort channelId, ulong startIndex, ulong endIndex, out IntPtr values, out nuint count, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_read_float32", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ReadFloat32(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
             ushort channelId, ulong startIndex, ulong endIndex, out IntPtr values, out nuint count, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_flush", CallingConvention = CallingConvention.Cdecl)]
