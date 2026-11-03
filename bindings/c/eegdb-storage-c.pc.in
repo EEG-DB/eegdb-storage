@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: eegdb-storage-c
+Description: C SDK for the embedded EEGDB storage engine
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -leegdb-storage-c -leegdb-storage
+Cflags: -I${includedir}/eegdb-storage

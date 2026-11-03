@@ -63,9 +63,10 @@ int eegdb_storage_client_close(eegdb_storage_client **client, char **error) {
   if (error != NULL) {
     *error = NULL;
   }
-  if (client == NULL || *client == NULL) {
+  if (client == NULL) {
     return invalid_argument(error, "client output is null");
   }
+  if (*client == NULL) return 0;
   result = eegdb_storage_close((*client)->handle, error);
   free(*client);
   *client = NULL;
@@ -145,6 +146,35 @@ int eegdb_storage_client_import_edf(eegdb_storage_client *client,
                                   (char *)attributes_json, result_json, error);
 }
 
+int eegdb_storage_client_resume_edf_import(eegdb_storage_client *client,
+                                           const char *job_id,
+                                           char **result_json, char **error) {
+  if (result_json != NULL) *result_json = NULL;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (job_id == NULL || result_json == NULL)
+    return invalid_argument(error, "job ID and result output are required");
+  return eegdb_storage_resume_edf_import(client->handle, (char *)job_id,
+                                          result_json, error);
+}
+
+int eegdb_storage_client_list_edf_import_jobs_json(
+    eegdb_storage_client *client, char **json, char **error) {
+  if (json != NULL) *json = NULL;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (json == NULL) return invalid_argument(error, "JSON output is required");
+  return eegdb_storage_list_edf_import_jobs(client->handle, json, error);
+}
+
+int eegdb_storage_client_cancel_edf_import(eegdb_storage_client *client,
+                                           const char *job_id, char **error) {
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (job_id == NULL) return invalid_argument(error, "job ID is null");
+  return eegdb_storage_cancel_edf_import(client->handle, (char *)job_id, error);
+}
+
 int eegdb_storage_client_export_edf(eegdb_storage_client *client,
                                     const char *study_id,
                                     const char *output_path,
@@ -157,6 +187,49 @@ int eegdb_storage_client_export_edf(eegdb_storage_client *client,
                             "study ID, output path, and result output are required");
   return eegdb_storage_export_edf(client->handle, (char *)study_id,
                                   (char *)output_path, result_json, error);
+}
+
+int eegdb_storage_client_export_edf_start(eegdb_storage_client *client,
+                                          const char *study_id,
+                                          const char *output_path,
+                                          uint64_t *job_id, char **error) {
+  if (job_id != NULL) *job_id = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (study_id == NULL || output_path == NULL || job_id == NULL)
+    return invalid_argument(error, "study ID, output path, and job output are required");
+  return eegdb_storage_export_edf_start(client->handle, (char *)study_id,
+                                         (char *)output_path, job_id, error);
+}
+
+int eegdb_storage_client_export_edf_status_json(eegdb_storage_client *client,
+                                                uint64_t job_id, char **json,
+                                                char **error) {
+  if (json != NULL) *json = NULL;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (json == NULL) return invalid_argument(error, "JSON output is required");
+  return eegdb_storage_export_edf_status(client->handle, job_id, json, error);
+}
+
+int eegdb_storage_client_export_edf_poll(eegdb_storage_client *client,
+                                         uint64_t job_id, char **result_json,
+                                         int *done, char **error) {
+  if (result_json != NULL) *result_json = NULL;
+  if (done != NULL) *done = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (result_json == NULL || done == NULL)
+    return invalid_argument(error, "result and completion outputs are required");
+  return eegdb_storage_export_edf_poll(client->handle, job_id, result_json,
+                                        done, error);
+}
+
+int eegdb_storage_client_cancel_edf_export(eegdb_storage_client *client,
+                                           uint64_t job_id, char **error) {
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  return eegdb_storage_cancel_edf_export(client->handle, job_id, error);
 }
 
 int eegdb_storage_client_append_events_json(eegdb_storage_client *client,
@@ -183,6 +256,156 @@ int eegdb_storage_client_query_events_json(eegdb_storage_client *client,
                             "study ID, filter JSON, and JSON output are required");
   return eegdb_storage_query_events_json(client->handle, (char *)study_id,
                                          (char *)filter_json, json, error);
+}
+
+int eegdb_storage_client_query_signal_snapshot_json(
+    eegdb_storage_client *client, const char *study_id, uint64_t start_index,
+    uint64_t end_index, char **json, char **error) {
+  if (json != NULL) *json = NULL;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (study_id == NULL || json == NULL)
+    return invalid_argument(error, "study ID and snapshot output are required");
+  return eegdb_storage_query_study_signal_snapshot_json(
+      client->handle, (char *)study_id, start_index, end_index, json, error);
+}
+
+int eegdb_storage_client_query_signal_snapshot_start(
+    eegdb_storage_client *client, const char *study_id, uint64_t start_index,
+    uint64_t end_index, uint64_t *job_id, char **error) {
+  if (job_id != NULL) *job_id = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (study_id == NULL || job_id == NULL)
+    return invalid_argument(error, "study ID and job output are required");
+  return eegdb_storage_query_study_signal_snapshot_start(
+      client->handle, (char *)study_id, start_index, end_index, job_id, error);
+}
+
+int eegdb_storage_client_query_signal_snapshot_poll(
+    eegdb_storage_client *client, uint64_t job_id, char **result_json,
+    int *done, char **error) {
+  if (result_json != NULL) *result_json = NULL;
+  if (done != NULL) *done = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (result_json == NULL || done == NULL)
+    return invalid_argument(error, "result and completion outputs are required");
+  return eegdb_storage_query_study_signal_snapshot_poll(
+      client->handle, job_id, result_json, done, error);
+}
+
+int eegdb_storage_client_cancel_signal_snapshot(eegdb_storage_client *client,
+                                                uint64_t job_id, char **error) {
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  return eegdb_storage_query_study_signal_snapshot_cancel(client->handle,
+                                                           job_id, error);
+}
+
+int eegdb_storage_client_scan_quality_json(eegdb_storage_client *client,
+                                           const char *study_id,
+                                           const char *options_json,
+                                           char **json, char **error) {
+  if (json != NULL) *json = NULL;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (study_id == NULL || json == NULL)
+    return invalid_argument(error, "study ID and JSON output are required");
+  return eegdb_storage_scan_quality_json(client->handle, (char *)study_id,
+                                         (char *)options_json, json, error);
+}
+
+int eegdb_storage_client_scan_quality_start(eegdb_storage_client *client,
+                                            const char *study_id,
+                                            const char *options_json,
+                                            uint64_t *job_id, char **error) {
+  if (job_id != NULL) *job_id = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (study_id == NULL || job_id == NULL)
+    return invalid_argument(error, "study ID and job output are required");
+  return eegdb_storage_scan_quality_start(client->handle, (char *)study_id,
+                                           (char *)options_json, job_id, error);
+}
+
+int eegdb_storage_client_scan_quality_poll(eegdb_storage_client *client,
+                                           uint64_t job_id, char **result_json,
+                                           int *done, char **error) {
+  if (result_json != NULL) *result_json = NULL;
+  if (done != NULL) *done = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (result_json == NULL || done == NULL)
+    return invalid_argument(error, "result and completion outputs are required");
+  return eegdb_storage_scan_quality_poll(client->handle, job_id, result_json,
+                                          done, error);
+}
+
+int eegdb_storage_client_cancel_quality_scan(eegdb_storage_client *client,
+                                             uint64_t job_id, char **error) {
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  return eegdb_storage_cancel_quality_scan(client->handle, job_id, error);
+}
+
+#define DEFINE_FILTER_JSON_WRAPPER(wrapper, native)                           \
+  int wrapper(eegdb_storage_client *client, const char *filter_json,          \
+              char **json, char **error) {                                    \
+    if (json != NULL) *json = NULL;                                           \
+    if (error != NULL) *error = NULL;                                         \
+    if (require_client(client, error) != 0) return -1;                        \
+    if (filter_json == NULL || json == NULL)                                 \
+      return invalid_argument(error, "filter JSON and output are required"); \
+    return native(client->handle, (char *)filter_json, json, error);          \
+  }
+
+DEFINE_FILTER_JSON_WRAPPER(eegdb_storage_client_query_quality_annotations_json,
+                           eegdb_storage_query_quality_annotations_json)
+DEFINE_FILTER_JSON_WRAPPER(eegdb_storage_client_query_quality_overview_json,
+                           eegdb_storage_query_quality_overview_json)
+DEFINE_FILTER_JSON_WRAPPER(eegdb_storage_client_quality_score_json,
+                           eegdb_storage_quality_score_json)
+
+int eegdb_storage_client_quality_summaries_json(eegdb_storage_client *client,
+                                                const char *study_id,
+                                                char **json, char **error) {
+  if (json != NULL) *json = NULL;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (study_id == NULL || json == NULL)
+    return invalid_argument(error, "study ID and output are required");
+  return eegdb_storage_quality_summaries_json(client->handle, (char *)study_id,
+                                               json, error);
+}
+
+#define DEFINE_ANNOTATION_JSON_WRAPPER(wrapper, native)                       \
+  int wrapper(eegdb_storage_client *client, const char *annotation_json,      \
+              char **json, char **error) {                                    \
+    if (json != NULL) *json = NULL;                                           \
+    if (error != NULL) *error = NULL;                                         \
+    if (require_client(client, error) != 0) return -1;                        \
+    if (annotation_json == NULL || json == NULL)                             \
+      return invalid_argument(error, "annotation JSON and output are required"); \
+    return native(client->handle, (char *)annotation_json, json, error);     \
+  }
+
+DEFINE_ANNOTATION_JSON_WRAPPER(eegdb_storage_client_add_quality_annotation_json,
+                              eegdb_storage_add_quality_annotation_json)
+DEFINE_ANNOTATION_JSON_WRAPPER(
+    eegdb_storage_client_update_quality_annotation_json,
+    eegdb_storage_update_quality_annotation_json)
+
+int eegdb_storage_client_delete_quality_annotation(
+    eegdb_storage_client *client, const char *study_id, int64_t annotation_id,
+    char **error) {
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (study_id == NULL)
+    return invalid_argument(error, "study ID is null");
+  return eegdb_storage_delete_quality_annotation(client->handle,
+                                                  (char *)study_id,
+                                                  annotation_id, error);
 }
 
 #define DEFINE_WRITE(name, type)                                               \
@@ -246,3 +469,99 @@ int eegdb_storage_client_check_integrity(eegdb_storage_client *client,
   return eegdb_storage_check_integrity(client->handle, quick != 0, report_json,
                                        error);
 }
+
+int eegdb_storage_client_check_integrity_start(eegdb_storage_client *client,
+                                               int quick, uint64_t *job_id,
+                                               char **error) {
+  if (job_id != NULL) *job_id = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (job_id == NULL) return invalid_argument(error, "job output is required");
+  return eegdb_storage_check_integrity_start(client->handle, quick != 0, job_id,
+                                              error);
+}
+
+int eegdb_storage_client_check_integrity_poll(eegdb_storage_client *client,
+                                              uint64_t job_id,
+                                              char **report_json, int *done,
+                                              char **error) {
+  if (report_json != NULL) *report_json = NULL;
+  if (done != NULL) *done = 0;
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  if (report_json == NULL || done == NULL)
+    return invalid_argument(error, "report and completion outputs are required");
+  return eegdb_storage_check_integrity_poll(client->handle, job_id, report_json,
+                                             done, error);
+}
+
+int eegdb_storage_client_cancel_integrity_check(
+    eegdb_storage_client *client, uint64_t job_id, char **error) {
+  if (error != NULL) *error = NULL;
+  if (require_client(client, error) != 0) return -1;
+  return eegdb_storage_cancel_integrity_check(client->handle, job_id, error);
+}
+
+struct eegdb_edb_reader {
+  uint64_t handle;
+};
+
+int eegdb_edb_reader_open(const char *path, eegdb_edb_reader **out,
+                          char **error) {
+  uint64_t handle = 0;
+  eegdb_edb_reader *reader;
+  if (out != NULL) *out = NULL;
+  if (error != NULL) *error = NULL;
+  if (path == NULL || out == NULL)
+    return invalid_argument(error, "path and reader output are required");
+  reader = (eegdb_edb_reader *)calloc(1, sizeof(*reader));
+  if (reader == NULL) return invalid_argument(error, "allocate EDB reader");
+  if (eegdb_edb_open((char *)path, &handle, error) != 0) {
+    free(reader);
+    return -1;
+  }
+  reader->handle = handle;
+  *out = reader;
+  return 0;
+}
+
+int eegdb_edb_reader_close(eegdb_edb_reader **reader, char **error) {
+  int result;
+  if (error != NULL) *error = NULL;
+  if (reader == NULL)
+    return invalid_argument(error, "reader output is null");
+  if (*reader == NULL) return 0;
+  result = eegdb_edb_close((*reader)->handle, error);
+  free(*reader);
+  *reader = NULL;
+  return result;
+}
+
+int eegdb_edb_reader_channels_json(eegdb_edb_reader *reader, char **json,
+                                   char **error) {
+  if (json != NULL) *json = NULL;
+  if (error != NULL) *error = NULL;
+  if (reader == NULL) return invalid_argument(error, "EDB reader is null");
+  if (json == NULL) return invalid_argument(error, "JSON output is required");
+  return eegdb_edb_channels_json(reader->handle, json, error);
+}
+
+#define DEFINE_EDB_READ(name, type)                                           \
+  int eegdb_edb_reader_read_##name(                                           \
+      eegdb_edb_reader *reader, uint16_t channel_id, uint64_t start_index,   \
+      uint64_t end_index, type **values, size_t *count, char **error) {       \
+    if (values != NULL) *values = NULL;                                       \
+    if (count != NULL) *count = 0;                                            \
+    if (error != NULL) *error = NULL;                                         \
+    if (reader == NULL) return invalid_argument(error, "EDB reader is null"); \
+    if (values == NULL || count == NULL)                                     \
+      return invalid_argument(error, "sample outputs are required");       \
+    return eegdb_edb_read_##name(reader->handle, channel_id, start_index,     \
+                                 end_index, values, count, error);            \
+  }
+
+DEFINE_EDB_READ(int16, int16_t)
+DEFINE_EDB_READ(int24, int32_t)
+DEFINE_EDB_READ(float32, float)
+DEFINE_EDB_READ(float64, double)
+DEFINE_EDB_READ(int64, int64_t)

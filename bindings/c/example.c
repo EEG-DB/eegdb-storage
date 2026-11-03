@@ -31,6 +31,15 @@ int main(int argc, char **argv) {
   }
   (void)snprintf(study_id, sizeof(study_id), "c-sdk-%ld", (long)getpid());
 
+  status = eegdb_storage_client_list_studies_json(NULL, &json, &error);
+  if (status != EEGDB_STORAGE_ERROR || error == NULL) {
+    fprintf(stderr, "invalid-client call did not return the documented error\n");
+    eegdb_storage_client_free(error);
+    return 1;
+  }
+  eegdb_storage_client_free(error);
+  error = NULL;
+
   status = eegdb_storage_client_open(argv[1], &client, &error);
   if (report_error("open", status, error)) return 1;
 
@@ -53,6 +62,11 @@ int main(int argc, char **argv) {
   status = eegdb_storage_client_read_int16(client, study_id, 0, 0, 4,
                                             &output, &output_count, &error);
   if (report_error("read samples", status, error)) goto fail;
+  if (output_count != sizeof(input) / sizeof(input[0]) ||
+      memcmp(output, input, sizeof(input)) != 0) {
+    fprintf(stderr, "read samples did not match the written values\n");
+    goto fail;
+  }
   printf("study %s: %zu samples", study_id, output_count);
   for (size_t i = 0; i < output_count; ++i) printf(" %d", output[i]);
   putchar('\n');

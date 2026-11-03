@@ -6,3 +6,5 @@ __pycache__/
 *.dylib
 *.dll
 dist/c/
+build/c/
+build/c-stage/
