@@ -36,6 +36,7 @@ type ExportResult = ingest.ExportResult
 type IntegrityCheckResult = maintenance.CheckResult
 type QualityAnnotation = domain.QualityAnnotation
 type QualityFilter = domain.QueryQualityFilter
+type QueryQualityFilter = domain.QueryQualityFilter
 type QualitySummary = domain.QualitySummary
 type QualityScore = domain.QualityScore
 type QualityScanReport = domain.QualityScanReport
