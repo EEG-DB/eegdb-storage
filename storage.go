@@ -31,6 +31,10 @@ type QualityScanReport = domain.QualityScanReport
 type QualityDetectorOptions = quality.DetectorOptions
 type ChannelSignalSnapshot = db.ChannelSignalSnapshot
 type StudySignalSnapshot = db.StudySignalSnapshot
+type Database = db.Database
+type DatabaseOptions = db.Options
+type ColdStorageOptions = db.ColdStorageOptions
+type DatabaseRuntime = db.Runtime
 
 type QualityOverview struct {
 	Annotations []QualityAnnotation `json:"annotations"`
@@ -45,6 +49,15 @@ type Store struct {
 }
 
 var ErrClosed = errors.New("eegdb storage is closed")
+
+// DefaultDatabaseOptions returns defaults for a server-managed database.
+// Standalone embedders should prefer Open and Store.
+func DefaultDatabaseOptions() DatabaseOptions { return db.DefaultOptions() }
+
+// OpenDatabase opens the low-level database handle used by the EEGDB server.
+// It is exposed for server integration while the standalone Store API remains
+// the supported application-facing interface for embedded users.
+func OpenDatabase(options DatabaseOptions) (*Database, error) { return db.Open(options) }
 
 func use[T any](s *Store, fn func(*db.Database) (T, error)) (T, error) {
 	s.mu.RLock()
