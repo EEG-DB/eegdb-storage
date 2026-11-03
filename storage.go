@@ -36,6 +36,7 @@ type Options = db.Options
 type DatabaseOptions = db.Options
 type ColdStorageOptions = db.ColdStorageOptions
 type DatabaseRuntime = db.Runtime
+type BackupManifest = db.BackupManifest
 
 type QualityOverview struct {
 	Annotations []QualityAnnotation `json:"annotations"`
@@ -59,6 +60,16 @@ func DefaultDatabaseOptions() DatabaseOptions { return db.DefaultOptions() }
 // It is exposed for server integration while the standalone Store API remains
 // the supported application-facing interface for embedded users.
 func OpenDatabase(options DatabaseOptions) (*Database, error) { return db.Open(options) }
+
+// RestoreBackup restores a backup into a new data directory.
+func RestoreBackup(ctx context.Context, backupDir, destDataDir string) (*BackupManifest, error) {
+	return db.RestoreBackup(ctx, backupDir, destDataDir)
+}
+
+// ReadBackupManifest reads backup metadata without restoring its contents.
+func ReadBackupManifest(backupDir string) (*BackupManifest, error) {
+	return db.ReadBackupManifest(backupDir)
+}
 
 func use[T any](s *Store, fn func(*db.Database) (T, error)) (T, error) {
 	s.mu.RLock()
