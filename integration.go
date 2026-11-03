@@ -16,6 +16,7 @@ import (
 	"github.com/eegdb/eegdb-storage/pkg/maintenance"
 	"github.com/eegdb/eegdb-storage/pkg/quality"
 	"github.com/eegdb/eegdb-storage/pkg/query"
+	"github.com/eegdb/eegdb-storage/pkg/sstable"
 	"github.com/eegdb/eegdb-storage/pkg/storage"
 	"github.com/eegdb/go-edflib"
 )
@@ -31,6 +32,7 @@ type (
 	ImportJobStatus       = db.ImportJobStatus
 	EDFImporter           = ingest.EDFImporter
 	EDFExporter           = ingest.EDFExporter
+	SSTableReader         = sstable.Reader
 	StudyRecord           = storage.StudyRecord
 	S3Config              = coldstorage.S3Config
 	AuditAction           = coreaudit.Action
@@ -118,7 +120,8 @@ func ExportFileExtensionForStudy(study *Study) (string, error) {
 	}
 	return ingest.ExportFileExtension(fileType), nil
 }
-func InitStudyIDGenerator(nodeID int64) error { return idgen.InitIDGenerator(nodeID) }
+func OpenSSTableReader(path string) (*SSTableReader, error) { return sstable.NewReader(path) }
+func InitStudyIDGenerator(nodeID int64) error               { return idgen.InitIDGenerator(nodeID) }
 
 func NewAuditLogger(output io.Writer) *AuditLogger { return coreaudit.NewLogger(output) }
 func NewAuditLoggerWithLogID(output io.Writer, logID string) *AuditLogger {
