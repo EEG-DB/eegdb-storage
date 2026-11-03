@@ -27,6 +27,45 @@ The database facade and its import, query, quality, cold-storage, maintenance,
 ID and storage-operation audit packages live in this module. Account, user,
 permission, and process-administration audit actions are owned by EEGDB.
 
+Go embedders use the module-root `Store` API directly, without importing the
+EEGDB server:
+
+```go
+ctx := context.Background()
+store, err := storage.Open("./recording-db")
+if err != nil {
+	return err
+}
+defer store.Close()
+
+study := &storage.Study{
+	StudyID: "recording-1",
+	Name:    "Recording 1",
+	Channels: []storage.ChannelDef{{
+		ChannelID: 0, Label: "C3", SampleRate: 256,
+		DataType: storage.DataTypeADC_RAW_INT16,
+	}},
+}
+if err := store.CreateStudy(ctx, study); err != nil {
+	return err
+}
+batch, err := storage.NewSampleBatch(storage.DataTypeADC_RAW_INT16, []int16{1, 2, 3})
+if err != nil {
+	return err
+}
+if _, err := store.WriteContinuousBatch(ctx, study.StudyID, 0, 0, batch); err != nil {
+	return err
+}
+if err := store.Flush(ctx, study.StudyID); err != nil {
+	return err
+}
+samples, err := store.ReadInt16ByIndex(ctx, study.StudyID, 0, 0, 3)
+```
+
+The example's imports are `context` and
+`storage "github.com/eegdb/eegdb-storage"`. Close the Store when the owner is
+done; do not open the same directory in another process concurrently.
+
 Build the native library and generated C header on Ubuntu:
 
 ```sh
