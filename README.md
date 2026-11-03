@@ -9,8 +9,10 @@ under `bindings/` and are independently consumable artifacts.
 The `.edb` extension names individual SSTable files, not the writable database.
 See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for write visibility, flush,
 compaction, export, deletion, and read consistency guarantees.
-The shared `pkg/domain` models now live in this module; the server imports
-them from `github.com/eegdb/eegdb-storage/pkg/domain`.
+The shared `pkg/domain` model implementation lives in this module. The server
+consumes its supported public model types and storage operations from the
+module root (`github.com/eegdb/eegdb-storage`); internal engine packages may
+continue to use `pkg/domain` directly.
 The time-window and unique-channel block grouping utilities also live here,
 under `pkg/sstable/blockseg`.
 The `.edb` SSTable reader and writer now live in `pkg/sstable`.
