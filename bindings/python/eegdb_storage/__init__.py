@@ -21,8 +21,15 @@ def _unsigned(value, bits, name):
 
 class Storage:
     def __init__(self, path, library_path=None):
-        name = "eegdb-storage.dll" if os.name == "nt" else "libeegdb-storage.so"
-        library_path = library_path or os.environ.get("EEGDB_STORAGE_LIB") or name
+        if os.name == "nt":
+            name = "eegdb-storage.dll"
+        elif os.uname().sysname == "Darwin":
+            name = "libeegdb-storage.dylib"
+        else:
+            name = "libeegdb-storage.so"
+        packaged_library = Path(__file__).with_name("native") / name
+        library_path = (library_path or os.environ.get("EEGDB_STORAGE_LIB")
+                        or (packaged_library if packaged_library.is_file() else name))
         self._lib = ctypes.CDLL(str(library_path))
         u64 = ctypes.c_uint64
         u16 = ctypes.c_uint16
@@ -601,8 +608,15 @@ class EDBFile:
     """Read-only access to one immutable .edb segment."""
 
     def __init__(self, path, library_path=None):
-        name = "eegdb-storage.dll" if os.name == "nt" else "libeegdb-storage.so"
-        library_path = library_path or os.environ.get("EEGDB_STORAGE_LIB") or name
+        if os.name == "nt":
+            name = "eegdb-storage.dll"
+        elif os.uname().sysname == "Darwin":
+            name = "libeegdb-storage.dylib"
+        else:
+            name = "libeegdb-storage.so"
+        packaged_library = Path(__file__).with_name("native") / name
+        library_path = (library_path or os.environ.get("EEGDB_STORAGE_LIB")
+                        or (packaged_library if packaged_library.is_file() else name))
         self._lib = ctypes.CDLL(str(library_path))
         u64, ptr, size = ctypes.c_uint64, ctypes.c_void_p, ctypes.c_size_t
         err = ctypes.POINTER(ptr)

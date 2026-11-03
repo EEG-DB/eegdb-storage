@@ -3,6 +3,9 @@
 Embedded storage component for EEGDB. This module owns the database core and
 opens a local database directory,
 which contains the metadata catalog, WAL, and immutable `.edb` data files.
+It is transport-independent and can be embedded without the EEGDB server,
+authentication, HTTP, or TCP packages. Native, Python, and .NET bindings live
+under `bindings/` and are independently consumable artifacts.
 The `.edb` extension names individual SSTable files, not the writable database.
 See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for write visibility, flush,
 compaction, export, deletion, and read consistency guarantees.
@@ -26,7 +29,7 @@ ID and audit packages live in this module. EEGDB's server imports them here.
 Build the native library and generated C header on Ubuntu:
 
 ```sh
-go build -buildmode=c-shared -o libeegdb-storage.so ./cmd/eegdb-storage
+go build -buildmode=c-shared -o libeegdb-storage.so ./bindings/native
 ```
 
 The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
@@ -70,7 +73,7 @@ Index ranges use `[start, end)` semantics. Callers must close a handle before
 reusing its directory in another process. The generated `.h` file is the
 authoritative declaration for Python ctypes and C# P/Invoke bindings.
 
-Python usage (set `PYTHONPATH=python` and `EEGDB_STORAGE_LIB` to the built
+Python usage (set `PYTHONPATH=bindings/python` and `EEGDB_STORAGE_LIB` to the built
 library path):
 
 ```python
@@ -142,9 +145,9 @@ it pauses writes, imports, compaction, deletion, and garbage collection across
 the database while running.
 
 Run the integration test with
-`PYTHONPATH=python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s python/tests`.
+`PYTHONPATH=bindings/python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s bindings/python/tests`.
 
-C# usage: reference `csharp/Eegdb.Storage/Eegdb.Storage.csproj` and put the
+C# usage: reference `bindings/dotnet/Eegdb.Storage/Eegdb.Storage.csproj` and put the
 native `libeegdb-storage.so` on the library search path. The wrapper exposes
 `Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
 `ListEDFImportJobsJson`, `CancelEDFImport`, `ExportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
@@ -156,18 +159,18 @@ native `libeegdb-storage.so` on the library search path. The wrapper exposes
 `ReadInt16`, `Flush`,
 and `CheckIntegrityJson(quick)`; dispose the
 storage handle with `using`. A roundtrip test is available at
-`csharp/SmokeTest`:
+`bindings/dotnet/SmokeTest`:
 
 ```sh
-LD_LIBRARY_PATH=. dotnet run --project csharp/SmokeTest/SmokeTest.csproj
+LD_LIBRARY_PATH=. dotnet run --project bindings/dotnet/SmokeTest/SmokeTest.csproj
 ```
 
 The C# projects target .NET 8. On a machine with only .NET 10 installed, set
 `DOTNET_ROLL_FORWARD=Major` for the test command.
 
-The module has no dependency on `github.com/eegdb/eegdb`. Its `go.mod` still
-uses a local `replace` for the adjacent `eegdb-codec` checkout; release builds
-will need a published codec version or a workspace containing both sources.
+The module has no dependency on `github.com/eegdb/eegdb` and resolves
+`github.com/eegdb/eegdb-codec` as a normal versioned module. A local multi-repo
+checkout can use an uncommitted Go workspace when developing both together.
 The Python and C# wrappers support Study update/delete and int16, int24,
 float32, float64 and int64 samples. Existing `.edb` compatibility is required.
 EDF/BDF export reads bounded sample windows and spools merged sample data to
