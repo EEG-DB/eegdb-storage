@@ -223,9 +223,6 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		if err := ctx.Err(); err != nil {
 			return failPartial(rec, err)
 		}
-		if imp.FailAfterRecord > 0 && rec >= imp.FailAfterRecord {
-			return failPartial(rec, fmt.Errorf("import aborted at record %d (test hook)", rec))
-		}
 		for sig := 0; sig < hdr.NumSignals; sig++ {
 			if bdf {
 				samples24, readErr := readRecordSamplesInt24(reader, hdr, sig)

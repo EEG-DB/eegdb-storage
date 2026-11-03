@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,6 +52,14 @@ func (s *Imports) importEDFWithSource(
 	s.logger.Info("importing EDF", "file_path", filePath, "study_id", studyID)
 	result, err := s.importer.ImportContext(ctx, filePath, studyID, attrs)
 	if ctxErr := ctx.Err(); ctxErr != nil {
+		if result != nil && !result.Completed && result.LastRecord > 0 && result.SSTablePath != "" {
+			persistCtx := context.WithoutCancel(ctx)
+			study, jobID, saveErr := s.savePartialImportJob(persistCtx, filePath, studyID, attrs, result, removeSourceOnComplete)
+			if saveErr == nil {
+				return study, &ingest.IncompleteError{Study: study, JobID: jobID, Cause: ctxErr}
+			}
+			return nil, errors.Join(ctxErr, fmt.Errorf("save interrupted import: %w", saveErr))
+		}
 		return nil, ctxErr
 	}
 	if err != nil {

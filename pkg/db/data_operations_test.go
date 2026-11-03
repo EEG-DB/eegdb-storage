@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	edffixture "github.com/eegdb/eegdb-storage/pkg/testfixture/edf"
 	"github.com/eegdb/eegdb-storage/pkg/domain"
 	"github.com/eegdb/eegdb-storage/pkg/ingest"
+	edffixture "github.com/eegdb/eegdb-storage/pkg/testfixture/edf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -383,18 +383,32 @@ func TestImportEDFSavesJobOnFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	db := openTestDB(t)
-	db.edfImporter.FailAfterRecord = 4
-
-	_, err = db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{Lab: "fail"})
+	ctx, cancel := context.WithCancel(context.Background())
+	importCtx := &cancelOnErrCheckContext{Context: ctx, cancel: cancel, cancelAt: 4}
+	_, err = db.Imports().ImportEDF(importCtx, edfPath, domain.StudyAttrs{Lab: "fail"})
 	var inc *ingest.IncompleteError
 	require.ErrorAs(t, err, &inc)
 	assert.NotEmpty(t, inc.JobID)
 	assert.NotNil(t, inc.Study)
 
-	db.edfImporter.FailAfterRecord = 0
 	study, resumeErr := db.Imports().ImportEDFResume(context.Background(), inc.JobID)
 	require.NoError(t, resumeErr)
 	assert.Equal(t, inc.Study.StudyID, study.StudyID)
+}
+
+type cancelOnErrCheckContext struct {
+	context.Context
+	cancel   context.CancelFunc
+	checks   int
+	cancelAt int
+}
+
+func (c *cancelOnErrCheckContext) Err() error {
+	c.checks++
+	if c.checks == c.cancelAt {
+		c.cancel()
+	}
+	return c.Context.Err()
 }
 
 func TestRunCompactionAll(t *testing.T) {

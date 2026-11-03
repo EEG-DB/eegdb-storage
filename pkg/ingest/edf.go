@@ -22,8 +22,6 @@ type EDFImporter struct {
 	lossyParams         eegcodec.LossyParams
 	segmentDurationSec  float64
 	autoWindowDuration  bool
-	// FailAfterRecord aborts import after N records (test hook; 0 = disabled).
-	FailAfterRecord int
 }
 
 // WithAutoWindowDuration enables deterministic 10/30/60-second EDF window
