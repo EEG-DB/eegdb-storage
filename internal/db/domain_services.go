@@ -1,0 +1,55 @@
+package db
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+
+	"github.com/eegdb/eegdb-storage/internal/engine"
+	"github.com/eegdb/eegdb-storage/internal/ingest"
+	"github.com/eegdb/eegdb-storage/internal/meta"
+	"github.com/eegdb/eegdb-storage/internal/sstable"
+	"github.com/eegdb/eegdb-storage/internal/storage"
+)
+
+// Events owns event persistence and derived trial queries.
+type Events struct {
+	store       *meta.Store
+	operationMu *sync.RWMutex
+}
+
+// Events returns the event service associated with this Database.
+func (db *Database) Events() *Events {
+	return db.events
+}
+
+// Quality owns quality annotations, scoring, and detector execution.
+type Quality struct {
+	store               *meta.Store
+	operationMu         *sync.RWMutex
+	queryChannelByIndex func(context.Context, string, uint16, uint64, uint64) ([]int16, error)
+}
+
+// Quality returns the quality service associated with this Database.
+func (db *Database) Quality() *Quality {
+	return db.quality
+}
+
+// Imports owns file ingestion and resumable import jobs.
+type Imports struct {
+	dataDir      string
+	store        *meta.Store
+	memtables    *engine.MemTableManager
+	importer     *ingest.EDFImporter
+	sstableFiles sstable.FileStore
+	logger       *slog.Logger
+	operationMu  *sync.RWMutex
+	jobMu        sync.Mutex
+	createStudy  func(context.Context, *storage.StudyRecord) error
+	deleteStudy  func(context.Context, string) error
+}
+
+// Imports returns the ingestion service associated with this Database.
+func (db *Database) Imports() *Imports {
+	return db.imports
+}

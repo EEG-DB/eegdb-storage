@@ -9,20 +9,11 @@ under `bindings/` and are independently consumable artifacts.
 The `.edb` extension names individual SSTable files, not the writable database.
 See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for write visibility, flush,
 compaction, export, deletion, and read consistency guarantees.
-The shared `pkg/domain` model implementation lives in this module. The server
-consumes its supported public model types and storage operations from the
-module root (`github.com/eegdb/eegdb-storage`); internal engine packages may
-continue to use `pkg/domain` directly.
-The time-window and unique-channel block grouping utilities also live here,
-under `pkg/sstable/blockseg`.
-The `.edb` SSTable reader and writer now live in `pkg/sstable`.
-Study records that connect public metadata with physical files live in
-`pkg/storage`.
-WAL, MemTable, ring buffer and compaction code now live in `pkg/engine`.
-SQLite infrastructure and the metadata catalog now live in `internal/sqlite`
-and `pkg/meta`.
-Shared logging settings, timing and metrics live in `pkg/logging`; the server
-logging package forwards to them while retaining access and audit log outputs.
+The Go module root is the supported public API for embedded applications.
+Implementation packages live under Go's `internal/` boundary and cannot be
+imported by external modules. The server consumes the module-root API rather
+than depending on storage implementation details. SQLite infrastructure and
+the metadata catalog live under `internal/` as implementation details.
 The database facade and its import, query, quality, cold-storage, maintenance,
 ID and storage-operation audit packages live in this module. Account, user,
 permission, and process-administration audit actions are owned by EEGDB.

@@ -9,11 +9,11 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/eegdb/eegdb-storage/pkg/db"
-	"github.com/eegdb/eegdb-storage/pkg/domain"
-	"github.com/eegdb/eegdb-storage/pkg/ingest"
-	"github.com/eegdb/eegdb-storage/pkg/maintenance"
-	"github.com/eegdb/eegdb-storage/pkg/quality"
+	"github.com/eegdb/eegdb-storage/internal/db"
+	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/eegdb/eegdb-storage/internal/ingest"
+	"github.com/eegdb/eegdb-storage/internal/maintenance"
+	"github.com/eegdb/eegdb-storage/internal/quality"
 )
 
 type Study = domain.Study

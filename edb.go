@@ -4,8 +4,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/eegdb/eegdb-storage/pkg/domain"
-	"github.com/eegdb/eegdb-storage/pkg/sstable"
+	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/eegdb/eegdb-storage/internal/sstable"
 )
 
 // EDBReader opens one immutable .edb segment for metadata and range reads.

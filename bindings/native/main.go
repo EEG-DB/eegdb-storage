@@ -17,8 +17,8 @@ import (
 	"unsafe"
 
 	storage "github.com/eegdb/eegdb-storage"
-	"github.com/eegdb/eegdb-storage/pkg/domain"
-	"github.com/eegdb/eegdb-storage/pkg/ingest"
+	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/eegdb/eegdb-storage/internal/ingest"
 )
 
 var handles = struct {
