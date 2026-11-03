@@ -32,6 +32,7 @@ type QualityDetectorOptions = quality.DetectorOptions
 type ChannelSignalSnapshot = db.ChannelSignalSnapshot
 type StudySignalSnapshot = db.StudySignalSnapshot
 type Database = db.Database
+type Options = db.Options
 type DatabaseOptions = db.Options
 type ColdStorageOptions = db.ColdStorageOptions
 type DatabaseRuntime = db.Runtime
