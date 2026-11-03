@@ -19,8 +19,19 @@ import (
 type Study = domain.Study
 type Channel = domain.ChannelDef
 type Event = domain.Event
+type ChannelDef = domain.ChannelDef
+type StudyAttrs = domain.StudyAttrs
+type StudyMetadata = domain.StudyMetadata
+type StudyMetadataUpdate = domain.StudyMetadataUpdate
+type SourceFileMetadata = domain.SourceFileMetadata
+type SourceFileProvenance = domain.SourceFileProvenance
+type Trial = domain.Trial
+type QueryTrialsFilter = domain.QueryTrialsFilter
 type SampleBatch = domain.SampleBatch
 type QueryEventsFilter = domain.QueryEventsFilter
+type RuntimeStats = domain.RuntimeStats
+type StorageStats = domain.StorageStats
+type MemTableStats = domain.MemTableStats
 type ExportResult = ingest.ExportResult
 type IntegrityCheckResult = maintenance.CheckResult
 type QualityAnnotation = domain.QualityAnnotation
@@ -37,6 +48,68 @@ type DatabaseOptions = db.Options
 type ColdStorageOptions = db.ColdStorageOptions
 type DatabaseRuntime = db.Runtime
 type BackupManifest = db.BackupManifest
+
+const (
+	DataTypeADC_RAW_INT16           = domain.DataTypeADC_RAW_INT16
+	DataTypeADC_RAW_INT24           = domain.DataTypeADC_RAW_INT24
+	DataTypeFLOAT32                 = domain.DataTypeFLOAT32
+	DataTypeFLOAT64                 = domain.DataTypeFLOAT64
+	DataTypeINT64                   = domain.DataTypeINT64
+	EventTypeStimulus               = domain.EventTypeStimulus
+	EventTypeResponse               = domain.EventTypeResponse
+	EventTypeArtifact               = domain.EventTypeArtifact
+	EventTypeMarker                 = domain.EventTypeMarker
+	CompressNone                    = domain.CompressNone
+	CompressDeltaBitPack            = domain.CompressDeltaBitPack
+	CompressDeltaOfDeltaS8b         = domain.CompressDeltaOfDeltaS8b
+	CompressGorillaXOR              = domain.CompressGorillaXOR
+	CompressRLE                     = domain.CompressRLE
+	CompressFrameBitPack            = domain.CompressFrameBitPack
+	CompressLZ4                     = domain.CompressLZ4
+	CompressZstd                    = domain.CompressZstd
+	CompressFLAC                    = domain.CompressFLAC
+	CompressWavPack                 = domain.CompressWavPack
+	CompressMultiChannelFLAC        = domain.CompressMultiChannelFLAC
+	CompressDWTLossy                = domain.CompressDWTLossy
+	CompressDCTLossy                = domain.CompressDCTLossy
+	CompressPredictiveRice          = domain.CompressPredictiveRice
+	CompressMultiChannelRice        = domain.CompressMultiChannelRice
+	CompressGraphRice               = domain.CompressGraphRice
+	CompressUVQuantize              = domain.CompressUVQuantize
+	CompressAdaptivePCM             = domain.CompressAdaptivePCM
+	CompressLPCRice                 = domain.CompressLPCRice
+	DefaultWindowDurationMs         = domain.DefaultWindowDurationMs
+	DefaultImportWindowDurationMs   = domain.DefaultImportWindowDurationMs
+	DefaultSegmentDurationSec       = domain.DefaultSegmentDurationSec
+	DefaultCompactionTargetFileSize = domain.DefaultCompactionTargetFileSize
+	EEGDBVersion                    = domain.EEGDBVersion
+	QualityTypeEyeBlink             = domain.QualityTypeEyeBlink
+	QualityTypeFlatline             = domain.QualityTypeFlatline
+	QualityTypeLineNoise            = domain.QualityTypeLineNoise
+	QualityTypeSpike                = domain.QualityTypeSpike
+	QualitySeverityBad              = domain.QualitySeverityBad
+	QualitySeverityInfo             = domain.QualitySeverityInfo
+	QualitySeverityUnusable         = domain.QualitySeverityUnusable
+	QualitySeverityWarning          = domain.QualitySeverityWarning
+	QualitySourceAuto               = domain.QualitySourceAuto
+	QualitySourceManual             = domain.QualitySourceManual
+)
+
+func NewSampleBatch(dataType uint8, values any) (SampleBatch, error) {
+	return domain.NewSampleBatch(dataType, values)
+}
+
+func ValidateEvents(events []Event) ([]Event, error) { return domain.ValidateEvents(events) }
+func NormalizeQualityAnnotation(annotation QualityAnnotation) QualityAnnotation {
+	return domain.NormalizeQualityAnnotation(annotation)
+}
+func ValidateQualityAnnotation(annotation QualityAnnotation) error {
+	return domain.ValidateQualityAnnotation(annotation)
+}
+func ValidateQualityFilter(filter QualityFilter) error { return domain.ValidateQualityFilter(filter) }
+func Int16SamplesToPhysical(samples []int16, physMin, physMax float64) []float64 {
+	return domain.Int16SamplesToPhysical(samples, physMin, physMax)
+}
 
 type QualityOverview struct {
 	Annotations []QualityAnnotation `json:"annotations"`
