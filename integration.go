@@ -17,7 +17,6 @@ import (
 	"github.com/eegdb/eegdb-storage/pkg/quality"
 	"github.com/eegdb/eegdb-storage/pkg/query"
 	"github.com/eegdb/eegdb-storage/pkg/sstable"
-	"github.com/eegdb/eegdb-storage/pkg/storage"
 	"github.com/eegdb/go-edflib"
 )
 
@@ -32,8 +31,8 @@ type (
 	ImportJobStatus       = db.ImportJobStatus
 	EDFImporter           = ingest.EDFImporter
 	EDFExporter           = ingest.EDFExporter
+	IncompleteImportError = ingest.IncompleteError
 	SSTableReader         = sstable.Reader
-	StudyRecord           = storage.StudyRecord
 	S3Config              = coldstorage.S3Config
 	AuditAction           = coreaudit.Action
 	AuditEvent            = coreaudit.Event
