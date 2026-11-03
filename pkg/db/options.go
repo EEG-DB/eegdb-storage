@@ -34,8 +34,6 @@ type Options struct {
 	RingBufferWindowMs       int                 // multi-channel align window (0 = disabled)
 	ColdOffloadLevel         int                 // offload SSTables at this level+ (0 = disabled)
 	ColdStorage              ColdStorageOptions
-	AuthEnabled              bool
-	AuthTokenTTL             time.Duration
 	AuditLogger              *audit.Logger
 }
 
@@ -59,7 +57,6 @@ func DefaultOptions() Options {
 		CompactL2BlockCodec:      eegcodec.BlockCodecSmallest,
 		CompactionTargetFileSize: domain.DefaultCompactionTargetFileSize,
 		SegmentDurationSec:       domain.DefaultSegmentDurationSec,
-		AuthTokenTTL:             15 * time.Minute,
 	}
 }
 
@@ -88,8 +85,5 @@ func applyOptionsDefaults(opts *Options) {
 	}
 	if opts.SegmentDurationSec <= 0 {
 		opts.SegmentDurationSec = def.SegmentDurationSec
-	}
-	if opts.AuthTokenTTL <= 0 {
-		opts.AuthTokenTTL = def.AuthTokenTTL
 	}
 }
