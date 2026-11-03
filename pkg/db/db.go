@@ -40,16 +40,17 @@ type Database struct {
 	logger       *slog.Logger
 	opMu         sync.RWMutex
 	// sstableReadMu prevents GC, deletion, or close from unlinking files used by readers.
-	sstableReadMu sync.RWMutex
-	closeOnce     sync.Once
-	closeErr      error
-	background    backgroundWorkers
-	runtime       *Runtime
-	maintenance   *Maintenance
-	events        *Events
-	quality       *Quality
-	imports       *Imports
-	signalReads   *signalReadEngine
+	sstableReadMu    sync.RWMutex
+	closeOnce        sync.Once
+	closeErr         error
+	skipFlushOnClose bool
+	background       backgroundWorkers
+	runtime          *Runtime
+	maintenance      *Maintenance
+	events           *Events
+	quality          *Quality
+	imports          *Imports
+	signalReads      *signalReadEngine
 }
 
 // Open opens or creates a database at the given path.
@@ -262,7 +263,7 @@ func (db *Database) closeResources(flush bool) error {
 	}
 
 	var errs []error
-	if flush && !db.opts.SkipFlushOnClose && db.memtables != nil {
+	if flush && !db.skipFlushOnClose && db.memtables != nil {
 		db.logger.Info("flushing all memtables before close")
 		studyIDs := db.memtables.GetAllStudyIDs()
 		for _, studyID := range studyIDs {

@@ -13,13 +13,12 @@ import (
 func TestDBWALRecoveryOnReopen(t *testing.T) {
 	dir := t.TempDir()
 	opts := Options{
-		DataDir:          dir,
-		MemTableSize:     64 * 1024 * 1024,
-		FlushInterval:    0,
-		SkipFlushOnClose: true,
+		DataDir:       dir,
+		MemTableSize:  64 * 1024 * 1024,
+		FlushInterval: 0,
 	}
 
-	db1, err := Open(opts)
+	db1, err := openWithoutFlushOnClose(opts)
 	require.NoError(t, err)
 
 	channels := []domain.ChannelDef{
@@ -33,7 +32,7 @@ func TestDBWALRecoveryOnReopen(t *testing.T) {
 	}
 	require.NoError(t, db1.Close())
 
-	db2, err := Open(opts)
+	db2, err := openWithoutFlushOnClose(opts)
 	require.NoError(t, err)
 	defer db2.Close()
 

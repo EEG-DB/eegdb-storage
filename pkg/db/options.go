@@ -18,7 +18,6 @@ type Options struct {
 	ImportWindowDurationMs   uint32              // EDF import storage-window duration/cap in milliseconds
 	ImportAutoWindowDuration bool                // choose 10/30/60-second EDF windows from file characteristics
 	FlushInterval            time.Duration       // automatic flush interval (0 = disabled)
-	SkipFlushOnClose         bool                // test hook: leave WAL data for recovery on next open
 	GCInterval               time.Duration       // background physical GC interval (0 = disabled)
 	GCGracePeriod            time.Duration       // delay after tombstone before os.Remove
 	RetentionDays            int                 // delete studies older than this (0 = disabled)

@@ -11,13 +11,18 @@ import (
 )
 
 func TestDatabaseCloseIsIdempotent(t *testing.T) {
-	database, err := Open(Options{
-		DataDir:          t.TempDir(),
-		SkipFlushOnClose: true,
-	})
+	database, err := openWithoutFlushOnClose(Options{DataDir: t.TempDir()})
 	require.NoError(t, err)
 	require.NoError(t, database.Close())
 	require.NoError(t, database.Close())
+}
+
+func openWithoutFlushOnClose(opts Options) (*Database, error) {
+	database, err := Open(opts)
+	if err == nil {
+		database.skipFlushOnClose = true
+	}
+	return database, err
 }
 
 func TestOpenReleasesResourcesAfterLateInitializationFailure(t *testing.T) {
@@ -45,10 +50,10 @@ func TestOpenReleasesResourcesAfterLateInitializationFailure(t *testing.T) {
 }
 
 func TestDatabasesMayUseIndependentSegmentDurations(t *testing.T) {
-	first, err := Open(Options{DataDir: t.TempDir(), SegmentDurationSec: 0.5, SkipFlushOnClose: true})
+	first, err := openWithoutFlushOnClose(Options{DataDir: t.TempDir(), SegmentDurationSec: 0.5})
 	require.NoError(t, err)
 	defer first.Close()
-	second, err := Open(Options{DataDir: t.TempDir(), SegmentDurationSec: 2, SkipFlushOnClose: true})
+	second, err := openWithoutFlushOnClose(Options{DataDir: t.TempDir(), SegmentDurationSec: 2})
 	require.NoError(t, err)
 	defer second.Close()
 	require.Equal(t, 0.5, first.opts.SegmentDurationSec)

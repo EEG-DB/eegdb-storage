@@ -167,14 +167,13 @@ func TestRunStorageGCSkipsNonTombstonedFile(t *testing.T) {
 func TestStudyDeletionResumesAfterReopen(t *testing.T) {
 	dataDir := t.TempDir()
 	options := Options{
-		DataDir:          dataDir,
-		MemTableSize:     64 * 1024 * 1024,
-		FlushInterval:    0,
-		GCInterval:       0,
-		GCGracePeriod:    0,
-		SkipFlushOnClose: true,
+		DataDir:       dataDir,
+		MemTableSize:  64 * 1024 * 1024,
+		FlushInterval: 0,
+		GCInterval:    0,
+		GCGracePeriod: 0,
 	}
-	database, err := Open(options)
+	database, err := openWithoutFlushOnClose(options)
 	require.NoError(t, err)
 
 	edfPath := createEDFFile(t, 1, 2, 5)
@@ -188,7 +187,7 @@ func TestStudyDeletionResumesAfterReopen(t *testing.T) {
 	assert.Equal(t, meta.DeletionGCPending, deletions[0].State)
 	require.NoError(t, database.Close())
 
-	database, err = Open(options)
+	database, err = openWithoutFlushOnClose(options)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, database.Close()) })
 	_, err = database.GetStudy(context.Background(), study.StudyID)
