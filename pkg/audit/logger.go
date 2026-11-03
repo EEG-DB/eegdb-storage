@@ -70,18 +70,6 @@ const (
 	ActionDeleteQuality      Action = "quality_annotation_delete"
 	ActionScanQuality        Action = "quality_scan"
 	ActionRetentionDelete    Action = "retention_delete"
-	ActionLoginSuccess       Action = "account_login_success"
-	ActionLoginFailure       Action = "account_login_failure"
-	ActionCreateUser         Action = "account_create"
-	ActionDisableUser        Action = "account_disable"
-	ActionEnableUser         Action = "account_enable"
-	ActionResetPassword      Action = "account_password_reset"
-	ActionGrantPermission    Action = "account_permission_grant"
-	ActionRevokePermission   Action = "account_permission_revoke"
-	ActionRotateSigningKey   Action = "account_signing_key_rotate"
-	ActionChangeRole         Action = "account_role_change"
-	ActionRevokeSession      Action = "account_session_revoke"
-	ActionProcessAdminAccess Action = "process_admin_access"
 )
 
 // Event is the operation data supplied by application and transport callers.

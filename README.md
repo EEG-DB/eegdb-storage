@@ -22,7 +22,8 @@ and `pkg/meta`.
 Shared logging settings, timing and metrics live in `pkg/logging`; the server
 logging package forwards to them while retaining access and audit log outputs.
 The database facade and its import, query, quality, cold-storage, maintenance,
-ID and audit packages live in this module. EEGDB's server imports them here.
+ID and storage-operation audit packages live in this module. Account, user,
+permission, and process-administration audit actions are owned by EEGDB.
 
 Build the native library and generated C header on Ubuntu:
 
