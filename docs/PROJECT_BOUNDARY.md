@@ -23,6 +23,7 @@ Python / .NET / EEGDB server
 Language bindings are located under `bindings/`:
 
 - `bindings/native` exports the stable C ABI.
+- `bindings/c` provides an opaque-handle C SDK over that ABI.
 - `bindings/python` provides the `eegdb_storage` package and loads a native
   library bundled in a wheel when present.
 - `bindings/dotnet` provides the `Eegdb.Storage` managed wrapper.

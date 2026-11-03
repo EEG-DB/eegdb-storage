@@ -4,8 +4,8 @@ Embedded storage component for EEGDB. This module owns the database core and
 opens a local database directory,
 which contains the metadata catalog, WAL, and immutable `.edb` data files.
 It is transport-independent and can be embedded without the EEGDB server,
-authentication, HTTP, or TCP packages. Native, Python, and .NET bindings live
-under `bindings/` and are independently consumable artifacts.
+authentication, HTTP, or TCP packages. The C SDK, Python package, and .NET
+wrapper live under `bindings/`; see their language-specific guides.
 The `.edb` extension names individual SSTable files, not the writable database.
 See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for write visibility, flush,
 compaction, export, deletion, and read consistency guarantees.
@@ -61,6 +61,13 @@ Build the native library and generated C header on Ubuntu:
 
 ```sh
 go build -buildmode=c-shared -o libeegdb-storage.so ./bindings/native
+```
+
+For the higher-level C client wrapper and example, see the
+[C SDK guide](bindings/c/README.md):
+
+```sh
+./scripts/build_c_sdk.sh
 ```
 
 The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
