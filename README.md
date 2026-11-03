@@ -74,6 +74,10 @@ authoritative declaration for Python ctypes and C# P/Invoke bindings.
 Python usage (set `PYTHONPATH=bindings/python` and `EEGDB_STORAGE_LIB` to the built
 library path):
 
+Build a Linux Python wheel from the repository root with
+`./scripts/build_python_wheel.sh`; see `bindings/python/README.md` for packaging
+notes.
+
 ```python
 from eegdb_storage import Storage
 
