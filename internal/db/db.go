@@ -69,6 +69,9 @@ func Open(opts Options) (result *Database, err error) {
 	if opts.MemTableCount < 2 {
 		return nil, fmt.Errorf("memtable count must be at least 2")
 	}
+	if opts.ImportSharedHuffman && (opts.ImportLossyCodec != eegcodec.LossyCodecNone || !eegcodec.IsAdaptiveBlockCodec(opts.ImportBlockCodec)) {
+		return nil, fmt.Errorf("shared Huffman import requires lossless adaptive compression")
+	}
 	if err := os.MkdirAll(opts.DataDir, 0755); err != nil {
 		return nil, fmt.Errorf("create data dir: %w", err)
 	}
@@ -109,7 +112,7 @@ func Open(opts Options) (result *Database, err error) {
 			eegcodec.DefaultLossyParams(),
 			opts.MemTableCount,
 		).WithSegmentDuration(opts.SegmentDurationSec),
-		edfImporter:  ingest.NewEDFImporter(sstableDir, opts.ImportWindowDurationMs, opts.ImportBlockCodec, opts.ImportLossyCodec, opts.ImportLossyParams).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.ImportAutoWindowDuration),
+		edfImporter:  ingest.NewEDFImporter(sstableDir, opts.ImportWindowDurationMs, opts.ImportBlockCodec, opts.ImportLossyCodec, opts.ImportLossyParams).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.ImportAutoWindowDuration).WithSharedHuffman(opts.ImportSharedHuffman),
 		logger:       dbLog,
 		sstableFiles: sstable.FileStore{},
 		background:   newBackgroundWorkers(),

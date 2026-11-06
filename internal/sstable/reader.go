@@ -19,16 +19,17 @@ var readerLogger = logging.L("sstable.reader")
 
 // Reader reads SSTable files
 type Reader struct {
-	path           string
-	file           *os.File
-	data           []byte // mmap or read into memory
-	header         FileHeader
-	channels       []domain.ChannelDef
-	blockEntries   []BlockIndexEntry
-	channelEntries []ChannelIndexEntry
-	channelBlooms  channelBloomTable
-	footer         FileFooter
-	useMmap        bool
+	path                string
+	file                *os.File
+	data                []byte // mmap or read into memory
+	header              FileHeader
+	channels            []domain.ChannelDef
+	blockEntries        []BlockIndexEntry
+	channelEntries      []ChannelIndexEntry
+	channelBlooms       channelBloomTable
+	sharedHuffmanModels map[uint32]sharedHuffmanModelEntry
+	footer              FileFooter
+	useMmap             bool
 }
 
 // NewReader opens an SSTable file for reading
@@ -178,6 +179,25 @@ func NewReader(path string) (*Reader, error) {
 			}
 			r.channelEntries = append(r.channelEntries, entry)
 		}
+	}
+
+	// Parse bloom filters (optional)
+	if r.header.Flags&domain.FileFlagExtendedMeta != 0 {
+		start := int(r.footer.EventIndexOffset)
+		end := len(r.data) - FileFooterSize
+		if r.footer.BloomFilterOffset > r.footer.EventIndexOffset {
+			end = int(r.footer.BloomFilterOffset)
+		}
+		if start <= 0 || start >= end {
+			parseErr = fmt.Errorf("invalid extended metadata offset")
+			return nil, parseErr
+		}
+		models, err := parseSharedHuffmanModels(r.data[start:end])
+		if err != nil {
+			parseErr = err
+			return nil, parseErr
+		}
+		r.sharedHuffmanModels = models
 	}
 
 	// Parse bloom filters (optional)
@@ -444,7 +464,19 @@ func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, cha
 				chunk, err = decodeBundleChunkPayload(ch, compressed, bundleData, sampleStart, sampleEnd)
 			} else {
 				compressed := blockData[chunkDataStart:chunkDataEnd]
-				chunk, err = decodeChunkPayload(ch, compressed, sampleStart, sampleEnd)
+				if ch.CompressAlgo == domain.CompressSharedHuffmanRef {
+					modelID, modelErr := eegcodec.ReferencedSharedHuffmanModelID(compressed)
+					if modelErr != nil {
+						return nil, modelErr
+					}
+					model, ok := r.sharedHuffmanModels[modelID]
+					if !ok {
+						return nil, fmt.Errorf("shared Huffman model %d not found", modelID)
+					}
+					chunk, err = decodeReferencedSharedHuffmanChunk(ch, compressed, model, sampleStart, sampleEnd)
+				} else {
+					chunk, err = decodeChunkPayload(ch, compressed, sampleStart, sampleEnd)
+				}
 			}
 			if err != nil {
 				return nil, err

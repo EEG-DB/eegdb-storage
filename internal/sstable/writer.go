@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
+	"github.com/eegdb/eegdb-codec/pkg/wire"
 	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/eegdb/eegdb-storage/internal/logging"
 	"github.com/eegdb/eegdb-storage/internal/sstable/blockseg"
@@ -16,22 +17,26 @@ var writerLogger = logging.L("sstable.writer")
 
 // Writer writes SSTable files
 type Writer struct {
-	path                   string
-	file                   *os.File
-	header                 FileHeader
-	channels               []domain.ChannelDef
-	blockEntries           []BlockIndexEntry
-	channelEntries         []ChannelIndexEntry
-	blockChannels          map[int][]uint16 // block index → channel IDs present
-	blockCount             int
-	firstBlockOffset       int64
-	currentOffset          int64
-	blockCodec             eegcodec.BlockCodec
-	lossyCodec             eegcodec.LossyCodec
-	lossyParams            eegcodec.LossyParams
-	segmentDurationSec     float64
-	adaptiveSelector       *eegcodec.AdaptiveSelector
-	chunkAdaptiveSelectors map[uint16]*lockedAdaptiveSelector
+	path                          string
+	file                          *os.File
+	header                        FileHeader
+	channels                      []domain.ChannelDef
+	blockEntries                  []BlockIndexEntry
+	channelEntries                []ChannelIndexEntry
+	blockChannels                 map[int][]uint16 // block index → channel IDs present
+	blockCount                    int
+	firstBlockOffset              int64
+	currentOffset                 int64
+	blockCodec                    eegcodec.BlockCodec
+	lossyCodec                    eegcodec.LossyCodec
+	lossyParams                   eegcodec.LossyParams
+	segmentDurationSec            float64
+	adaptiveSelector              *eegcodec.AdaptiveSelector
+	chunkAdaptiveSelectors        map[uint16]*lockedAdaptiveSelector
+	sharedHuffmanFrameDurationSec float64
+	sharedHuffmanModels           map[uint16]sharedHuffmanModelEntry
+	sharedHuffmanModelsMu         sync.Mutex
+	sharedHuffmanModelsUsed       map[uint32]bool
 }
 
 type lockedAdaptiveSelector struct {
@@ -82,17 +87,19 @@ func newWriter(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, 
 		selector = eegcodec.NewAdaptiveSelector(segmentDurationSec, codec)
 	}
 	w := &Writer{
-		path:                   path,
-		file:                   file,
-		blockEntries:           make([]BlockIndexEntry, 0),
-		channelEntries:         make([]ChannelIndexEntry, 0),
-		blockChannels:          make(map[int][]uint16),
-		blockCodec:             codec,
-		lossyCodec:             lossy,
-		lossyParams:            params,
-		segmentDurationSec:     segmentDurationSec,
-		adaptiveSelector:       selector,
-		chunkAdaptiveSelectors: make(map[uint16]*lockedAdaptiveSelector),
+		path:                    path,
+		file:                    file,
+		blockEntries:            make([]BlockIndexEntry, 0),
+		channelEntries:          make([]ChannelIndexEntry, 0),
+		blockChannels:           make(map[int][]uint16),
+		blockCodec:              codec,
+		lossyCodec:              lossy,
+		lossyParams:             params,
+		segmentDurationSec:      segmentDurationSec,
+		adaptiveSelector:        selector,
+		chunkAdaptiveSelectors:  make(map[uint16]*lockedAdaptiveSelector),
+		sharedHuffmanModels:     make(map[uint16]sharedHuffmanModelEntry),
+		sharedHuffmanModelsUsed: make(map[uint32]bool),
 	}
 	w.header.MinSampleIndex = ^uint64(0) // sentinel: first block may start at sample index 0
 
@@ -296,6 +303,30 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 	if err != nil {
 		return nil, nil, eegcodec.AdaptiveProfile{}, err
 	}
+	if w.sharedHuffmanFrameDurationSec > 0 {
+		candidate, candidateAlgo, encodeErr := w.trySharedHuffman(chunk)
+		if encodeErr != nil {
+			return nil, nil, eegcodec.AdaptiveProfile{}, encodeErr
+		}
+		candidateCost := len(candidate)
+		if candidate != nil && candidateAlgo == wire.AlgoSharedHuffmanRef {
+			modelID, idErr := eegcodec.ReferencedSharedHuffmanModelID(candidate)
+			if idErr != nil {
+				return nil, nil, eegcodec.AdaptiveProfile{}, idErr
+			}
+			w.sharedHuffmanModelsMu.Lock()
+			used := w.sharedHuffmanModelsUsed[modelID]
+			w.sharedHuffmanModelsMu.Unlock()
+			if !used {
+				if entry, ok := w.sharedHuffmanModels[chunk.ChannelID]; ok {
+					candidateCost += len(entry.data) + 24
+				}
+			}
+		}
+		if candidate != nil && candidateCost < len(compressed) {
+			compressed, algo = candidate, candidateAlgo
+		}
+	}
 
 	// Store the chunk's sample offset relative to this channel's first sample in
 	// the storage window so mixed-rate or sparse data can recover StartIndex.
@@ -394,6 +425,25 @@ func (w *Writer) Close() error {
 	}
 
 	// Write per-channel Bloom filters
+	modelOffset := uint64(0)
+	usedModels := make(map[uint16]sharedHuffmanModelEntry)
+	for channelID, entry := range w.sharedHuffmanModels {
+		if w.sharedHuffmanModelsUsed[entry.id] {
+			usedModels[channelID] = entry
+		}
+	}
+	if modelData, err := serializeSharedHuffmanModels(usedModels); err != nil {
+		return fmt.Errorf("serialize shared Huffman models: %w", err)
+	} else if len(modelData) > 0 {
+		modelOffset = uint64(w.currentOffset)
+		if _, err := w.file.Write(modelData); err != nil {
+			return fmt.Errorf("write shared Huffman models: %w", err)
+		}
+		w.currentOffset += int64(len(modelData))
+		w.header.Flags |= domain.FileFlagExtendedMeta
+	}
+
+	// Write per-channel Bloom filters
 	bloomOffset := uint64(0)
 	bloomTable := buildChannelBloomTable(w.blockEntries, w.channelEntries, w.blockChannels)
 	if bloomData := serializeChannelBloomTable(bloomTable); len(bloomData) > 0 {
@@ -409,7 +459,7 @@ func (w *Writer) Close() error {
 	footer := FileFooter{
 		BlockIndexOffset:   uint64(blockIndexOffset),
 		ChannelIndexOffset: uint64(channelIndexOffset),
-		EventIndexOffset:   0,
+		EventIndexOffset:   modelOffset,
 		BloomFilterOffset:  bloomOffset,
 	}
 	if _, err := w.file.Write(footer.Serialize()); err != nil {

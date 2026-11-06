@@ -260,7 +260,10 @@ func TestDataTypeInt24FrameBitPackCandidate(t *testing.T) {
 	}, eegcodec.BlockCodecBalanced, 250, domain.DefaultSegmentDurationSec, "uV", eegcodec.LossyCodecNone, eegcodec.LossyParams{})
 
 	require.NoError(t, err)
-	assert.Equal(t, wire.Algo(domain.CompressFrameBitPack), algo)
+	// Balanced may select cheaper Delta despite a smaller FrameBitPack result.
+	// Keep validating both adaptive savings and the explicit FrameBitPack path.
+	assert.True(t, eegcodec.Supports(wire.DataTypeADC_RAW_INT24, algo))
+	assert.Less(t, len(payload), len(samples)*3/2)
 	assert.Equal(t, uint32(len(samples)), n)
 	assert.Equal(t, uint32(len(samples)*3), rawSize)
 
@@ -274,6 +277,11 @@ func TestDataTypeInt24FrameBitPackCandidate(t *testing.T) {
 	}, payload, 10, 20)
 	require.NoError(t, err)
 	assert.Equal(t, samples[10:20], chunk.Samples24)
+	framePayload, frameAlgo, err := eegcodec.EncodeInt32SamplesPreferred(samples, wire.AlgoFrameBitPack, 250, 1)
+	require.NoError(t, err)
+	frameChunk, err := decodeChunkPayload(ChunkHeader{DataType: domain.DataTypeADC_RAW_INT24, CompressAlgo: uint8(frameAlgo), NumSamples: n}, framePayload, 10, 20)
+	require.NoError(t, err)
+	assert.Equal(t, samples[10:20], frameChunk.Samples24)
 }
 
 func TestDecodeChunkPayloadLPCRiceRanges(t *testing.T) {

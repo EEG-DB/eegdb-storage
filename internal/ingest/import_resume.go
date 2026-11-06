@@ -39,7 +39,7 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	if err != nil {
 		return nil, fmt.Errorf("open edf: %w", err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 
 	hdr := reader.Header()
 	if err := validateEDFFileHeader(hdr); err != nil {
@@ -82,6 +82,37 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(outputPath, windowDurationMs, imp.blockCodec, imp.lossyCodec, imp.lossyParams, imp.segmentDurationSec)
 	if err != nil {
 		return nil, fmt.Errorf("create sstable writer: %w", err)
+	}
+	if imp.sharedHuffman {
+		// Four-second frames amortize SHF1's directory and warmup cost while
+		// keeping bounded range decoding inside the existing storage window.
+		if err := writer.EnableSharedHuffman(4); err != nil {
+			writer.Close()
+			return nil, fmt.Errorf("configure shared Huffman: %w", err)
+		}
+		// EDFlib serializes opens of the same path, so release the import reader
+		// during the bounded model-training pass and reopen it at record zero.
+		_ = reader.Close()
+		models, modelErr := trainEDFSharedHuffmanModels(ctx, filePath, hdr, fromRecord, endRecord, 32768)
+		if modelErr != nil {
+			writer.Close()
+			return nil, fmt.Errorf("train shared Huffman models: %w", modelErr)
+		}
+		reader, err = edflib.OpenRead(filePath, true)
+		if err != nil {
+			writer.Close()
+			return nil, fmt.Errorf("reopen edf after model training: %w", err)
+		}
+		for channelID, model := range models {
+			dataType := domain.DataTypeADC_RAW_INT16
+			if edflib.IsBDF(hdr.FileType) {
+				dataType = domain.DataTypeADC_RAW_INT24
+			}
+			if err := writer.SetSharedHuffmanModel(channelID, uint8(dataType), model); err != nil {
+				writer.Close()
+				return nil, fmt.Errorf("configure shared Huffman model: %w", err)
+			}
+		}
 	}
 
 	channels := edfHeaderToChannels(hdr)

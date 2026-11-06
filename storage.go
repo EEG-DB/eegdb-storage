@@ -79,6 +79,7 @@ const (
 	CompressUVQuantize              = domain.CompressUVQuantize
 	CompressAdaptivePCM             = domain.CompressAdaptivePCM
 	CompressLPCRice                 = domain.CompressLPCRice
+	CompressSharedHuffman           = domain.CompressSharedHuffman
 	DefaultWindowDurationMs         = domain.DefaultWindowDurationMs
 	DefaultImportWindowDurationMs   = domain.DefaultImportWindowDurationMs
 	DefaultSegmentDurationSec       = domain.DefaultSegmentDurationSec

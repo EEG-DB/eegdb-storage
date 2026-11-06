@@ -22,6 +22,14 @@ type EDFImporter struct {
 	lossyParams         eegcodec.LossyParams
 	segmentDurationSec  float64
 	autoWindowDuration  bool
+	sharedHuffman       bool
+}
+
+// WithSharedHuffman enables shared-model PCM chunks. EDF imports pretrain and
+// persist one bounded model per selected channel in the SSTable dictionary.
+func (imp *EDFImporter) WithSharedHuffman(enabled bool) *EDFImporter {
+	imp.sharedHuffman = enabled
+	return imp
 }
 
 // WithAutoWindowDuration enables deterministic 10/30/60-second EDF window
