@@ -5,9 +5,9 @@ include(CMakeFindDependencyMacro)
 set_and_check(EEGDB_STORAGE_C_INCLUDE_DIR
   "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_INCLUDEDIR@/eegdb-storage")
 set_and_check(EEGDB_STORAGE_C_LIBRARY
-  "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_LIBDIR@/libeegdb-storage-c.so")
+  "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_LIBDIR@/libeegdb-storage-c.@EEGDB_STORAGE_WRAPPER_EXT@")
 set_and_check(EEGDB_STORAGE_NATIVE_LIBRARY
-  "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_LIBDIR@/libeegdb-storage.so")
+  "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_LIBDIR@/libeegdb-storage.@EEGDB_STORAGE_NATIVE_EXT@")
 
 if(NOT TARGET eegdb::storage-native)
   add_library(eegdb::storage-native SHARED IMPORTED)
