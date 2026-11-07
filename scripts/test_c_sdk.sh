@@ -6,6 +6,14 @@ test_root="$(mktemp -d "${TMPDIR:-/tmp}/eegdb-c-sdk.XXXXXX")"
 trap 'find "$test_root" -type f -delete; find "$test_root" -depth -type d -empty -delete' EXIT
 
 "$repo_root/scripts/build_c_sdk.sh" "$test_root/lib"
+case "$(uname -s)" in
+  Darwin) c_library="$test_root/lib/libeegdb-storage-c.dylib" ;;
+  Linux) c_library="$test_root/lib/libeegdb-storage-c.so" ;;
+  *) echo "unsupported platform: $(uname -s)" >&2; exit 1 ;;
+esac
+python3 "$repo_root/scripts/check_c_api_surface.py" \
+  "$repo_root/bindings/c/eegdb_storage.h" \
+  "$c_library" "$repo_root/bindings/c/test.c"
 cc -std=c11 -Wall -Wextra -Werror \
   -I"$test_root/lib" -I"$repo_root/bindings/c" \
   "$repo_root/bindings/c/example.c" \
