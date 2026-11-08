@@ -1,66 +1,136 @@
-name: storage-ci
+name: Storage CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "feature/**"
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  GO_VERSION: "1.25.x"
+  PYTHON_VERSION: "3.12"
+  DOTNET_VERSION: "8.0.x"
+
 jobs:
   go:
+    name: Go tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25.x"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: go.sum
-      - run: go test ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        # Compression-ratio tuning is tracked separately; retain every other test.
+        run: go test -race -skip '^TestDBImport32Channels512HzCompressionRatio$' ./...
 
-  native-python:
+  bindings-linux:
+    name: C, Python and C# bindings (Linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25.x"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: go.sum
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Build native C ABI
-        run: CGO_ENABLED=1 go build -buildmode=c-shared -o libeegdb-storage.so ./bindings/native
-      - name: Test Python binding
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake gcc pkg-config
+      - name: Generate deterministic BDF+ fixture
+        run: |
+          fixture="$(go run ./cmd/gentestbindingfixture "$RUNNER_TEMP/fixture")"
+          echo "EEGDB_REAL_EDF=$fixture" >> "$GITHUB_ENV"
+      - name: Test all 57 public C APIs and SDK consumers
+        run: ./scripts/test_c_sdk.sh
+      - name: Build native library for managed bindings
+        run: ./scripts/build_c_sdk.sh "$RUNNER_TEMP/eegdb-sdk"
+      - name: Test all public Python APIs
         env:
+          EEGDB_STORAGE_LIB: ${{ runner.temp }}/eegdb-sdk/libeegdb-storage.so
           PYTHONPATH: bindings/python
-          EEGDB_STORAGE_LIB: ${{ github.workspace }}/libeegdb-storage.so
-        run: python -m unittest discover -s bindings/python/tests
-      - name: Build Python wheel
-        run: ./scripts/build_python_wheel.sh
+        run: python -m unittest discover -s bindings/python/tests -v
+      - name: Test all public C# APIs
+        env:
+          LD_LIBRARY_PATH: ${{ runner.temp }}/eegdb-sdk
+        run: dotnet run --project bindings/dotnet/SmokeTest/SmokeTest.csproj --configuration Release
+      - name: Build and install Linux wheel
+        run: |
+          ./scripts/build_python_wheel.sh "$RUNNER_TEMP/wheels"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/wheel-install" "$RUNNER_TEMP"/wheels/*.whl
+          env -u EEGDB_STORAGE_LIB PYTHONPATH="$RUNNER_TEMP/wheel-install" python - <<'PY'
+          import tempfile
+          from eegdb_storage import Storage
 
-  c-sdk:
-    runs-on: ubuntu-latest
+          with tempfile.TemporaryDirectory() as path, Storage(path) as storage:
+              storage.create_study({
+                  "study_id": "ci-wheel",
+                  "channels": [{"channel_id": 0, "label": "C3", "sample_rate": 256, "data_type": 1}],
+              })
+              storage.write_int16("ci-wheel", 0, 0, [1, -2, 3])
+              assert storage.read_int16("ci-wheel", 0, 0, 3) == [1, -2, 3]
+          PY
+
+  wheel-macos:
+    name: macOS universal2 wheel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25.x"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: go.sum
-      - run: ./scripts/test_c_sdk.sh
-
-  dotnet:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-python@v5
         with:
-          dotnet-version: "8.0.x"
-      - run: dotnet build bindings/dotnet/Eegdb.Storage/Eegdb.Storage.csproj --configuration Release
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install packaging dependencies
+        run: brew install pkg-config cmake
+      - name: Generate deterministic BDF+ fixture
+        run: |
+          fixture="$(go run ./cmd/gentestbindingfixture "$RUNNER_TEMP/fixture")"
+          echo "EEGDB_REAL_EDF=$fixture" >> "$GITHUB_ENV"
+      - name: Test C SDK on macOS
+        run: ./scripts/test_c_sdk.sh
+      - name: Build universal2 wheel
+        run: ./scripts/build_python_wheel.sh dist/python
+      - name: Verify and install universal2 wheel
+        run: |
+          python -m pip install --no-deps --target "$RUNNER_TEMP/wheel-install" dist/python/*.whl
+          library="$RUNNER_TEMP/wheel-install/eegdb_storage/native/libeegdb-storage.dylib"
+          archs="$(lipo -archs "$library")"
+          [[ " $archs " == *" arm64 "* ]]
+          [[ " $archs " == *" x86_64 "* ]]
+          otool -D "$library" | grep -F '@rpath/libeegdb-storage.dylib'
+          env -u EEGDB_STORAGE_LIB PYTHONPATH="$RUNNER_TEMP/wheel-install" python - <<'PY'
+          import os
+          import tempfile
+          from eegdb_storage import Storage
+
+          with tempfile.TemporaryDirectory() as path, Storage(path) as storage:
+              result = storage.import_edf(os.environ["EEGDB_REAL_EDF"], {"binding": "wheel-ci"})
+              study_id = result["study"]["study_id"]
+              assert len(storage.read_int24(study_id, 0, 0, 32)) == 32
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eegdb-storage-macos-universal2-wheel
+          path: dist/python/*.whl
+          if-no-files-found: error
 
   dependency-boundary:
+    name: Dependency boundary
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

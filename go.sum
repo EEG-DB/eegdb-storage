@@ -44,6 +44,8 @@ github.com/eegdb/eegdb-codec v0.1.1-0.20260912075206-d4c5a94649c1 h1:pgvmCB64lGi
 github.com/eegdb/eegdb-codec v0.1.1-0.20260912075206-d4c5a94649c1/go.mod h1:NvIXtLqOWA0czdRe37LNMhNN29fQAAe+HSa4NICC1F0=
 github.com/eegdb/eegdb-codec v0.1.1-0.20261106101710-c12020a9ead9 h1:AwkViN/NMJ5vnYhMImaE8HjUDGgaDE5b6CZOwTE7gn4=
 github.com/eegdb/eegdb-codec v0.1.1-0.20261106101710-c12020a9ead9/go.mod h1:NvIXtLqOWA0czdRe37LNMhNN29fQAAe+HSa4NICC1F0=
+github.com/eegdb/eegdb-codec v0.1.1-0.20261107151541-0a4026e0a6a1 h1:nIX5g16solxzJuDQhhbUhnX4esvmgBVOCj1xeIPblyo=
+github.com/eegdb/eegdb-codec v0.1.1-0.20261107151541-0a4026e0a6a1/go.mod h1:NvIXtLqOWA0czdRe37LNMhNN29fQAAe+HSa4NICC1F0=
 github.com/eegdb/go-edflib v0.1.0 h1:KucJzAwMgD1bvvGiDZPwp9WYcseRFmelf0PFtlE7FG0=
 github.com/eegdb/go-edflib v0.1.0/go.mod h1:KwkHteT/+sccYf7pWBrt7YuKCS+xIeUCom+L0KOAJT0=
 github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e h1:ijClszYn+mADRFY17kjQEVQ1XRhq2/JR1M3sGqeJoxs=
