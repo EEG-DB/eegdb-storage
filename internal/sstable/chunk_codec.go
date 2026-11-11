@@ -179,7 +179,7 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt16Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice:
+		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman:
 			samples, err = eegcodec.DecodeInt16SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		case domain.CompressNone:
 			raw, err := decodeInt16Raw(compressed, n)
@@ -202,7 +202,7 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt32Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice:
+		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman:
 			samples, err = eegcodec.DecodeInt32SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		case domain.CompressFrameBitPack:
 			samples, err = eegcodec.FrameBitPackDecompressInt32Range(compressed, n, sampleStart, sampleEnd)
@@ -272,6 +272,33 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 	}
 
 	return chunk, nil
+}
+
+func decodeReferencedSharedHuffmanChunk(header ChunkHeader, compressed []byte, model sharedHuffmanModelEntry, sampleStart, sampleEnd int) (domain.ColumnChunk, error) {
+	if model.channelID != header.ChannelID || model.dataType != header.DataType {
+		return domain.ColumnChunk{}, fmt.Errorf("shared Huffman model does not match chunk")
+	}
+	reader, err := eegcodec.NewReferencedSharedHuffmanReader(compressed, wire.DataType(header.DataType), int(header.NumSamples), model.model, model.id)
+	if err != nil {
+		return domain.ColumnChunk{}, err
+	}
+	values, err := reader.ReadRange(sampleStart, sampleEnd)
+	if err != nil {
+		return domain.ColumnChunk{}, err
+	}
+	chunk := domain.ColumnChunk{ChannelID: header.ChannelID, DataType: header.DataType}
+	if header.DataType == domain.DataTypeADC_RAW_INT16 {
+		chunk.Samples = make([]int16, len(values))
+		for i, value := range values {
+			chunk.Samples[i] = int16(value)
+		}
+		return chunk, nil
+	}
+	if header.DataType == domain.DataTypeADC_RAW_INT24 {
+		chunk.Samples24 = values
+		return chunk, nil
+	}
+	return domain.ColumnChunk{}, fmt.Errorf("referenced shared Huffman requires integer PCM")
 }
 
 func toCodecEvents(events []domain.Event) []wire.Event {

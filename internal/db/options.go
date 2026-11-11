@@ -24,6 +24,7 @@ type Options struct {
 	CompactionInterval       time.Duration       // background L0→L1 compaction (0 = disabled)
 	FlushBlockCodec          eegcodec.BlockCodec // memtable flush (default LZ4)
 	ImportBlockCodec         eegcodec.BlockCodec // EDF import (default balanced)
+	ImportSharedHuffman      bool                // opt-in shared-model PCM for grouped EDF import chunks
 	ImportLossyCodec         eegcodec.LossyCodec // EDF/TCP import lossy (none|dwt|dct|uv*)
 	ImportLossyParams        eegcodec.LossyParams
 	CompactBlockCodec        eegcodec.BlockCodec // L0→L1 compaction (default Zstd)

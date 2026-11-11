@@ -42,6 +42,8 @@ const (
 	CompressUVQuantize       = uint8(wire.AlgoUVQuantize)
 	CompressAdaptivePCM      = uint8(wire.AlgoAdaptivePCM)
 	CompressLPCRice          = uint8(wire.AlgoLPCRice)
+	CompressSharedHuffman    = uint8(wire.AlgoSharedHuffman)
+	CompressSharedHuffmanRef = uint8(wire.AlgoSharedHuffmanRef)
 )
 
 // Block duration defaults

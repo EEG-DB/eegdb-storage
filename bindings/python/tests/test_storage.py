@@ -1,12 +1,46 @@
 import os
+from pathlib import Path
 import tempfile
+import threading
 import unittest
 
-from eegdb_storage import Storage
+from eegdb_storage import EDBFile, Storage, StorageError
 
 
 @unittest.skipUnless(os.environ.get("EEGDB_STORAGE_LIB"), "build the native library first")
 class StorageTest(unittest.TestCase):
+    def test_public_api_surface_is_accounted_for(self):
+        expected_storage = {
+            "close", "create_study", "import_edf", "resume_edf_import",
+            "list_edf_import_jobs", "cancel_edf_import", "export_edf",
+            "update_study", "delete_study", "get_study", "list_studies",
+            "append_events", "query_events", "query_study_signal_snapshot",
+            "scan_quality", "query_quality_annotations", "query_quality_overview",
+            "quality_summaries", "quality_score", "add_quality_annotation",
+            "update_quality_annotation", "delete_quality_annotation",
+            "write_int16_chunks", "write_int24_chunks", "write_float32_chunks",
+            "write_float64_chunks", "write_int64_chunks", "read_int16_chunks",
+            "read_int24_chunks", "read_float32_chunks", "read_float64_chunks",
+            "read_int64_chunks", "write_int16", "read_int16", "write_int24",
+            "read_int24", "write_float32", "read_float32", "write_float64",
+            "read_float64", "write_int64", "read_int64", "flush",
+            "check_integrity",
+        }
+        expected_edb = {
+            "channels", "read_int16", "read_int24", "read_float32",
+            "read_float64", "read_int64", "close",
+        }
+        actual_storage = {
+            name for name, value in Storage.__dict__.items()
+            if callable(value) and not name.startswith("_")
+        }
+        actual_edb = {
+            name for name, value in EDBFile.__dict__.items()
+            if callable(value) and not name.startswith("_")
+        }
+        self.assertEqual(actual_storage, expected_storage)
+        self.assertEqual(actual_edb, expected_edb)
+
     def test_write_flush_reopen_read(self):
         with tempfile.TemporaryDirectory() as path:
             with Storage(path) as store:
@@ -53,6 +87,102 @@ class StorageTest(unittest.TestCase):
                 store.write_float64("x", 3, 0, [float("inf")])
             with self.assertRaises(ValueError):
                 store.write_int64("x", 4, 0, [1 << 63])
+
+    def test_complete_public_api_workflow(self):
+        with tempfile.TemporaryDirectory() as path:
+            with Storage(path) as store:
+                store.create_study({
+                    "study_id": "public-api",
+                    "name": "Public API",
+                    "channels": [
+                        {"channel_id": 0, "label": "I16", "sample_rate": 256, "data_type": 1},
+                        {"channel_id": 1, "label": "F32", "sample_rate": 256, "data_type": 3},
+                        {"channel_id": 2, "label": "I24", "sample_rate": 256, "data_type": 2},
+                        {"channel_id": 3, "label": "F64", "sample_rate": 256, "data_type": 4},
+                        {"channel_id": 4, "label": "I64", "sample_rate": 256, "data_type": 5},
+                    ],
+                })
+                self.assertEqual(store.write_int16_chunks("public-api", 0, 0, [1, -2, 3, -4], 2), 4)
+                self.assertEqual(store.write_float32_chunks("public-api", 1, 0, [1.5, -2.25, 3.75], 2), 3)
+                self.assertEqual(store.write_int24_chunks("public-api", 2, 0, [-8388608, 0, 8388607], 2), 3)
+                self.assertEqual(store.write_float64_chunks("public-api", 3, 0, [1.125, -2.5, 3.75], 2), 3)
+                self.assertEqual(store.write_int64_chunks("public-api", 4, 0, [-(1 << 40), 0, 1 << 40], 2), 3)
+                self.assertEqual(list(store.read_int16_chunks("public-api", 0, 0, 4, 2)), [[1, -2], [3, -4]])
+                self.assertEqual(sum(store.read_int24_chunks("public-api", 2, 0, 3, 2), []), [-8388608, 0, 8388607])
+                self.assertEqual(sum(store.read_float32_chunks("public-api", 1, 0, 3, 2), []), [1.5, -2.25, 3.75])
+                self.assertEqual(sum(store.read_float64_chunks("public-api", 3, 0, 3, 2), []), [1.125, -2.5, 3.75])
+                self.assertEqual(sum(store.read_int64_chunks("public-api", 4, 0, 3, 2), []), [-(1 << 40), 0, 1 << 40])
+
+                study = store.get_study("public-api")
+                study["name"] = "Updated API"
+                store.update_study(study)
+                self.assertEqual(store.get_study("public-api")["name"], "Updated API")
+                self.assertEqual(store.list_studies(), ["public-api"])
+                store.append_events("public-api", [{"type": "marker", "onset_us": 100, "channel_id": 65535, "code": "api-A"}])
+                self.assertEqual(store.query_events("public-api", {"code_prefix": "api-"})[0]["code"], "api-A")
+                store.flush("public-api")
+
+                snapshot = store.query_study_signal_snapshot("public-api", 0, 3)
+                self.assertEqual(len(snapshot["channels"]), 5)
+                annotation = store.add_quality_annotation({
+                    "study_id": "public-api", "channel_id": 0,
+                    "start_index": 1, "end_index": 3, "type": "flatline",
+                    "severity": "bad", "confidence": 1, "source": "manual",
+                })
+                annotation["severity"] = "warning"
+                annotation = store.update_quality_annotation(annotation)
+                quality_filter = {"study_id": "public-api"}
+                self.assertEqual(len(store.query_quality_annotations(quality_filter)), 1)
+                self.assertEqual(len(store.query_quality_overview(quality_filter)["annotations"]), 1)
+                self.assertTrue(store.quality_summaries("public-api"))
+                self.assertEqual(store.quality_score(quality_filter)["study_id"], "public-api")
+                self.assertEqual(store.scan_quality("public-api")["study_id"], "public-api")
+                self.assertTrue(store.check_integrity()["ok"])
+                store.delete_quality_annotation("public-api", annotation["id"])
+                self.assertEqual(store.query_quality_annotations(quality_filter), [])
+                self.assertEqual(store.list_edf_import_jobs(), [])
+                with self.assertRaises(StorageError):
+                    store.resume_edf_import("missing-job")
+                with self.assertRaises(StorageError):
+                    store.cancel_edf_import("missing-job")
+
+            edb_path = next((Path(path) / "sstables").glob("*.edb"))
+            with EDBFile(edb_path) as edb:
+                self.assertEqual(len(edb.channels()), 5)
+                self.assertEqual(edb.read_int16(0, 0, 4), [1, -2, 3, -4])
+                self.assertEqual(edb.read_float32(1, 0, 3), [1.5, -2.25, 3.75])
+                self.assertEqual(edb.read_int24(2, 0, 3), [-8388608, 0, 8388607])
+                self.assertEqual(edb.read_float64(3, 0, 3), [1.125, -2.5, 3.75])
+                self.assertEqual(edb.read_int64(4, 0, 3), [-(1 << 40), 0, 1 << 40])
+
+            with Storage(path) as store:
+                store.delete_study("public-api")
+                self.assertEqual(store.list_studies(), [])
+
+    @unittest.skipUnless(os.environ.get("EEGDB_REAL_EDF"), "set EEGDB_REAL_EDF for real import/export coverage")
+    def test_real_edf_import_export_and_cancel(self):
+        source = Path(os.environ["EEGDB_REAL_EDF"])
+        with tempfile.TemporaryDirectory() as path:
+            export_path = Path(path) / "roundtrip.bdf"
+            progress = []
+            with Storage(Path(path) / "source") as store:
+                result = store.import_edf(source, {"binding": "python"})
+                study = result["study"]
+                self.assertTrue(result["complete"])
+                self.assertGreater(len(study["channels"]), 0)
+                self.assertGreater(study["num_samples"], 0)
+                first = store.read_int24(study["study_id"], 0, 0, 32)
+                store.export_edf(study["study_id"], export_path, progress_callback=progress.append)
+                self.assertTrue(export_path.is_file())
+                self.assertTrue(progress)
+                cancelled = threading.Event()
+                cancelled.set()
+                with self.assertRaises(InterruptedError):
+                    store.export_edf(study["study_id"], Path(path) / "cancelled.bdf", cancel_event=cancelled)
+            with Storage(Path(path) / "roundtrip") as store:
+                imported = store.import_edf(export_path)
+                self.assertEqual(imported["study"]["num_samples"], study["num_samples"])
+                self.assertEqual(store.read_int24(imported["study"]["study_id"], 0, 0, 32), first)
 
 
 if __name__ == "__main__":

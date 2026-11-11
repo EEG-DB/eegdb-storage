@@ -242,6 +242,22 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 	for _, bundle := range bundles {
 		body = append(body, bundle.payload...)
 	}
+	// Only the final block layout can establish which model references survive
+	// bundle selection. Commit usage after all encoding succeeds.
+	for index, encoded := range separate {
+		if _, bundled := bundleMembers[index]; bundled || len(encoded.header) < ChunkHeaderSize {
+			continue
+		}
+		if encoded.header[3] == domain.CompressSharedHuffmanRef {
+			id, err := eegcodec.ReferencedSharedHuffmanModelID(encoded.data)
+			if err != nil {
+				return nil, false, err
+			}
+			w.sharedHuffmanModelsMu.Lock()
+			w.sharedHuffmanModelsUsed[id] = true
+			w.sharedHuffmanModelsMu.Unlock()
+		}
+	}
 
 	return body, useBundle, nil
 }
