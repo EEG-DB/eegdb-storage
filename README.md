@@ -76,3 +76,5 @@ SQLite 表保存 Study、属性、通道、事件、SSTable 引用、源文件�
 4. **维护：** compaction 合并层级文件；删除和保留策略先变更元数据，再由 GC 清理文件。导入导出和质量分析分别由对应内部包处理。
 
 并发和读取可见性见 [docs/CONCURRENCY.md](docs/CONCURRENCY.md)。构建语言绑定可运行 `./scripts/build_c_sdk.sh` 或 `./scripts/build_python_wheel.sh`。
+
+压缩基准工具位于 `cmd/compare-compression`，从本模块运行：`go run ./cmd/compare-compression [flags] FILE.edf|FILE.bdf`。详细用法见 [压缩基准说明](docs/EDF_COMPRESSION_BENCHMARK.md)。
