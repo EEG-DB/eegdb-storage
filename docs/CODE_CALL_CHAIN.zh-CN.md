@@ -73,7 +73,6 @@ Store.WriteContinuousBatch
   -> db.Database.WriteContinuousBatch
      -> 读取 Study 和 ChannelDef
      -> 校验 channelID、dataType、样本范围和批数据类型
-     -> 可选 ring buffer：按时间窗聚合多通道数据
      -> MemTableManager.WriteContinuousBatch
         -> 先追加 WAL 记录
         -> 再写 TypedBatchSkipList / MemTable
@@ -90,7 +89,6 @@ Store.WriteContinuousBatch
 
 ```text
 Store.Flush / Database.FlushMemTable
-  -> ring buffer.Flush（若启用）
   -> MemTableManager.Flush
      -> 旋转当前 mutable 表
      -> 取得 immutable 快照

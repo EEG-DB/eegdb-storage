@@ -77,15 +77,6 @@ func (db *Database) createStudy(ctx context.Context, study *storage.StudyRecord)
 	if len(study.Channels) > 0 {
 		db.memtables.SetStudyChannels(study.StudyID, study.Channels)
 	}
-	if db.ringbuf != nil && len(study.Channels) > 0 {
-		ids := make([]uint16, 0, len(study.Channels))
-		for _, ch := range study.Channels {
-			if ch.DataType == domain.DataTypeADC_RAW_INT16 {
-				ids = append(ids, ch.ChannelID)
-			}
-		}
-		db.ringbuf.RegisterStudy(study.StudyID, ids)
-	}
 	db.logger.Info("study created", "study_id", study.StudyID)
 	return nil
 }
@@ -190,9 +181,6 @@ func (db *Database) DeleteStudy(ctx context.Context, studyID string) error {
 func (db *Database) finishStudyDeletion(ctx context.Context, candidate *meta.DeletionCandidate) error {
 	studyID := candidate.Study.StudyID
 	db.memtables.DropStudy(studyID)
-	if db.ringbuf != nil {
-		db.ringbuf.DropStudy(studyID)
-	}
 	if db.wal != nil {
 		if err := db.wal.RemoveStudy(studyID); err != nil {
 			return fmt.Errorf("remove study WAL: %w", err)

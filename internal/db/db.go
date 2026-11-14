@@ -13,7 +13,6 @@ import (
 	"github.com/eegdb/eegdb-storage/internal/coldstorage"
 	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/eegdb/eegdb-storage/internal/engine"
-	"github.com/eegdb/eegdb-storage/internal/engine/ringbuf"
 	"github.com/eegdb/eegdb-storage/internal/ingest"
 	"github.com/eegdb/eegdb-storage/internal/logging"
 	"github.com/eegdb/eegdb-storage/internal/meta"
@@ -32,7 +31,6 @@ type Database struct {
 	opts         Options
 	store        *meta.Store
 	coldStore    coldstorage.Backend
-	ringbuf      *ringbuf.Manager
 	wal          *engine.WAL
 	memtables    *engine.MemTableManager
 	edfImporter  *ingest.EDFImporter
@@ -195,12 +193,6 @@ func Open(opts Options) (result *Database, err error) {
 
 	if err := db.initColdStorage(opts.ColdStorage); err != nil {
 		return nil, fmt.Errorf("cold storage: %w", err)
-	}
-
-	if opts.RingBufferWindowMs > 0 {
-		window := ringbuf.WindowSamplesForMs(opts.RingBufferWindowMs, 512)
-		db.ringbuf = ringbuf.NewManager(window, db.writeInt16Direct)
-		db.logger.Info("ring buffer enabled", "window_ms", opts.RingBufferWindowMs, "window_samples", window)
 	}
 
 	// When a MemTable flush writes a new SSTable file, Database must attach that file

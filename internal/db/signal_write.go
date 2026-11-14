@@ -19,15 +19,6 @@ func (db *Database) validateWriteTarget(ctx context.Context, studyID string, cha
 	return nil
 }
 
-func isContiguousIndices(indices []uint64) bool {
-	for i := 1; i < len(indices); i++ {
-		if indices[i] != indices[i-1]+1 {
-			return false
-		}
-	}
-	return true
-}
-
 // WriteSample writes one int16 sample.
 func (db *Database) WriteSample(ctx context.Context, studyID string, channelID uint16, sampleIndex uint64, value int16) error {
 	if err := ctx.Err(); err != nil {
@@ -38,11 +29,7 @@ func (db *Database) WriteSample(ctx context.Context, studyID string, channelID u
 	if err := db.validateWriteTarget(ctx, studyID, channelID, domain.DataTypeADC_RAW_INT16); err != nil {
 		return err
 	}
-	if db.ringbuf != nil {
-		if err := db.ringbuf.WriteInt16(studyID, channelID, sampleIndex, []int16{value}); err != nil {
-			return err
-		}
-	} else if err := db.memtables.Write(studyID, channelID, sampleIndex, value); err != nil {
+	if err := db.memtables.Write(studyID, channelID, sampleIndex, value); err != nil {
 		db.logger.Error("write sample failed", "study_id", studyID, "channel_id", channelID, "err", err)
 		return err
 	}
@@ -63,9 +50,6 @@ func (db *Database) WriteSampleBatch(ctx context.Context, studyID string, channe
 	if err := db.validateWriteTarget(ctx, studyID, channelID, domain.DataTypeADC_RAW_INT16); err != nil {
 		return 0, err
 	}
-	if db.ringbuf != nil && len(sampleIndices) > 0 && isContiguousIndices(sampleIndices) {
-		return len(values), db.ringbuf.WriteInt16(studyID, channelID, sampleIndices[0], values)
-	}
 	return db.memtables.WriteBatch(studyID, channelID, sampleIndices, values)
 }
 
@@ -84,9 +68,6 @@ func (db *Database) WriteContinuousBatch(ctx context.Context, studyID string, ch
 	}
 	if batch.DataType == domain.DataTypeADC_RAW_INT16 {
 		values := batch.Int16
-		if db.ringbuf != nil {
-			return len(values), db.ringbuf.WriteInt16(studyID, channelID, startIndex, values)
-		}
 		// TCP/continuous batches retain their start-index boundary in the
 		// MemTable skip list so retries and out-of-order batches can be merged
 		// deterministically at read/flush time.

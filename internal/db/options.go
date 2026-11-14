@@ -31,7 +31,6 @@ type Options struct {
 	CompactL2BlockCodec      eegcodec.BlockCodec // L1→L2 archival compaction (default smallest)
 	CompactionTargetFileSize int64               // split compacted SSTables near this size
 	SegmentDurationSec       float64             // delta+bitpack window in seconds (default 1s)
-	RingBufferWindowMs       int                 // multi-channel align window (0 = disabled)
 	ColdOffloadLevel         int                 // offload SSTables at this level+ (0 = disabled)
 	ColdStorage              ColdStorageOptions
 	AuditLogger              *audit.Logger

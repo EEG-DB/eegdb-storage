@@ -14,12 +14,6 @@ func (db *Database) FlushMemTable(ctx context.Context, studyID string) error {
 	}
 	defer logging.StartTimer(db.logger, "flush_memtable", "study_id", studyID)()
 
-	if db.ringbuf != nil {
-		if err := db.ringbuf.Flush(studyID); err != nil {
-			return fmt.Errorf("ringbuf flush: %w", err)
-		}
-	}
-
 	db.logger.Info("flushing memtable", "study_id", studyID)
 	manifest, err := db.store.GetSignalManifest(ctx, studyID)
 	if err != nil {
