@@ -137,7 +137,7 @@ func TestSSTableCorruptionDetection(t *testing.T) {
 }
 
 func TestSSTableLayoutSizes(t *testing.T) {
-	// Verify struct sizes match DESIGN.md specs
+	// Verify struct sizes match the serialized SSTable layout.
 	header := FileHeader{}
 	assert.Equal(t, 64, header.Size(), "FileHeader must be 64 bytes")
 

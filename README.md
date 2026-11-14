@@ -1,226 +1,78 @@
 # eegdb-storage
 
-Embedded storage component for EEGDB. This module owns the database core and
-opens a local database directory,
-which contains the metadata catalog, WAL, and immutable `.edb` data files.
-It is transport-independent and can be embedded without the EEGDB server,
-authentication, HTTP, or TCP packages. The C SDK, Python package, and .NET
-wrapper live under `bindings/`; see their language-specific guides.
-The `.edb` extension names individual SSTable files, not the writable database.
-See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for write visibility, flush,
-compaction, export, deletion, and read consistency guarantees.
-The Go module root is the supported public API for embedded applications.
-Implementation packages live under Go's `internal/` boundary and cannot be
-imported by external modules. The server consumes the module-root API rather
-than depending on storage implementation details. SQLite infrastructure and
-the metadata catalog live under `internal/` as implementation details.
-The database facade and its import, query, quality, cold-storage, maintenance,
-ID and storage-operation audit packages live in this module. Account, user,
-permission, and process-administration audit actions are owned by EEGDB.
+本仓库提供可嵌入的 EEG 本地存储库。Go 模块根目录的 `Store` 是公共 API；`bindings/` 提供 C ABI、Python 和 .NET 封装。库本身不启动网络服务。许可证：[Apache-2.0](LICENSE)。
 
-Go embedders use the module-root `Store` API directly, without importing the
-EEGDB server:
+## 快速使用
 
 ```go
-ctx := context.Background()
-store, err := storage.Open("./recording-db")
-if err != nil {
-	return err
-}
-defer store.Close()
+package main
 
-study := &storage.Study{
-	StudyID: "recording-1",
-	Name:    "Recording 1",
-	Channels: []storage.ChannelDef{{
-		ChannelID: 0, Label: "C3", SampleRate: 256,
-		DataType: storage.DataTypeADC_RAW_INT16,
-	}},
+import (
+    "context"
+    "log"
+    storage "github.com/eegdb/eegdb-storage"
+)
+
+func main() {
+    ctx := context.Background()
+    store, err := storage.Open("./recording-db")
+    if err != nil { log.Fatal(err) }
+    defer store.Close()
+
+    study := &storage.Study{
+        StudyID: "recording-1", Name: "Recording 1",
+        Channels: []storage.ChannelDef{{
+            ChannelID: 0, Label: "C3", SampleRate: 256,
+            DataType: storage.DataTypeADC_RAW_INT16,
+        }},
+    }
+    if err := store.CreateStudy(ctx, study); err != nil { log.Fatal(err) }
+    batch, err := storage.NewSampleBatch(storage.DataTypeADC_RAW_INT16, []int16{1, 2, 3})
+    if err != nil { log.Fatal(err) }
+    if _, err := store.WriteContinuousBatch(ctx, study.StudyID, 0, 0, batch); err != nil { log.Fatal(err) }
+    if err := store.Flush(ctx, study.StudyID); err != nil { log.Fatal(err) }
+    values, err := store.ReadInt16ByIndex(ctx, study.StudyID, 0, 0, 3)
+    if err != nil { log.Fatal(err) }
+    log.Println(values)
 }
-if err := store.CreateStudy(ctx, study); err != nil {
-	return err
-}
-batch, err := storage.NewSampleBatch(storage.DataTypeADC_RAW_INT16, []int16{1, 2, 3})
-if err != nil {
-	return err
-}
-if _, err := store.WriteContinuousBatch(ctx, study.StudyID, 0, 0, batch); err != nil {
-	return err
-}
-if err := store.Flush(ctx, study.StudyID); err != nil {
-	return err
-}
-samples, err := store.ReadInt16ByIndex(ctx, study.StudyID, 0, 0, 3)
 ```
 
-The example's imports are `context` and
-`storage "github.com/eegdb/eegdb-storage"`. Close the Store when the owner is
-done; do not open the same directory in another process concurrently.
+索引区间使用 `[start, end)`。同一目录应由一个进程持有，使用后关闭 `Store`。公共 API 还包含 EDF/BDF 导入、EDF 导出、事件、质量分析、完整性检查和备份。
 
-Build the native library and generated C header on Ubuntu:
+## 架构设计
 
-```sh
-go build -buildmode=c-shared -o libeegdb-storage.so ./bindings/native
+```text
+Go Store API / bindings/native（C ABI）
+  → internal/db（生命周期、写入、查询、flush、compaction）
+    ├── internal/meta（SQLite 元数据和事务）
+    ├── internal/engine（WAL、MemTable、恢复）
+    ├── internal/sstable（.edb 文件、块和索引）
+    ├── internal/ingest（EDF/BDF 导入、EDF 导出）
+    ├── internal/query、quality（查询和质量分析）
+    └── internal/coldstorage、maintenance（冷存储和检查）
 ```
 
-For the higher-level C client wrapper and example, see the
-[C SDK guide](bindings/c/README.md):
+`internal/domain` 定义领域数据类型；`internal/storage` 保存内部记录模型。外部 Go 程序只导入模块根目录。压缩使用版本化 `eegdb-codec` 模块。语言绑定的具体调用见 [C SDK](bindings/c/README.md)、[Python](bindings/python/README.md) 及 `bindings/dotnet/`。
 
-```sh
-./scripts/build_c_sdk.sh
+## 磁盘存储结构
+
+`storage.Open(path)` 打开的是可写数据库目录，单个 `.edb` 只是其中一个不可变 SSTable：
+
+```text
+<database>/
+  meta/meta.db                SQLite 目录及索引
+  wal/<study-id>/*.wal        按 Study 分组的日志
+  wal/<study-id>/checkpoint  WAL 恢复进度
+  sstables/                  不可变 .edb 段文件
 ```
 
-The exported C ABI has `open`, `close`, `create_study_json`, `import_edf`,
-`resume_edf_import`, `list_edf_import_jobs`,
-`cancel_edf_import`, `export_edf`, `export_edf_start`, `export_edf_poll`,
-`export_edf_status`, `cancel_edf_export`, `update_study_json`, `delete_study`,
-`check_integrity`, `check_integrity_start`, `check_integrity_poll`,
-`cancel_integrity_check`,
-`scan_quality_json`, `query_quality_annotations_json`,
-`scan_quality_start`, `scan_quality_poll`, `cancel_quality_scan`,
-`query_quality_overview_json`, `quality_summaries_json`,
-`quality_score_json`, `add_quality_annotation_json`,
-`update_quality_annotation_json`, `delete_quality_annotation`,
-`get_study_json`, `list_studies_json`, `append_events_json`,
-`query_events_json`, `query_study_signal_snapshot_json`,
-`query_study_signal_snapshot_start`, `query_study_signal_snapshot_poll`,
-`query_study_signal_snapshot_cancel`, `write_int16`,
-`read_int16`, `write_float32`,
-`read_float32`, `write_int24`, `read_int24`, `write_float64`, `read_float64`,
-`write_int64`, `read_int64`, and `flush` functions.
-Integrity checks are read-only and return a report with per-file issues;
-`quick=true` checks metadata and file presence without reading SSTable blocks.
-Functions return `0` on success. `eegdb_storage_import_edf` also returns `1`
-when an interrupted import was saved as a resumable job; other failures return
-`-1`.
-On failure it returns `-1` and sets `errOut` to an allocated UTF-8 string.
-Read buffers and error strings belong to the caller and must be released with
-`eegdb_storage_free`. An empty read returns a null buffer and count zero.
-Single-segment read-only functions are `eegdb_edb_open`, `eegdb_edb_close`,
-`eegdb_edb_channels_json`, and `eegdb_edb_read_{int16,int24,float32,float64,int64}`. Python's
-`EDBFile(path)` and C#'s `EDBFile` expose channel metadata and int16 index-range
-reads plus int24, float32, float64 and int64 typed index-range reads from an
-existing `.edb` segment. Both wrappers support managed cleanup
-(`with` in Python, `using` in C#).
-JSON result strings also belong to the caller. Event query filters use Go's
-field names in JSON, for example `{"CodePrefix":"stim-"}`; Python maps
-snake_case keys such as `code_prefix` to those names.
-Int24 values use signed int32 buffers at the C boundary and must fit
-`[-8388608, 8388607]`. Int64 uses signed 64-bit buffers.
-Index ranges use `[start, end)` semantics. Callers must close a handle before
-reusing its directory in another process. The generated `.h` file is the
-authoritative declaration for Python ctypes and C# P/Invoke bindings.
+SQLite 表保存 Study、属性、通道、事件、SSTable 引用、源文件、质量标注和待清理文件。WAL 保护尚未 flush 的采样，MemTable 保存活跃写入。`.edb` 包含 64 字节文件头、通道目录、压缩数据块及索引；具体布局由 `internal/sstable` 定义。compaction 合并段文件，旧文件由延迟 GC 清理。配置冷存储后可卸载并按需取回符合条件的段文件。
 
-Python usage (set `PYTHONPATH=bindings/python` and `EEGDB_STORAGE_LIB` to the built
-library path):
+## 代码流程
 
-Build a Linux Python wheel from the repository root with
-`./scripts/build_python_wheel.sh`; see `bindings/python/README.md` for packaging
-notes.
+1. **打开与恢复：** `storage.Open` 调用 `internal/db.Open`，打开 `meta/`、`wal/`、`sstables/`，加载元数据并恢复 WAL。
+2. **写入：** `CreateStudy` 保存 Study 和通道；`WriteContinuousBatch` 写入 WAL 与 MemTable；`Flush` 构建 `.edb`，发布文件引用和写入水位，再推进 WAL checkpoint。
+3. **读取：** 查询使用 SQLite 中的文件引用定位 SSTable，结合活跃 MemTable，按索引读取并解码相关数据块。
+4. **维护：** compaction 合并层级文件；删除和保留策略先变更元数据，再由 GC 清理文件。导入导出和质量分析分别由对应内部包处理。
 
-```python
-from eegdb_storage import Storage
-
-with Storage("./recording-db") as db:
-    db.create_study({
-        "study_id": "recording-1", "name": "Recording 1",
-        "channels": [{"channel_id": 0, "label": "C3", "sample_rate": 256, "data_type": 1}],
-    })
-    db.write_int16("recording-1", 0, 0, [1, 2, 3])
-    db.append_events("recording-1", [{"type": "marker", "onset_us": 100,
-                                      "channel_id": 65535, "code": "stim-A"}])
-    db.flush("recording-1")
-    print(db.read_int16("recording-1", 0, 0, 3))
-    print(db.list_studies(), db.get_study("recording-1"))
-    print(db.query_events("recording-1", {"code_prefix": "stim-"}))
-
-    imported = db.import_edf("./recording.edf", {"lab": "neuro-lab"})
-    if not imported["complete"]:
-        imported = db.resume_edf_import(imported["resume_job_id"])
-    print(imported["study"]["study_id"])
-    print(db.export_edf(imported["study"]["study_id"], "./recording.edf"))
-```
-
-`import_edf` detects EDF/BDF from file contents and imports it as a new Study;
-its optional attributes object populates Study attributes. It returns an object
-with `study`, `resume_job_id`, and `complete` fields. Use
-`resume_edf_import(resume_job_id)` to continue an incomplete import, and
-`list_edf_import_jobs()` to recover outstanding job IDs after reconnecting.
-`cancel_edf_import(resume_job_id)` removes the pending job and logically deletes
-its partial Study; physical segment cleanup follows the database GC policy.
-It also removes a temporary source file when the import job owns that file.
-Job summaries omit local source paths. The C# wrapper offers the same
-operations as `ImportEDFJson(path, attributesJson)`,
-`ResumeEDFImportJson(resumeJobId)`, `ListEDFImportJobsJson()`, and
-`CancelEDFImport(resumeJobId)`, plus `ExportEDFJson(studyId, outputPath)` and
-cancellable `ExportEDFAsync(studyId, outputPath, cancellationToken, progress)`.
-Import and resume return the JSON result object; export returns its output
-path and record counts.
-
-Python's `export_edf` accepts an optional `threading.Event` as `cancel_event`
-and `progress_callback(status)` for status dictionaries. C# accepts
-`IProgress<ExportProgress>`. Progress stages include `preparing`, `spooling`,
-`writing`, `finalizing`, `completed`, `cancelled`, and `failed`; `total` is zero
-when a stage has no known total. Cancellation waits for temporary-file cleanup.
-Python exposes the read-only database check as `check_integrity(quick=False)`;
-it accepts `cancel_event` and waits for the check job to stop when cancelled.
-The C# wrapper exposes `CheckIntegrityJson(quick)` and
-`CheckIntegrityAsync(quick, cancellationToken)`; closing a storage handle also
-cancels and waits for its active checks.
-Python exposes `scan_quality`, `query_quality_annotations`,
-`query_quality_overview`, `quality_summaries`, `quality_score`,
-`add_quality_annotation`, `update_quality_annotation`, and
-`delete_quality_annotation`. `scan_quality` uses the conservative int16
-detector, persists automatic annotations and mirrored artifact events, and
-returns updated summaries. Python accepts `cancel_event` and waits for the
-scan job to stop on cancellation. C# exposes cancellable `ScanQualityAsync`
-alongside `ScanQualityJson`. C# also exposes
-the corresponding JSON methods `ScanQualityJson`,
-`QueryQualityAnnotationsJson`, `QueryQualityOverviewJson`,
-`QualitySummariesJson`, `QualityScoreJson`, `AddQualityAnnotationJson`,
-`UpdateQualityAnnotationJson`, and `DeleteQualityAnnotation`.
-Python exposes `query_study_signal_snapshot(..., cancel_event=...)`; C# exposes
-`QueryStudySignalSnapshotAsync(..., cancellationToken)` and the synchronous
-`QueryStudySignalSnapshotJson` convenience method. The snapshot reads a half-open index interval
-from every channel at one stable point and preserves sparse gaps in typed spans;
-it pauses writes, imports, compaction, deletion, and garbage collection across
-the database while running.
-
-Run the integration test with
-`PYTHONPATH=bindings/python EEGDB_STORAGE_LIB=./libeegdb-storage.so python3 -m unittest discover -s bindings/python/tests`.
-
-C# usage: reference `bindings/dotnet/Eegdb.Storage/Eegdb.Storage.csproj` and put the
-native `libeegdb-storage.so` on the library search path. The wrapper exposes
-`Storage.CreateStudyJson`, `ImportEDFJson`, `ResumeEDFImportJson`,
-`ListEDFImportJobsJson`, `CancelEDFImport`, `ExportEDFJson`, `GetStudyJson`, `ListStudiesJson`,
-`AppendEventsJson`, `QueryEventsJson`, `ScanQualityJson`,
-`QueryStudySignalSnapshotJson`, `QueryStudySignalSnapshotAsync`,
-`QueryQualityAnnotationsJson`, `QueryQualityOverviewJson`,
-`QualitySummariesJson`, `QualityScoreJson`, `AddQualityAnnotationJson`,
-`UpdateQualityAnnotationJson`, `DeleteQualityAnnotation`, `WriteInt16`,
-`ReadInt16`, `Flush`,
-and `CheckIntegrityJson(quick)`; dispose the
-storage handle with `using`. A roundtrip test is available at
-`bindings/dotnet/SmokeTest`:
-
-```sh
-LD_LIBRARY_PATH=. dotnet run --project bindings/dotnet/SmokeTest/SmokeTest.csproj
-```
-
-The C# projects target .NET 8. On a machine with only .NET 10 installed, set
-`DOTNET_ROLL_FORWARD=Major` for the test command.
-
-The module has no dependency on `github.com/eegdb/eegdb` and resolves
-`github.com/eegdb/eegdb-codec` as a normal versioned module. A local multi-repo
-checkout can use an uncommitted Go workspace when developing both together.
-The Python and C# wrappers support Study update/delete and int16, int24,
-float32, float64 and int64 samples. Existing `.edb` compatibility is required.
-EDF/BDF export reads bounded sample windows and spools merged sample data to
-temporary files before writing records. It uses bounded memory but needs
-temporary disk space proportional to the exported raw signals.
-
-Both wrappers provide typed `write_*_chunks` / `Write*Chunks` methods that
-consume samples incrementally and typed `read_*_chunks` / `Read*Chunks`
-methods that yield arrays of at most 65,536 values by default. Pass
-`chunk_size` to change that limit. Chunked writes are a sequence of ordinary
-writes, so an error can occur after earlier chunks have been stored.
+并发和读取可见性见 [docs/CONCURRENCY.md](docs/CONCURRENCY.md)。构建语言绑定可运行 `./scripts/build_c_sdk.sh` 或 `./scripts/build_python_wheel.sh`。
