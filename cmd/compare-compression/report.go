@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,75 @@ type benchmarkReport struct {
 	KeepOutputs bool
 	Modes       string
 	Results     []benchmarkResult
+}
+
+type jsonBenchmarkResult struct {
+	Source          string        `json:"source"`
+	Mode            string        `json:"mode"`
+	Status          string        `json:"status"`
+	EDBBytes        int64         `json:"edb_bytes"`
+	SourceBytes     int64         `json:"source_bytes"`
+	EDBSourceRatio  float64       `json:"edb_source_ratio"`
+	PayloadBytes    uint64        `json:"payload_bytes"`
+	RawBytes        uint64        `json:"raw_bytes"`
+	PayloadRawRatio float64       `json:"payload_raw_ratio"`
+	ImportMillis    float64       `json:"import_millis"`
+	DecodeCh0Millis float64       `json:"decode_ch0_millis"`
+	ActualBlockMS   uint32        `json:"actual_block_ms"`
+	Algorithms      string        `json:"algorithms"`
+	AlgorithmCounts map[uint8]int `json:"algorithm_counts"`
+	Error           string        `json:"error,omitempty"`
+}
+
+type jsonBenchmarkReport struct {
+	GeneratedAt string                `json:"generated_at"`
+	Inputs      []benchmarkInput      `json:"inputs"`
+	BlockMS     uint32                `json:"requested_block_ms"`
+	Modes       string                `json:"modes"`
+	Results     []jsonBenchmarkResult `json:"results"`
+}
+
+func writeJSONBenchmarkReport(path string, report benchmarkReport) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("create JSON report directory: %w", err)
+	}
+	results := make([]jsonBenchmarkResult, 0, len(report.Results))
+	for _, result := range report.Results {
+		row := jsonBenchmarkResult{
+			Source: result.Source, Mode: result.Mode, Status: "OK", EDBBytes: result.EDBBytes,
+			SourceBytes: result.SourceBytes, EDBSourceRatio: safeRatio(result.EDBBytes, result.SourceBytes),
+			PayloadBytes: result.PayloadBytes, RawBytes: result.RawBytes,
+			PayloadRawRatio: safeRatio(int64(result.PayloadBytes), int64(result.RawBytes)),
+			ImportMillis:    float64(result.ImportDuration.Microseconds()) / 1000,
+			DecodeCh0Millis: float64(result.DecodeDuration.Microseconds()) / 1000,
+			ActualBlockMS:   result.WindowDurationMS, Algorithms: result.Algorithms,
+			AlgorithmCounts: result.AlgorithmCounts,
+		}
+		if result.Err != nil {
+			row.Status = "ERROR"
+			row.Error = result.Err.Error()
+		}
+		results = append(results, row)
+	}
+	payload, err := json.MarshalIndent(jsonBenchmarkReport{
+		GeneratedAt: report.GeneratedAt.Format(time.RFC3339Nano), Inputs: report.Inputs,
+		BlockMS: report.BlockMS, Modes: report.Modes, Results: results,
+	}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode JSON report: %w", err)
+	}
+	payload = append(payload, '\n')
+	if err := os.WriteFile(path, payload, 0644); err != nil {
+		return fmt.Errorf("write JSON report: %w", err)
+	}
+	return nil
+}
+
+func safeRatio(numerator, denominator int64) float64 {
+	if denominator == 0 {
+		return 0
+	}
+	return float64(numerator) / float64(denominator)
 }
 
 func benchmarkReportPath(configured string, inputs []benchmarkInput, generatedAt time.Time) string {

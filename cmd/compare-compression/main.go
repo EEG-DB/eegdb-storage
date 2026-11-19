@@ -24,6 +24,7 @@ func main() {
 	tmpRoot := flag.String("tmp", "", "temporary output directory (default: os temp)")
 	keep := flag.Bool("keep", false, "keep generated .edb files")
 	modeList := flag.String("modes", "lz4,zstd,flac,wavpack,fast,balanced,smallest", "comma-separated modes to benchmark")
+	jsonReportPath := flag.String("json", "", "optional machine-readable JSON report path")
 	autoBlock := flag.Bool("auto-block", false, "choose 10/30/60-second block duration from EDF characteristics")
 	report := flag.String("report", "", "Excel report path (default: benchmark-results/<timestamp>-<source>.xlsx)")
 	flag.Parse()
@@ -103,6 +104,15 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "write Excel report: %v\n", err)
 		os.Exit(1)
+	}
+	if *jsonReportPath != "" {
+		if err := writeJSONBenchmarkReport(*jsonReportPath, benchmarkReport{
+			GeneratedAt: startedAt, Inputs: inputs, BlockMS: uint32(*blockMS),
+			AutoBlock: *autoBlock, KeepOutputs: *keep, Modes: *modeList, Results: results,
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "write JSON report: %v\n", err)
+			os.Exit(1)
+		}
 	}
 	absReportPath, err := filepath.Abs(reportPath)
 	if err != nil {
