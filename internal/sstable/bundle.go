@@ -2,10 +2,10 @@ package sstable
 
 import (
 	"fmt"
-	"hash/crc32"
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
 	"github.com/eegdb/eegdb-codec/pkg/wire"
@@ -35,7 +35,7 @@ type bundleGroupKey struct {
 // bundleEligibleGroups returns every aligned sampling cohort, rather than only
 // the cohort matching the first signal. This lets EEG/EOG/status channels with
 // different rates form independent bundles inside the same physical block.
-func bundleEligibleGroups(chunks []domain.ColumnChunk, channels []domain.ChannelDef) [][]int {
+func (w *Writer) bundleEligibleGroups(chunks []domain.ColumnChunk) [][]int {
 	groups := make(map[bundleGroupKey][]int)
 	order := make([]bundleGroupKey, 0)
 	for index, chunk := range chunks {
@@ -50,7 +50,7 @@ func bundleEligibleGroups(chunks []domain.ColumnChunk, channels []domain.Channel
 			dataType: chunk.DataType,
 			count:    count,
 			start:    chunk.StartIndex,
-			rateBits: math.Float64bits(sampleRateForChannelDef(channels, chunk.ChannelID)),
+			rateBits: math.Float64bits(w.sampleRateForChannel(chunk.ChannelID)),
 		}
 		if _, exists := groups[key]; !exists {
 			order = append(order, key)
@@ -66,19 +66,9 @@ func bundleEligibleGroups(chunks []domain.ColumnChunk, channels []domain.Channel
 	return out
 }
 
-func sampleRateForChannelDef(channels []domain.ChannelDef, channelID uint16) float64 {
-	for _, ch := range channels {
-		if ch.ChannelID == channelID {
-			return ch.SampleRate
-		}
-	}
-	return 0
-}
-
 type selectedBundle struct {
 	payload []byte
 	algo    wire.Algo
-	members []int
 }
 
 type bundleMemberRef struct {
@@ -88,11 +78,7 @@ type bundleMemberRef struct {
 
 func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.ColumnChunk) ([]byte, bool, error) {
 	separate := make([]encodedChunkResult, len(chunks))
-	separateReady := make([]bool, len(chunks))
-	encodeSeparate := func(index int) error {
-		if separateReady[index] {
-			return nil
-		}
+	if err := encodeSeparateChunks(len(chunks), func(index int) error {
 		chunk := chunks[index]
 		hdr, data, profile, err := w.encodeChunk(chunk, windowStartOffsetUS)
 		if err != nil {
@@ -104,19 +90,28 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 			totalBytes: len(hdr) + len(data),
 			profile:    profile,
 		}
-		separateReady[index] = true
 		return nil
+	}); err != nil {
+		return nil, false, err
 	}
 
 	var bundles []selectedBundle
 	bundleMembers := make(map[int]bundleMemberRef)
 	if w.lossyCodec == eegcodec.LossyCodecNone && bundleCodecEnabled(w.blockCodec) {
-		for _, group := range bundleEligibleGroups(chunks, w.channels) {
+		for _, group := range w.bundleEligibleGroups(chunks) {
 			ids := make([]uint16, len(group))
 			var best eegcodec.BundleEncoding
 			var decided bool
 			var err error
 			first := chunks[group[0]]
+			rate := w.sampleRateForChannel(first.ChannelID)
+			maxEncodedBytes := 0
+			for _, index := range group {
+				maxEncodedBytes += len(separate[index].data)
+			}
+			if maxEncodedBytes <= len(group)*eegcodec.BundleChannelDescSize {
+				continue
+			}
 			switch first.DataType {
 			case domain.DataTypeADC_RAW_INT16:
 				values := make([][]int16, len(group))
@@ -125,23 +120,15 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 					ids[i], values[i] = chunks[index].ChannelID, chunks[index].Samples
 				}
 				if eegcodec.IsAdaptiveBlockCodec(w.blockCodec) {
-					maxEncodedBytes, encodeErr := encodeSeparateGroup(group, separate, encodeSeparate)
-					if encodeErr != nil {
-						return nil, false, encodeErr
-					}
 					for i, index := range group {
 						profiles[i] = separate[index].profile
 					}
-					best, decided, err = w.adaptiveSelector.TryCachedBundleInt16WithProfiles(ids, values, profiles, w.sampleRateForChannel(first.ChannelID), maxEncodedBytes)
+					best, decided, err = w.adaptiveSelector.TryCachedBundleInt16WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
 					if err == nil && !decided {
-						best, err = w.adaptiveSelector.ExploreBundleInt16WithProfiles(ids, values, profiles, w.sampleRateForChannel(first.ChannelID), maxEncodedBytes)
+						best, err = w.adaptiveSelector.ExploreBundleInt16WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
 					}
 				} else {
-					maxEncodedBytes, encodeErr := encodeSeparateGroup(group, separate, encodeSeparate)
-					if encodeErr != nil {
-						return nil, false, encodeErr
-					}
-					best, err = eegcodec.EncodeAdaptiveBundleInt16(values, ids, w.sampleRateForChannel(first.ChannelID), w.blockCodec, 0, false, maxEncodedBytes)
+					best, err = eegcodec.EncodeAdaptiveBundleInt16(values, ids, rate, w.blockCodec, 0, false, maxEncodedBytes)
 				}
 			case domain.DataTypeADC_RAW_INT24:
 				values := make([][]int32, len(group))
@@ -150,23 +137,15 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 					ids[i], values[i] = chunks[index].ChannelID, chunks[index].Samples24
 				}
 				if eegcodec.IsAdaptiveBlockCodec(w.blockCodec) {
-					maxEncodedBytes, encodeErr := encodeSeparateGroup(group, separate, encodeSeparate)
-					if encodeErr != nil {
-						return nil, false, encodeErr
-					}
 					for i, index := range group {
 						profiles[i] = separate[index].profile
 					}
-					best, decided, err = w.adaptiveSelector.TryCachedBundleInt24WithProfiles(ids, values, profiles, w.sampleRateForChannel(first.ChannelID), maxEncodedBytes)
+					best, decided, err = w.adaptiveSelector.TryCachedBundleInt24WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
 					if err == nil && !decided {
-						best, err = w.adaptiveSelector.ExploreBundleInt24WithProfiles(ids, values, profiles, w.sampleRateForChannel(first.ChannelID), maxEncodedBytes)
+						best, err = w.adaptiveSelector.ExploreBundleInt24WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
 					}
 				} else {
-					maxEncodedBytes, encodeErr := encodeSeparateGroup(group, separate, encodeSeparate)
-					if encodeErr != nil {
-						return nil, false, encodeErr
-					}
-					best, err = eegcodec.EncodeAdaptiveBundleInt24(values, ids, w.sampleRateForChannel(first.ChannelID), w.blockCodec, 0, false, maxEncodedBytes)
+					best, err = eegcodec.EncodeAdaptiveBundleInt24(values, ids, rate, w.blockCodec, 0, false, maxEncodedBytes)
 				}
 			}
 			if err != nil {
@@ -174,55 +153,40 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 			}
 			if best.Used {
 				bundleIndex := len(bundles)
-				bundles = append(bundles, selectedBundle{payload: best.Payload, algo: best.Algo, members: group})
+				bundles = append(bundles, selectedBundle{payload: best.Payload, algo: best.Algo})
 				for memberIndex, chunkIndex := range group {
 					bundleMembers[chunkIndex] = bundleMemberRef{bundleIndex: bundleIndex, memberIndex: memberIndex}
 				}
 			}
 		}
 	}
-	remaining := make([]int, 0, len(chunks))
-	for index := range chunks {
-		if _, bundled := bundleMembers[index]; !bundled {
-			remaining = append(remaining, index)
-		}
-	}
-	if err := encodeSeparateIndices(remaining, encodeSeparate); err != nil {
-		return nil, false, err
-	}
-	useBundle := len(bundles) > 0
-	separateTotal := 0
-	for index, encoded := range separate {
-		if _, bundled := bundleMembers[index]; !bundled {
-			separateTotal += encoded.totalBytes
-		}
-	}
-
-	// Build block body without header/footer.
 	bitmapBytes := (len(w.channels) + 7) / 8
-	chunkBitmap := make([]byte, bitmapBytes)
-	for _, chunk := range chunks {
-		bit := int(chunk.ChannelID)
-		if bit < bitmapBytes*8 {
-			chunkBitmap[bit/8] |= 1 << uint(bit%8)
-		}
-	}
-
-	body := make([]byte, 0, separateTotal+256)
-	body = append(body, chunkBitmap...)
-
 	bundleOffsets := make([]uint32, len(bundles))
-	nextBundleOffset := uint32(BlockHeaderSize + bitmapBytes)
+	nextBundleOffset := BlockHeaderSize + bitmapBytes
 	for index, encoded := range separate {
 		if _, bundled := bundleMembers[index]; bundled {
-			nextBundleOffset += uint32(ChunkHeaderSize + eegcodec.BundleChannelDescSize)
+			nextBundleOffset += ChunkHeaderSize + eegcodec.BundleChannelDescSize
 		} else {
-			nextBundleOffset += uint32(encoded.totalBytes)
+			nextBundleOffset += encoded.totalBytes
 		}
 	}
 	for index, bundle := range bundles {
-		bundleOffsets[index] = nextBundleOffset
-		nextBundleOffset += uint32(len(bundle.payload))
+		bundleOffsets[index] = uint32(nextBundleOffset)
+		nextBundleOffset += len(bundle.payload)
+	}
+
+	// Reserve room for the block header and footer so the writer can seal this
+	// same buffer without copying the assembled payload.
+	if uint64(nextBundleOffset) > math.MaxUint32-8 {
+		return nil, false, fmt.Errorf("block exceeds wire size limit")
+	}
+	body := make([]byte, BlockHeaderSize+bitmapBytes, nextBundleOffset+8)
+	bitmap := body[BlockHeaderSize:]
+	for _, chunk := range chunks {
+		bit := int(chunk.ChannelID)
+		if bit < len(bitmap)*8 {
+			bitmap[bit/8] |= 1 << uint(bit%8)
+		}
 	}
 
 	for i, ec := range separate {
@@ -259,27 +223,13 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		}
 	}
 
-	return body, useBundle, nil
+	return body, len(bundles) > 0, nil
 }
 
-func encodeSeparateGroup(group []int, separate []encodedChunkResult, encode func(int) error) (int, error) {
-	if err := encodeSeparateIndices(group, encode); err != nil {
-		return 0, err
-	}
-	total := 0
-	for _, index := range group {
-		total += separate[index].totalBytes
-	}
-	return total - len(group)*ChunkHeaderSize, nil
-}
-
-func encodeSeparateIndices(indices []int, encode func(int) error) error {
-	if len(indices) == 0 {
-		return nil
-	}
-	workers := min(len(indices), runtime.GOMAXPROCS(0), 8)
+func encodeSeparateChunks(count int, encode func(int) error) error {
+	workers := min(count, runtime.GOMAXPROCS(0), 8)
 	if workers <= 1 {
-		for _, index := range indices {
+		for index := 0; index < count; index++ {
 			if err := encode(index); err != nil {
 				return err
 			}
@@ -287,26 +237,16 @@ func encodeSeparateIndices(indices []int, encode func(int) error) error {
 		return nil
 	}
 
-	jobs := make(chan int)
-	errs := make([]error, len(indices))
-	positions := make(map[int]int, len(indices))
-	for position, index := range indices {
-		positions[index] = position
-	}
+	errs := make([]error, count)
+	var next atomic.Int64
 	var wg sync.WaitGroup
-	wg.Add(workers)
 	for worker := 0; worker < workers; worker++ {
-		go func() {
-			defer wg.Done()
-			for index := range jobs {
-				errs[positions[index]] = encode(index)
+		wg.Go(func() {
+			for index := int(next.Add(1)) - 1; index < count; index = int(next.Add(1)) - 1 {
+				errs[index] = encode(index)
 			}
-		}()
+		})
 	}
-	for _, index := range indices {
-		jobs <- index
-	}
-	close(jobs)
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
@@ -345,9 +285,7 @@ func (w *Writer) encodeBundleRefChunk(chunk domain.ColumnChunk, windowStartOffse
 		SampleStartOffsetInWindow: sampleStartOffsetInWindow,
 		TimestampEncoding:         0,
 	}
-	data := append(header.Serialize(), desc...)
-	header.ChunkCRC16 = uint16(crc32.ChecksumIEEE(data) & 0xFFFF)
-	return header.Serialize(), desc, nil
+	return sealChunkHeader(header, desc), desc, nil
 }
 
 func blockHasBundle(hdr BlockHeader) bool {

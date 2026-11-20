@@ -504,3 +504,51 @@ func TestReaderPartialDecodeWithinBlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, samples[wantStart:wantEnd], got)
 }
+
+func TestReaderRangeFindsSparseChannelsAtDifferentRates(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		firstTime   int64
+		firstSample uint64
+		indexed     bool
+	}{
+		{"time index", 1_000_000, 1000, true},
+		{"unaligned sample bounds", 1_000_001, 1001, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "mixed.edb")
+			writer, err := NewWriterWithCodec(path, 1000, eegcodec.BlockCodecLZ4)
+			require.NoError(t, err)
+			require.NoError(t, writer.WriteChannelDirectory([]domain.ChannelDef{
+				{ChannelID: 0, SampleRate: 1000},
+				{ChannelID: 65, SampleRate: 100},
+			}))
+			require.NoError(t, writer.WriteBlock(tc.firstTime, []domain.ColumnChunk{
+				{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, StartIndex: tc.firstSample, Samples: []int16{71}},
+			}))
+			require.NoError(t, writer.WriteBlock(2_000_000, []domain.ColumnChunk{
+				{ChannelID: 65, DataType: domain.DataTypeADC_RAW_INT16, StartIndex: 200, Samples: []int16{82}},
+			}))
+			require.NoError(t, writer.Close())
+			reader, err := NewReader(path)
+			require.NoError(t, err)
+			defer reader.Close()
+			assert.Equal(t, tc.indexed, reader.Header().Flags&domain.FileFlagBlockTimeIndex != 0)
+
+			for _, want := range []struct {
+				channel uint16
+				index   uint64
+				value   int16
+			}{{0, tc.firstSample, 71}, {65, 200, 82}} {
+				chunks, err := reader.ReadChannelChunksByIndex(want.channel, want.index, want.index+1)
+				require.NoError(t, err)
+				require.Len(t, chunks, 1)
+				assert.Equal(t, want.index, chunks[0].StartIndex)
+				assert.Equal(t, []int16{want.value}, chunks[0].Samples)
+				values, err := reader.ReadChannelByIndex(want.channel, want.index, want.index+1)
+				require.NoError(t, err)
+				assert.Equal(t, []int16{want.value}, values)
+			}
+		})
+	}
+}

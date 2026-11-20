@@ -110,8 +110,8 @@ CREATE TABLE IF NOT EXISTS study_sstable_files (
     PRIMARY KEY (study_id, file_path)
 );
 
-CREATE INDEX IF NOT EXISTS idx_study_sstable_files_study_created
-    ON study_sstable_files(study_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_study_sstable_files_study_sequence
+    ON study_sstable_files(study_id, max_write_sequence, created_at, file_path);
 
 CREATE TABLE IF NOT EXISTS study_source_files (
     study_id        TEXT PRIMARY KEY NOT NULL,

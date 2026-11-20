@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/eegdb/eegdb-storage/internal/query"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -27,11 +28,11 @@ func TestSignalReadEngineComposesNarrowStorageCapabilities(t *testing.T) {
 		snapshotMemory: func(string, uint16) []domain.ColumnChunk {
 			return []domain.ColumnChunk{{StartIndex: 2, Samples: []int16{30}}}
 		},
-		loadSSTableRefs: func(context.Context, string) ([]domain.SSTableRef, error) {
+		loadSSTableRefs: func(context.Context, string) ([]domain.SSTableRef, bool, error) {
 			return []domain.SSTableRef{
 				{FilePath: "new", MaxWriteSequence: 2},
 				{FilePath: "old", MaxWriteSequence: 1},
-			}, nil
+			}, false, nil
 		},
 		openSSTableReader: func(_ context.Context, ref domain.SSTableRef) (channelChunkReader, error) {
 			return readers[ref.FilePath], nil
@@ -52,7 +53,7 @@ func TestMergeChunkSpansOverlaysRangesWithoutFillingGaps(t *testing.T) {
 		{StartIndex: 4, Samples: []int16{40, 50, 60}},
 	}
 
-	got := mergeChunkSpans(chunks, 1, 12, func(chunk domain.ColumnChunk) []int16 { return chunk.Samples })
+	got := query.MergeChunkSpans(chunks, 1, 12, func(chunk domain.ColumnChunk) []int16 { return chunk.Samples })
 
 	assert.Equal(t, []domain.SampleSpan[int16]{
 		{StartIndex: 1, Values: []int16{1, 20, 30, 40, 50, 60}},
@@ -67,10 +68,33 @@ func TestMergeChunkSpansHandlesSparseLargeIndices(t *testing.T) {
 		{StartIndex: far, Float64: []float64{3, 4}},
 	}
 
-	got := mergeChunkSpans(chunks, 0, ^uint64(0), func(chunk domain.ColumnChunk) []float64 { return chunk.Float64 })
+	got := query.MergeChunkSpans(chunks, 0, ^uint64(0), func(chunk domain.ColumnChunk) []float64 { return chunk.Float64 })
 
 	assert.Equal(t, []domain.SampleSpan[float64]{
 		{StartIndex: 1, Values: []float64{1, 2}},
 		{StartIndex: far, Values: []float64{3, 4}},
 	}, got)
+}
+
+func TestReadMixedRatesPrunesOnlyAggregateFileRanges(t *testing.T) {
+	var opened []string
+	engine := signalReadEngine{
+		snapshotMemory: func(string, uint16) []domain.ColumnChunk { return nil },
+		loadSSTableRefs: func(context.Context, string) ([]domain.SSTableRef, bool, error) {
+			shortRange := domain.IndexRange{End: 100}
+			return []domain.SSTableRef{
+				{FilePath: "checkpoint", IndexRange: shortRange},
+				{FilePath: "flush", MaxWriteSequence: 1, IndexRange: shortRange},
+				{FilePath: "compact", Level: 1, IndexRange: shortRange},
+			}, true, nil
+		},
+		openSSTableReader: func(_ context.Context, ref domain.SSTableRef) (channelChunkReader, error) {
+			opened = append(opened, ref.FilePath)
+			return stubChunkReader{chunks: []domain.ColumnChunk{{StartIndex: 200, Samples: []int16{71}}}}, nil
+		},
+	}
+	got, err := engine.queryMergedInt16(context.Background(), "study", 1, 200, 201)
+	assert.NoError(t, err)
+	assert.Equal(t, []int16{71}, got)
+	assert.Equal(t, []string{"checkpoint"}, opened)
 }

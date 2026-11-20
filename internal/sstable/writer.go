@@ -1,6 +1,8 @@
 package sstable
 
 import (
+	"bufio"
+	"encoding/binary"
 	"fmt"
 	"hash/crc32"
 	"os"
@@ -23,9 +25,10 @@ type Writer struct {
 	channels                      []domain.ChannelDef
 	blockEntries                  []BlockIndexEntry
 	channelEntries                []ChannelIndexEntry
-	blockChannels                 map[int][]uint16 // block index → channel IDs present
+	channelSlots                  map[uint16]int
+	channelRuns                   [][]domain.IndexRange
 	blockCount                    int
-	firstBlockOffset              int64
+	canIndexBlockTime             bool
 	currentOffset                 int64
 	blockCodec                    eegcodec.BlockCodec
 	lossyCodec                    eegcodec.LossyCodec
@@ -87,11 +90,11 @@ func newWriter(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, 
 		selector = eegcodec.NewAdaptiveSelector(segmentDurationSec, codec)
 	}
 	w := &Writer{
+		canIndexBlockTime:       true,
 		path:                    path,
 		file:                    file,
 		blockEntries:            make([]BlockIndexEntry, 0),
 		channelEntries:          make([]ChannelIndexEntry, 0),
-		blockChannels:           make(map[int][]uint16),
 		blockCodec:              codec,
 		lossyCodec:              lossy,
 		lossyParams:             params,
@@ -123,42 +126,34 @@ func newWriter(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, 
 
 // WriteChannelDirectory writes the channel definition directory
 func (w *Writer) WriteChannelDirectory(channels []domain.ChannelDef) error {
+	if w.file == nil {
+		return os.ErrClosed
+	}
 	if w.channels != nil {
 		return fmt.Errorf("channel directory already written")
 	}
 	w.channels = channels
-	for _, channel := range channels {
-		if eegcodec.IsAdaptiveBlockCodec(w.blockCodec) {
+	w.channelSlots = make(map[uint16]int, len(channels))
+	w.channelEntries = make([]ChannelIndexEntry, len(channels))
+	w.channelRuns = make([][]domain.IndexRange, len(channels))
+	directory := make([]byte, 0, len(channels)*ChannelDirectoryEntrySize)
+	for i, channel := range channels {
+		w.channelSlots[channel.ChannelID] = i
+		w.channelEntries[i].ChannelID = channel.ChannelID
+		if w.adaptiveSelector != nil {
 			w.chunkAdaptiveSelectors[channel.ChannelID] = &lockedAdaptiveSelector{
 				selector: eegcodec.NewAdaptiveSelector(w.segmentDurationSec, w.blockCodec),
 			}
 		}
+		directory = append(directory, SerializeChannelDef(channel)...)
 	}
 	w.header.NumChannels = uint16(len(channels))
 	w.header.ChannelDirOffset = uint64(w.currentOffset)
-
-	for _, ch := range channels {
-		data := SerializeChannelDef(ch)
-		if _, err := w.file.Write(data); err != nil {
-			writerLogger.Error("write channel def failed", "label", ch.Label, "err", err)
-			return fmt.Errorf("write channel def: %w", err)
-		}
-		w.currentOffset += int64(len(data))
+	if _, err := w.file.Write(directory); err != nil {
+		return fmt.Errorf("write channel directory: %w", err)
 	}
-
+	w.currentOffset += int64(len(directory))
 	w.header.DataBlocksOffset = uint64(w.currentOffset)
-	w.firstBlockOffset = w.currentOffset
-
-	// Initialize channel index entries
-	for _, ch := range channels {
-		w.channelEntries = append(w.channelEntries, ChannelIndexEntry{
-			ChannelID:     ch.ChannelID,
-			FirstBlockIdx: 0,
-			NumBlocks:     0,
-			TotalSamples:  0,
-			DataSize:      0,
-		})
-	}
 
 	writerLogger.Debug("channel directory written", "channels", len(channels))
 	return nil
@@ -167,6 +162,9 @@ func (w *Writer) WriteChannelDirectory(channels []domain.ChannelDef) error {
 // WriteBlock writes one physical block for a storage window.
 // windowStartOffsetUS is the window start relative to Study T0, in microseconds.
 func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChunk) error {
+	if w.file == nil {
+		return os.ErrClosed
+	}
 	if w.channels == nil {
 		return fmt.Errorf("channel directory must be written before blocks")
 	}
@@ -174,46 +172,24 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 	blockOffset := w.currentOffset
 	numChunks := uint32(len(chunks))
 
-	// Build dynamic chunk bitmap: supports 64/128/256+ channels.
-	bitmapBytes := (len(w.channels) + 7) / 8
-	chunkBitmap := make([]byte, bitmapBytes)
-	for _, chunk := range chunks {
-		bit := int(chunk.ChannelID)
-		if bit < bitmapBytes*8 {
-			chunkBitmap[bit/8] |= 1 << uint(bit%8)
-		}
-	}
-
-	// Prepare block data (header + chunks [+ optional bundle] + footer)
-	blockData := make([]byte, 0, 4096)
-
-	blockBody, hasBundle, err := w.assembleBlockData(windowStartOffsetUS, chunks)
+	blockData, hasBundle, err := w.assembleBlockData(windowStartOffsetUS, chunks)
 	if err != nil {
-		writerLogger.Error("assemble block failed", "window_start_offset_us", windowStartOffsetUS, "err", err)
 		return fmt.Errorf("assemble block: %w", err)
 	}
-
 	blockHeader := BlockHeader{
 		WindowStartOffsetUS: windowStartOffsetUS,
 		WindowDurationMs:    w.header.WindowDurationMs,
 		NumChunks:           numChunks,
-		ChunkBitmapBytes:    uint16(len(chunkBitmap)),
-		BlockDataSize:       uint32(len(blockBody)),
+		ChunkBitmapBytes:    uint16((len(w.channels) + 7) / 8),
+		BlockDataSize:       uint32(len(blockData) - BlockHeaderSize),
 	}
 	if hasBundle {
 		blockHeader.Reserved2 = blockFlagHasBundle
 	}
-
-	// Serialize block header + body (bitmap, chunks, optional bundle)
-	blockData = append(blockData, blockHeader.Serialize()...)
-	blockData = append(blockData, blockBody...)
-
-	// Block footer: CRC32 + padding
-	blockCRC := crc32.ChecksumIEEE(blockData)
-	footerBuf := make([]byte, 8)
-	writeUint32(footerBuf[0:4], blockCRC)
-	// Padding already zero
-	blockData = append(blockData, footerBuf...)
+	blockHeader.serializeInto(blockData[:BlockHeaderSize])
+	var footer [8]byte
+	binary.LittleEndian.PutUint32(footer[:], crc32.ChecksumIEEE(blockData))
+	blockData = append(blockData, footer[:]...)
 
 	// Write block
 	if _, err := w.file.Write(blockData); err != nil {
@@ -228,51 +204,54 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 	// time-aligned files the physical block key is time, not a sample index.
 	minIndex := ^uint64(0)
 	var maxIndex uint64
+	windowUS := uint64(w.header.WindowDurationMs) * 1000
+	timeOffset := uint64(windowStartOffsetUS)
+	ordinal := timeOffset / windowUS
+	if w.canIndexBlockTime && (windowStartOffsetUS < 0 || timeOffset%windowUS != 0 || ordinal > uint64(^uint32(0)) ||
+		(w.blockCount > 0 && ordinal < uint64(w.blockEntries[w.blockCount-1].Reserved))) {
+		w.canIndexBlockTime = false
+	}
 	for _, chunk := range chunks {
-		if n := domain.ColumnChunkCount(chunk); n > 0 {
-			if chunk.StartIndex < minIndex {
-				minIndex = chunk.StartIndex
-			}
-			chunkEnd := chunk.StartIndex + uint64(n)
-			if chunkEnd > maxIndex {
-				maxIndex = chunkEnd
-			}
+		n := uint64(domain.ColumnChunkCount(chunk))
+		end := chunk.StartIndex + n
+		if n > 0 {
+			minIndex = min(minIndex, chunk.StartIndex)
+			maxIndex = max(maxIndex, end)
+		}
+
+		slot, ok := w.channelSlots[chunk.ChannelID]
+		if !ok {
+			w.canIndexBlockTime = false
+			continue
+		}
+		if w.canIndexBlockTime && end > blockseg.FirstSampleAtOrAfterTime(timeOffset+windowUS, w.channels[slot].SampleRate) {
+			w.canIndexBlockTime = false
+		}
+		entry := &w.channelEntries[slot]
+		if entry.NumBlocks == 0 {
+			entry.FirstBlockIdx = uint32(w.blockCount)
+			entry.MinSampleIndex = chunk.StartIndex
+		}
+		entry.NumBlocks++
+		entry.TotalSamples += n
+		entry.MinSampleIndex = min(entry.MinSampleIndex, chunk.StartIndex)
+		entry.MaxSampleIndex = max(entry.MaxSampleIndex, end)
+		if n > 0 {
+			w.channelRuns[slot] = appendCoverage(w.channelRuns[slot], domain.IndexRange{Start: chunk.StartIndex, End: end})
 		}
 	}
 
-	// Record block index entry
+	var windowOrdinal uint32
+	if w.canIndexBlockTime {
+		windowOrdinal = uint32(ordinal)
+	}
 	w.blockEntries = append(w.blockEntries, BlockIndexEntry{
 		MinSampleIndex: minIndex,
 		MaxSampleIndex: maxIndex,
 		Offset:         uint64(blockOffset),
 		Size:           uint32(blockSize),
+		Reserved:       windowOrdinal,
 	})
-
-	blockChIDs := make([]uint16, 0, len(chunks))
-	for _, chunk := range chunks {
-		blockChIDs = append(blockChIDs, chunk.ChannelID)
-	}
-	w.blockChannels[w.blockCount] = blockChIDs
-
-	// Update channel index entries
-	for _, chunk := range chunks {
-		for i := range w.channelEntries {
-			if w.channelEntries[i].ChannelID == chunk.ChannelID {
-				if w.channelEntries[i].NumBlocks == 0 {
-					w.channelEntries[i].FirstBlockIdx = uint32(w.blockCount)
-					w.channelEntries[i].MinSampleIndex = chunk.StartIndex
-				}
-				w.channelEntries[i].NumBlocks++
-				w.channelEntries[i].TotalSamples += uint64(domain.ColumnChunkCount(chunk))
-				chunkEnd := chunk.StartIndex + uint64(domain.ColumnChunkCount(chunk))
-				if chunkEnd > w.channelEntries[i].MaxSampleIndex {
-					w.channelEntries[i].MaxSampleIndex = chunkEnd
-				}
-				// DataSize will be updated later with actual compressed size
-				break
-			}
-		}
-	}
 
 	w.blockCount++
 
@@ -290,7 +269,7 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 
 func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64) ([]byte, []byte, eegcodec.AdaptiveProfile, error) {
 	codec := w.blockCodec
-	scale, offset := w.floatMappingForChannel(chunk.ChannelID)
+	definition := w.channelDefinition(chunk.ChannelID)
 	selector := w.adaptiveSelector
 	if channelSelector, ok := w.chunkAdaptiveSelectors[chunk.ChannelID]; ok {
 		channelSelector.mu.Lock()
@@ -298,7 +277,7 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 		selector = channelSelector.selector
 	}
 	compressed, algo, numSamples, uncompressedSize, profile, err := encodeChunkPayloadAdaptive(
-		chunk, codec, w.sampleRateForChannel(chunk.ChannelID), w.segmentDurationSec, w.unitForChannel(chunk.ChannelID), w.lossyCodec, w.lossyParams, selector, uint64(chunk.ChannelID), scale, offset,
+		chunk, codec, definition.SampleRate, w.segmentDurationSec, definition.Unit, w.lossyCodec, w.lossyParams, selector, uint64(chunk.ChannelID), definition.ScaleFactor, definition.Offset,
 	)
 	if err != nil {
 		return nil, nil, eegcodec.AdaptiveProfile{}, err
@@ -346,11 +325,7 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 		TimestampEncoding:         0, // implicit timestamps
 	}
 
-	// Compute CRC16 of header + data
-	data := append(header.Serialize(), compressed...)
-	header.ChunkCRC16 = uint16(crc32.ChecksumIEEE(data) & 0xFFFF)
-
-	return header.Serialize(), compressed, profile, nil
+	return sealChunkHeader(header, compressed), compressed, profile, nil
 }
 
 func (w *Writer) sampleStartOffsetInWindow(chunk domain.ColumnChunk, windowStartOffsetUS int64) (uint32, error) {
@@ -361,6 +336,9 @@ func (w *Writer) sampleStartOffsetInWindow(chunk domain.ColumnChunk, windowStart
 	if chunk.StartIndex < base {
 		return 0, fmt.Errorf("chunk %d starts before block base %d", chunk.ChannelID, base)
 	}
+	if uint64(domain.ColumnChunkCount(chunk)) > ^uint64(0)-chunk.StartIndex {
+		return 0, fmt.Errorf("chunk %d sample range exceeds uint64", chunk.ChannelID)
+	}
 	offset := chunk.StartIndex - base
 	if offset > uint64(^uint32(0)) {
 		return 0, fmt.Errorf("chunk %d start offset %d exceeds uint32", chunk.ChannelID, offset)
@@ -369,30 +347,21 @@ func (w *Writer) sampleStartOffsetInWindow(chunk domain.ColumnChunk, windowStart
 }
 
 func (w *Writer) sampleRateForChannel(channelID uint16) float64 {
-	for _, ch := range w.channels {
-		if ch.ChannelID == channelID {
-			return ch.SampleRate
-		}
-	}
-	return 0
+	return w.channelDefinition(channelID).SampleRate
 }
 
-func (w *Writer) unitForChannel(channelID uint16) string {
-	for _, ch := range w.channels {
-		if ch.ChannelID == channelID {
-			return ch.Unit
-		}
+func (w *Writer) channelDefinition(channelID uint16) domain.ChannelDef {
+	if slot, ok := w.channelSlots[channelID]; ok {
+		return w.channels[slot]
 	}
-	return "uV"
+	return domain.ChannelDef{Unit: "uV"}
 }
 
-func (w *Writer) floatMappingForChannel(channelID uint16) (float64, float64) {
-	for _, channel := range w.channels {
-		if channel.ChannelID == channelID {
-			return channel.ScaleFactor, channel.Offset
-		}
-	}
-	return 0, 0
+func sealChunkHeader(header ChunkHeader, payload []byte) []byte {
+	data := header.Serialize()
+	checksum := crc32.Update(crc32.ChecksumIEEE(data), crc32.IEEETable, payload)
+	binary.LittleEndian.PutUint16(data[22:], uint16(checksum))
+	return data
 }
 
 // Close finalizes the SSTable file by writing indexes and footer
@@ -404,27 +373,31 @@ func (w *Writer) Close() error {
 
 	writerLogger.Debug("finalizing sstable", "path", w.path, "blocks", w.blockCount)
 
-	// Write Block Index
+	indexBytes := len(w.blockEntries)*BlockIndexEntrySize + len(w.channelEntries)*ChannelIndexEntrySize
+	indexWriter := bufio.NewWriterSize(w.file, min(64<<10, max(indexBytes, 1)))
 	blockIndexOffset := w.currentOffset
-	for _, entry := range w.blockEntries {
-		if _, err := w.file.Write(entry.Serialize()); err != nil {
-			writerLogger.Error("write block index failed", "err", err)
+	var blockIndexBuf [BlockIndexEntrySize]byte
+	for i := range w.blockEntries {
+		w.blockEntries[i].serializeInto(blockIndexBuf[:])
+		if _, err := indexWriter.Write(blockIndexBuf[:]); err != nil {
 			return fmt.Errorf("write block index: %w", err)
 		}
 		w.currentOffset += BlockIndexEntrySize
 	}
 
-	// Write Channel Index
 	channelIndexOffset := w.currentOffset
-	for _, entry := range w.channelEntries {
-		if _, err := w.file.Write(entry.Serialize()); err != nil {
-			writerLogger.Error("write channel index failed", "err", err)
+	var channelIndexBuf [ChannelIndexEntrySize]byte
+	for i := range w.channelEntries {
+		w.channelEntries[i].serializeInto(channelIndexBuf[:])
+		if _, err := indexWriter.Write(channelIndexBuf[:]); err != nil {
 			return fmt.Errorf("write channel index: %w", err)
 		}
 		w.currentOffset += ChannelIndexEntrySize
 	}
+	if err := indexWriter.Flush(); err != nil {
+		return fmt.Errorf("flush indexes: %w", err)
+	}
 
-	// Write per-channel Bloom filters
 	modelOffset := uint64(0)
 	usedModels := make(map[uint16]sharedHuffmanModelEntry)
 	for channelID, entry := range w.sharedHuffmanModels {
@@ -445,7 +418,7 @@ func (w *Writer) Close() error {
 
 	// Write per-channel Bloom filters
 	bloomOffset := uint64(0)
-	bloomTable := buildChannelBloomTable(w.blockEntries, w.channelEntries, w.blockChannels)
+	bloomTable := buildChannelBloomTable(w.channelEntries, w.channelRuns)
 	if bloomData := serializeChannelBloomTable(bloomTable); len(bloomData) > 0 {
 		bloomOffset = uint64(w.currentOffset)
 		if _, err := w.file.Write(bloomData); err != nil {
@@ -466,9 +439,13 @@ func (w *Writer) Close() error {
 		writerLogger.Error("write footer failed", "err", err)
 		return fmt.Errorf("write footer: %w", err)
 	}
+	w.currentOffset += FileFooterSize
 
 	// Update and rewrite header
 	w.header.NumBlocks = uint32(len(w.blockEntries))
+	if w.canIndexBlockTime && w.blockCount > 0 {
+		w.header.Flags |= domain.FileFlagBlockTimeIndex
+	}
 	w.header.HeaderCRC32 = w.header.ComputeCRC()
 
 	if _, err := w.file.Seek(0, 0); err != nil {
@@ -486,7 +463,9 @@ func (w *Writer) Close() error {
 	}
 
 	writerLogger.Info("sstable finalized", "path", w.path, "blocks", w.blockCount, "channels", len(w.channels), "size", w.currentOffset)
-	return w.file.Close()
+	file := w.file
+	w.file = nil
+	return file.Close()
 }
 
 // Path returns the file path
@@ -502,11 +481,4 @@ func (w *Writer) BlockCount() int {
 // EstimatedSize returns bytes written so far, excluding final indexes/footer.
 func (w *Writer) EstimatedSize() int64 {
 	return w.currentOffset
-}
-
-func writeUint32(buf []byte, v uint32) {
-	buf[0] = byte(v)
-	buf[1] = byte(v >> 8)
-	buf[2] = byte(v >> 16)
-	buf[3] = byte(v >> 24)
 }

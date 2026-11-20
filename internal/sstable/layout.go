@@ -165,6 +165,11 @@ const BlockHeaderSize = 32
 
 func (bh *BlockHeader) Serialize() []byte {
 	buf := make([]byte, BlockHeaderSize)
+	bh.serializeInto(buf)
+	return buf
+}
+
+func (bh *BlockHeader) serializeInto(buf []byte) {
 	binary.LittleEndian.PutUint64(buf[0:8], uint64(bh.WindowStartOffsetUS))
 	binary.LittleEndian.PutUint32(buf[8:12], bh.WindowDurationMs)
 	binary.LittleEndian.PutUint32(buf[12:16], bh.NumChunks)
@@ -173,7 +178,6 @@ func (bh *BlockHeader) Serialize() []byte {
 	binary.LittleEndian.PutUint32(buf[20:24], bh.BlockDataSize)
 	binary.LittleEndian.PutUint32(buf[24:28], bh.BlockCRC32)
 	binary.LittleEndian.PutUint32(buf[28:32], bh.Reserved2)
-	return buf
 }
 
 func (bh *BlockHeader) Deserialize(data []byte) error {
@@ -242,19 +246,23 @@ type BlockIndexEntry struct {
 	MaxSampleIndex uint64 // Exclusive maximum per-channel sample index in the physical block
 	Offset         uint64
 	Size           uint32
-	Reserved       uint32
+	Reserved       uint32 // Time-window ordinal when FileFlagBlockTimeIndex is set
 }
 
 const BlockIndexEntrySize = 32
 
 func (bie *BlockIndexEntry) Serialize() []byte {
 	buf := make([]byte, BlockIndexEntrySize)
+	bie.serializeInto(buf)
+	return buf
+}
+
+func (bie *BlockIndexEntry) serializeInto(buf []byte) {
 	binary.LittleEndian.PutUint64(buf[0:8], bie.MinSampleIndex)
 	binary.LittleEndian.PutUint64(buf[8:16], bie.MaxSampleIndex)
 	binary.LittleEndian.PutUint64(buf[16:24], bie.Offset)
 	binary.LittleEndian.PutUint32(buf[24:28], bie.Size)
 	binary.LittleEndian.PutUint32(buf[28:32], bie.Reserved)
-	return buf
 }
 
 func (bie *BlockIndexEntry) Deserialize(data []byte) error {
@@ -286,6 +294,11 @@ const ChannelIndexEntrySize = 48
 
 func (cie *ChannelIndexEntry) Serialize() []byte {
 	buf := make([]byte, ChannelIndexEntrySize)
+	cie.serializeInto(buf)
+	return buf
+}
+
+func (cie *ChannelIndexEntry) serializeInto(buf []byte) {
 	binary.LittleEndian.PutUint16(buf[0:2], cie.ChannelID)
 	binary.LittleEndian.PutUint16(buf[2:4], cie.Reserved)
 	binary.LittleEndian.PutUint32(buf[4:8], cie.FirstBlockIdx)
@@ -295,7 +308,6 @@ func (cie *ChannelIndexEntry) Serialize() []byte {
 	binary.LittleEndian.PutUint64(buf[24:32], cie.DataSize)
 	binary.LittleEndian.PutUint64(buf[32:40], cie.MinSampleIndex)
 	binary.LittleEndian.PutUint64(buf[40:48], cie.MaxSampleIndex)
-	return buf
 }
 
 func (cie *ChannelIndexEntry) Deserialize(data []byte) error {

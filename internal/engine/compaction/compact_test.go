@@ -1,6 +1,7 @@
 package compaction
 
 import (
+	"math/rand"
 	"os"
 	"path/filepath"
 	"testing"
@@ -292,4 +293,64 @@ func tableRefWithSequence(path string, level int, start, end uint64, createdAt t
 			End:   end,
 		},
 	}
+}
+
+func TestCompactArchiveReblocksAndPreservesLatestSamples(t *testing.T) {
+	root := t.TempDir()
+	channels := []domain.ChannelDef{{ChannelID: 0, SampleRate: 2, DataType: domain.DataTypeADC_RAW_INT16}}
+	first := writeInt16Table(t, root, "old.edb", channels, 0, []int16{1, 2, 3, 4})
+	second := writeInt16Table(t, root, "new.edb", channels, 3, []int16{40, 50, 60})
+	study := &storage.StudyRecord{
+		Study: &domain.Study{StudyID: "archive", Channels: channels},
+		SSTableFiles: []domain.SSTableRef{
+			tableRefWithSequence(first, 1, 0, 4, time.Unix(1, 0), 1),
+			tableRefWithSequence(second, 1, 3, 6, time.Unix(2, 0), 2),
+		},
+	}
+	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 0, 1, ArchiveOptions{WindowDurationMs: 3000})
+	require.NoError(t, err)
+	require.Len(t, result.NewRefs, 1)
+	ref := result.NewRefs[0]
+	assert.Equal(t, 1, ref.NumBlocks)
+	assert.Equal(t, uint64(2), ref.MaxWriteSequence)
+	reader, err := sstable.NewReader(ref.FilePath)
+	require.NoError(t, err)
+	defer reader.Close()
+	assert.Equal(t, uint32(3000), reader.Header().WindowDurationMs)
+	values, err := reader.ReadChannelByIndex(0, 1, 5)
+	require.NoError(t, err)
+	assert.Equal(t, []int16{2, 3, 40, 50}, values)
+}
+
+func TestCompactArchiveSharedHuffmanRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	channels := []domain.ChannelDef{{ChannelID: 0, SampleRate: 160, DataType: domain.DataTypeADC_RAW_INT16}}
+	random := rand.New(rand.NewSource(19))
+	values := make([]int16, 10240)
+	for i := range values {
+		values[i] = int16(random.Intn(32)*397 - 6000)
+	}
+	mid := len(values) / 2
+	first := writeInt16Table(t, root, "first.edb", channels, 0, values[:mid])
+	second := writeInt16Table(t, root, "second.edb", channels, uint64(mid), values[mid:])
+	study := &storage.StudyRecord{
+		Study: &domain.Study{StudyID: "archive-shf", Channels: channels},
+		SSTableFiles: []domain.SSTableRef{
+			tableRefWithSequence(first, 1, 0, uint64(mid), time.Unix(1, 0), 1),
+			tableRefWithSequence(second, 1, uint64(mid), uint64(len(values)), time.Unix(2, 0), 2),
+		},
+	}
+	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 0, 1, ArchiveOptions{
+		WindowDurationMs: 64_000,
+		SharedHuffman:    true,
+	})
+	require.NoError(t, err)
+	require.Len(t, result.NewRefs, 1)
+	reader, err := sstable.NewReader(result.NewRefs[0].FilePath)
+	require.NoError(t, err)
+	defer reader.Close()
+	assert.NotZero(t, reader.Header().Flags&domain.FileFlagExtendedMeta)
+	got, err := reader.ReadChannelByIndex(0, uint64(mid-50), uint64(mid+50))
+	require.NoError(t, err)
+	assert.Equal(t, values[mid-50:mid+50], got)
 }

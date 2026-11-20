@@ -5,15 +5,22 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"sort"
+
+	"github.com/eegdb/eegdb-storage/internal/domain"
 )
 
-const bloomMagic = "BBLM"
+const (
+	bloomMagic      = "BBL2"
+	bloomHeaderSize = 9
+	maxBloomProbes  = 16
+)
 
 // BloomFilter is a compact set membership sketch (no false negatives when keys are Add'd).
 type BloomFilter struct {
-	bits uint64
-	data []byte
-	seed uint64
+	bits   uint64
+	probes uint8
+	data   []byte
 }
 
 // NewBloomFilter creates a filter sized for expected entries at the given false-positive rate.
@@ -21,15 +28,16 @@ func NewBloomFilter(expectedEntries int, falsePositiveRate float64) *BloomFilter
 	if expectedEntries < 1 {
 		expectedEntries = 1
 	}
-	if falsePositiveRate <= 0 || falsePositiveRate >= 1 {
+	if math.IsNaN(falsePositiveRate) || falsePositiveRate <= 0 || falsePositiveRate >= 1 {
 		falsePositiveRate = 0.01
 	}
 	m := bloomBitCount(expectedEntries, falsePositiveRate)
 	byteLen := (m + 7) / 8
+	probes := int(math.Round(float64(m) / float64(expectedEntries) * math.Ln2))
 	return &BloomFilter{
-		bits: m,
-		data: make([]byte, byteLen),
-		seed: 0xcbf29ce484222325,
+		bits:   m,
+		probes: uint8(max(1, min(probes, maxBloomProbes))),
+		data:   make([]byte, byteLen),
 	}
 }
 
@@ -38,21 +46,7 @@ func bloomBitCount(n int, p float64) uint64 {
 	if m < 64 {
 		return 64
 	}
-	return uint64(m)
-}
-
-func bloomK(m uint64) uint64 {
-	if m == 0 {
-		return 1
-	}
-	k := uint64(float64(m) / float64(64) * math.Ln2)
-	if k < 1 {
-		return 1
-	}
-	if k > 16 {
-		return 16
-	}
-	return k
+	return uint64(math.Ceil(m))
 }
 
 // Add inserts key into the filter.
@@ -60,9 +54,8 @@ func (b *BloomFilter) Add(key uint64) {
 	if b == nil || len(b.data) == 0 {
 		return
 	}
-	h1, h2 := bloomHashes(key, b.seed)
-	k := bloomK(b.bits)
-	for i := uint64(0); i < k; i++ {
+	h1, h2 := bloomHashes(key)
+	for i := uint64(0); i < uint64(b.probes); i++ {
 		pos := (h1 + i*h2) % b.bits
 		b.data[pos/8] |= 1 << (pos % 8)
 	}
@@ -73,9 +66,8 @@ func (b *BloomFilter) MaybeContains(key uint64) bool {
 	if b == nil || len(b.data) == 0 {
 		return true
 	}
-	h1, h2 := bloomHashes(key, b.seed)
-	k := bloomK(b.bits)
-	for i := uint64(0); i < k; i++ {
+	h1, h2 := bloomHashes(key)
+	for i := uint64(0); i < uint64(b.probes); i++ {
 		pos := (h1 + i*h2) % b.bits
 		if b.data[pos/8]&(1<<(pos%8)) == 0 {
 			return false
@@ -84,7 +76,8 @@ func (b *BloomFilter) MaybeContains(key uint64) bool {
 	return true
 }
 
-func bloomHashes(key, seed uint64) (uint64, uint64) {
+func bloomHashes(key uint64) (uint64, uint64) {
+	const seed = 0xcbf29ce484222325
 	h := fnv.New64a()
 	var buf [8]byte
 	binary.LittleEndian.PutUint64(buf[:], key^seed)
@@ -108,24 +101,29 @@ func (b *BloomFilter) Serialize() []byte {
 	if b == nil {
 		return nil
 	}
-	out := make([]byte, 8+len(b.data))
+	out := make([]byte, bloomHeaderSize+len(b.data))
 	copy(out[0:4], bloomMagic)
 	binary.LittleEndian.PutUint32(out[4:8], uint32(b.bits))
-	copy(out[8:], b.data)
+	out[8] = b.probes
+	copy(out[bloomHeaderSize:], b.data)
 	return out
 }
 
 // DeserializeBloom parses bloom filter payload.
 func DeserializeBloom(data []byte) (*BloomFilter, error) {
-	if len(data) < 8 {
+	if len(data) < bloomHeaderSize {
 		return nil, fmt.Errorf("bloom data too short")
 	}
 	if string(data[0:4]) != bloomMagic {
 		return nil, fmt.Errorf("invalid bloom magic")
 	}
 	bits := uint64(binary.LittleEndian.Uint32(data[4:8]))
-	payload := data[8:]
-	return &BloomFilter{bits: bits, data: append([]byte(nil), payload...), seed: 0xcbf29ce484222325}, nil
+	probes := data[8]
+	payload := data[bloomHeaderSize:]
+	if bits < 64 || probes == 0 || probes > maxBloomProbes || uint64(len(payload)) != (bits+7)/8 {
+		return nil, fmt.Errorf("invalid bloom filter dimensions")
+	}
+	return &BloomFilter{bits: bits, probes: probes, data: append([]byte(nil), payload...)}, nil
 }
 
 // channelBloomTable is the on-disk per-channel bloom section.
@@ -186,49 +184,67 @@ func parseChannelBloomTable(data []byte) (channelBloomTable, error) {
 
 const bloomBucketSamples = 512
 
-func buildChannelBloomTable(blockEntries []BlockIndexEntry, channelEntries []ChannelIndexEntry, blockChannels map[int][]uint16) channelBloomTable {
+// appendCoverage coalesces incoming ranges ordered by start. Disordered
+// ranges are retained and sorted before filters are serialized.
+func appendCoverage(runs []domain.IndexRange, next domain.IndexRange) []domain.IndexRange {
+	if len(runs) > 0 {
+		last := &runs[len(runs)-1]
+		if next.Start >= last.Start && next.Start <= last.End {
+			last.End = max(last.End, next.End)
+			return runs
+		}
+	}
+	return append(runs, next)
+}
+
+func buildChannelBloomTable(entries []ChannelIndexEntry, coverage [][]domain.IndexRange) channelBloomTable {
 	table := make(channelBloomTable)
-	for _, ce := range channelEntries {
-		if ce.NumBlocks == 0 {
+	for i, runs := range coverage {
+		if len(runs) <= 1 {
 			continue
 		}
-		expected := int(ce.NumBlocks)*4 + 8
-		bf := NewBloomFilter(expected, 0.01)
-		for blockIndex, entry := range blockEntries {
-			channels := blockChannels[blockIndex]
-			hasChannel := false
-			for _, cid := range channels {
-				if cid == ce.ChannelID {
-					hasChannel = true
-					break
-				}
-			}
-			if !hasChannel {
-				continue
-			}
-			for idx := entry.MinSampleIndex / bloomBucketSamples * bloomBucketSamples; idx < entry.MaxSampleIndex; idx += bloomBucketSamples {
-				bf.Add(bloomChannelKey(ce.ChannelID, idx))
+		sort.Slice(runs, func(i, j int) bool { return runs[i].Start < runs[j].Start })
+		buckets := runs[:0]
+		for _, run := range runs {
+			buckets = appendCoverage(buckets, domain.IndexRange{
+				Start: run.Start / bloomBucketSamples,
+				End:   (run.End-1)/bloomBucketSamples + 1,
+			})
+		}
+		// Within the channel's min/max, a single bucket run cannot filter.
+		if len(buckets) <= 1 {
+			continue
+		}
+		var count uint64
+		for _, run := range buckets {
+			count += run.End - run.Start
+		}
+		// Bound filter size and build work for very large sparse channels.
+		if count > 1<<20 {
+			continue
+		}
+		channelID := entries[i].ChannelID
+		bf := NewBloomFilter(int(count), 0.01)
+		for _, run := range buckets {
+			for bucket := run.Start; bucket < run.End; bucket++ {
+				bf.Add(bloomChannelKey(channelID, bucket*bloomBucketSamples))
 			}
 		}
-		table[ce.ChannelID] = bf
+		table[channelID] = bf
 	}
 	return table
 }
 
 func (table channelBloomTable) maybeHasRange(channelID uint16, startIndex, endIndex uint64) bool {
-	if table == nil {
-		return true
-	}
-	bf, ok := table[channelID]
-	if !ok {
+	if startIndex >= endIndex {
 		return false
 	}
-	if endIndex == 0 {
-		endIndex = ^uint64(0)
+	bf := table[channelID]
+	if bf == nil {
+		return true
 	}
-	startBucket := startIndex / bloomBucketSamples * bloomBucketSamples
-	for idx := startBucket; idx < endIndex; idx += bloomBucketSamples {
-		if bf.MaybeContains(bloomChannelKey(channelID, idx)) {
+	for bucket := startIndex / bloomBucketSamples; bucket <= (endIndex-1)/bloomBucketSamples; bucket++ {
+		if bf.MaybeContains(bloomChannelKey(channelID, bucket*bloomBucketSamples)) {
 			return true
 		}
 	}

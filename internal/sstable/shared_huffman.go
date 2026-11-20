@@ -58,7 +58,7 @@ func (w *Writer) trySharedHuffman(chunk domain.ColumnChunk) ([]byte, wire.Algo, 
 	rate := w.sampleRateForChannel(chunk.ChannelID)
 	frame := math.Round(rate * w.sharedHuffmanFrameDurationSec)
 	if frame < 1 || frame > 65536 || math.IsNaN(frame) {
-		return nil, 0, fmt.Errorf("shared Huffman frame size out of range for channel %d", chunk.ChannelID)
+		return nil, 0, nil
 	}
 	count := domain.ColumnChunkCount(chunk)
 	if count < int(frame)*4 || count > 1<<20 {

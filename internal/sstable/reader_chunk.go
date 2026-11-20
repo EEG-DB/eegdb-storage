@@ -7,24 +7,19 @@ import (
 )
 
 func (r *Reader) readAllChunks(channelID uint16) ([]domain.ColumnChunk, error) {
-	var cie *ChannelIndexEntry
-	for i := range r.channelEntries {
-		if r.channelEntries[i].ChannelID == channelID {
-			cie = &r.channelEntries[i]
-			break
-		}
-	}
-	if cie == nil {
+	slot, ok := r.channelSlots[channelID]
+	if !ok {
 		return nil, fmt.Errorf("channel %d not found", channelID)
 	}
-	if cie.NumBlocks == 0 {
+	entry := r.channelEntries[slot]
+	if entry.NumBlocks == 0 {
 		return nil, nil
 	}
 
 	var chunks []domain.ColumnChunk
 	// Channel blocks are not necessarily contiguous in the global block index:
 	// gaps and mixed sample rates can interleave blocks from other channels.
-	for blockIdx := range r.blockEntries {
+	for blockIdx := int(entry.FirstBlockIdx); blockIdx < len(r.blockEntries); blockIdx++ {
 		entry := r.blockEntries[blockIdx]
 		chunk, err := r.readBlockChannelChunk(entry.Offset, entry.Size, channelID, 0, 0)
 		if err != nil {
@@ -49,31 +44,21 @@ func (r *Reader) ReadChannelChunksByIndex(channelID uint16, startIndex, endIndex
 	if startIndex >= endIndex {
 		return nil, nil
 	}
-	found := false
-	for i := range r.channelEntries {
-		if r.channelEntries[i].ChannelID == channelID {
-			found = true
-			if r.channelEntries[i].NumBlocks == 0 {
-				return nil, nil
-			}
-			break
-		}
-	}
-	if !found {
+	slot, ok := r.channelSlots[channelID]
+	if !ok {
 		return nil, fmt.Errorf("channel %d not found", channelID)
 	}
-
-	startBlockIdx := r.findBlockIndexByIndex(startIndex)
-	if startBlockIdx < 0 {
-		startBlockIdx = 0
+	channel := r.channelEntries[slot]
+	if channel.NumBlocks == 0 || channel.MaxSampleIndex <= startIndex {
+		return nil, nil
 	}
+
+	firstBlock, endBlock := r.timeIndexedBlockRange(channelID, startIndex, endIndex)
+	firstBlock = max(firstBlock, int(channel.FirstBlockIdx))
 	var chunks []domain.ColumnChunk
-	for i := startBlockIdx; i < len(r.blockEntries); i++ {
+	for i := firstBlock; i < endBlock; i++ {
 		entry := r.blockEntries[i]
-		if entry.MinSampleIndex >= endIndex {
-			break
-		}
-		if entry.MaxSampleIndex <= startIndex {
+		if entry.MinSampleIndex >= endIndex || entry.MaxSampleIndex <= startIndex {
 			continue
 		}
 		chunk, err := r.readBlockChannelChunk(entry.Offset, entry.Size, channelID, startIndex, endIndex)
@@ -133,15 +118,6 @@ func appendChunksEvents(chunks []domain.ColumnChunk) ([]domain.Event, error) {
 		out = append(out, c.Events...)
 	}
 	return out, nil
-}
-
-func sampleRateForChannel(channels []domain.ChannelDef, channelID uint16) float64 {
-	for _, ch := range channels {
-		if ch.ChannelID == channelID {
-			return ch.SampleRate
-		}
-	}
-	return 0
 }
 
 // ReadChannelInt24 reads all 24-bit ADC samples for a channel.
@@ -227,7 +203,7 @@ func (r *Reader) ReadChannelInt64ByIndex(channelID uint16, startIndex, endIndex 
 
 // ReadChannelInt24Range reads int24 samples in a time range (microseconds).
 func (r *Reader) ReadChannelInt24Range(channelID uint16, startTime, endTime int64) ([]int32, error) {
-	sampleRate := sampleRateForChannel(r.channels, channelID)
+	sampleRate := r.channelRates[channelID]
 	if sampleRate <= 0 {
 		sampleRate = 512
 	}

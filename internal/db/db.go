@@ -129,12 +129,19 @@ func Open(opts Options) (result *Database, err error) {
 			}
 			return chunks
 		},
-		loadSSTableRefs: func(ctx context.Context, studyID string) ([]domain.SSTableRef, error) {
+		loadSSTableRefs: func(ctx context.Context, studyID string) ([]domain.SSTableRef, bool, error) {
 			manifest, loadErr := db.store.GetSignalManifest(ctx, studyID)
 			if loadErr != nil {
-				return nil, loadErr
+				return nil, false, loadErr
 			}
-			return manifest.SSTableFiles, nil
+			mixedRates := false
+			for i := 1; i < len(manifest.Channels); i++ {
+				if manifest.Channels[i].SampleRate != manifest.Channels[0].SampleRate {
+					mixedRates = true
+					break
+				}
+			}
+			return manifest.SSTableFiles, mixedRates, nil
 		},
 		openSSTableReader: func(ctx context.Context, ref domain.SSTableRef) (channelChunkReader, error) {
 			return db.openSSTableReader(ctx, ref)
@@ -165,22 +172,24 @@ func Open(opts Options) (result *Database, err error) {
 		deleteStudy:  db.DeleteStudy,
 	}
 	db.maintenance = &Maintenance{
-		dataDir:                  db.dataDir,
-		store:                    store,
-		memtables:                db.memtables,
-		sstableFiles:             db.sstableFiles,
-		logger:                   db.logger,
-		operationMu:              &db.opMu,
-		sstableReadMu:            &db.sstableReadMu,
-		gcGracePeriod:            opts.GCGracePeriod,
-		retentionDays:            opts.RetentionDays,
-		compactBlockCodec:        opts.CompactBlockCodec,
-		compactL2BlockCodec:      opts.CompactL2BlockCodec,
-		compactionTargetFileSize: opts.CompactionTargetFileSize,
-		segmentDurationSec:       opts.SegmentDurationSec,
-		flushMemTable:            db.FlushMemTable,
-		deleteStudy:              db.DeleteStudy,
-		maybeOffload:             db.maybeOffloadSSTable,
+		dataDir:                   db.dataDir,
+		store:                     store,
+		memtables:                 db.memtables,
+		sstableFiles:              db.sstableFiles,
+		logger:                    db.logger,
+		operationMu:               &db.opMu,
+		sstableReadMu:             &db.sstableReadMu,
+		gcGracePeriod:             opts.GCGracePeriod,
+		retentionDays:             opts.RetentionDays,
+		compactBlockCodec:         opts.CompactBlockCodec,
+		compactL2BlockCodec:       opts.CompactL2BlockCodec,
+		compactL2SharedHuffman:    opts.CompactL2SharedHuffman,
+		compactL2WindowDurationMs: opts.CompactL2WindowDurationMs,
+		compactionTargetFileSize:  opts.CompactionTargetFileSize,
+		segmentDurationSec:        opts.SegmentDurationSec,
+		flushMemTable:             db.FlushMemTable,
+		deleteStudy:               db.DeleteStudy,
+		maybeOffload:              db.maybeOffloadSSTable,
 		deleteOffloaded: func(ctx context.Context, key string) error {
 			if db.coldStore == nil || key == "" {
 				return nil

@@ -10,30 +10,32 @@ import (
 
 // Options configures the database.
 type Options struct {
-	DataDir                  string
-	DatabaseID               string              // logical database identifier for audit and metrics
-	MemTableSize             int64               // max memtable size in bytes
-	MemTableCount            int                 // mutable plus immutable MemTables per study
-	WindowDurationMs         uint32              // realtime storage-window duration/cap in milliseconds
-	ImportWindowDurationMs   uint32              // EDF import storage-window duration/cap in milliseconds
-	ImportAutoWindowDuration bool                // choose 10/30/60-second EDF windows from file characteristics
-	FlushInterval            time.Duration       // automatic flush interval (0 = disabled)
-	GCInterval               time.Duration       // background physical GC interval (0 = disabled)
-	GCGracePeriod            time.Duration       // delay after tombstone before os.Remove
-	RetentionDays            int                 // delete studies older than this (0 = disabled)
-	CompactionInterval       time.Duration       // background L0→L1 compaction (0 = disabled)
-	FlushBlockCodec          eegcodec.BlockCodec // memtable flush (default LZ4)
-	ImportBlockCodec         eegcodec.BlockCodec // EDF import (default balanced)
-	ImportSharedHuffman      bool                // opt-in shared-model PCM for grouped EDF import chunks
-	ImportLossyCodec         eegcodec.LossyCodec // EDF/TCP import lossy (none|dwt|dct|uv*)
-	ImportLossyParams        eegcodec.LossyParams
-	CompactBlockCodec        eegcodec.BlockCodec // L0→L1 compaction (default Zstd)
-	CompactL2BlockCodec      eegcodec.BlockCodec // L1→L2 archival compaction (default smallest)
-	CompactionTargetFileSize int64               // split compacted SSTables near this size
-	SegmentDurationSec       float64             // delta+bitpack window in seconds (default 1s)
-	ColdOffloadLevel         int                 // offload SSTables at this level+ (0 = disabled)
-	ColdStorage              ColdStorageOptions
-	AuditLogger              *audit.Logger
+	DataDir                   string
+	DatabaseID                string              // logical database identifier for audit and metrics
+	MemTableSize              int64               // max memtable size in bytes
+	MemTableCount             int                 // mutable plus immutable MemTables per study
+	WindowDurationMs          uint32              // realtime storage-window duration/cap in milliseconds
+	ImportWindowDurationMs    uint32              // EDF import storage-window duration/cap in milliseconds
+	ImportAutoWindowDuration  bool                // choose 10/30/60-second EDF windows from file characteristics
+	FlushInterval             time.Duration       // automatic flush interval (0 = disabled)
+	GCInterval                time.Duration       // background physical GC interval (0 = disabled)
+	GCGracePeriod             time.Duration       // delay after tombstone before os.Remove
+	RetentionDays             int                 // delete studies older than this (0 = disabled)
+	CompactionInterval        time.Duration       // background L0→L1 compaction (0 = disabled)
+	FlushBlockCodec           eegcodec.BlockCodec // memtable flush (default LZ4)
+	ImportBlockCodec          eegcodec.BlockCodec // EDF import (default balanced)
+	ImportSharedHuffman       bool                // opt-in shared-model PCM for grouped EDF import chunks
+	ImportLossyCodec          eegcodec.LossyCodec // EDF/TCP import lossy (none|dwt|dct|uv*)
+	ImportLossyParams         eegcodec.LossyParams
+	CompactBlockCodec         eegcodec.BlockCodec // L0→L1 compaction (default Zstd)
+	CompactL2BlockCodec       eegcodec.BlockCodec // L1→L2 archival compaction (default smallest)
+	CompactL2SharedHuffman    bool                // enable shared Huffman for lossless adaptive L2 archives
+	CompactL2WindowDurationMs uint32              // L2 physical block duration (0 inherits the input duration)
+	CompactionTargetFileSize  int64               // split compacted SSTables near this size
+	SegmentDurationSec        float64             // delta+bitpack window in seconds (default 1s)
+	ColdOffloadLevel          int                 // offload SSTables at this level+ (0 = disabled)
+	ColdStorage               ColdStorageOptions
+	AuditLogger               *audit.Logger
 }
 
 // DefaultOptions returns sensible defaults.

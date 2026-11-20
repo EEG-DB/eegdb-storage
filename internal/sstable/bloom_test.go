@@ -25,6 +25,7 @@ func TestBloomFilterSerializeRoundTrip(t *testing.T) {
 	data := bf.Serialize()
 	got, err := DeserializeBloom(data)
 	require.NoError(t, err)
+	assert.Equal(t, uint8(7), got.probes)
 	assert.True(t, got.MaybeContains(bloomChannelKey(3, 1024)))
 }
 
@@ -53,4 +54,23 @@ func TestReaderBloomSkipAbsentChannel(t *testing.T) {
 	got, err := r.ReadChannelByIndex(0, 0, 10)
 	require.NoError(t, err)
 	assert.Equal(t, []int16{1, 2, 3}, got)
+}
+
+func TestBloomBuildsOnlyForBucketGapsAndAllowsDenseChannels(t *testing.T) {
+	entries := []ChannelIndexEntry{{ChannelID: 0, NumBlocks: 2}, {ChannelID: 1, NumBlocks: 2}}
+	dense := []domain.IndexRange{{Start: 0, End: 2}, {Start: 2, End: 12}}
+	require.Empty(t, buildChannelBloomTable(entries, [][]domain.IndexRange{
+		append([]domain.IndexRange(nil), dense...), {{Start: 20, End: 21}, {Start: 10, End: 11}},
+	}))
+
+	encoded := serializeChannelBloomTable(buildChannelBloomTable(entries, [][]domain.IndexRange{
+		dense, {{Start: 2048, End: 2050}, {Start: 0, End: 1}},
+	}))
+	table, err := parseChannelBloomTable(encoded)
+	require.NoError(t, err)
+	require.Len(t, table, 1)
+	assert.True(t, table.maybeHasRange(0, 9, 10))
+	assert.True(t, table.maybeHasRange(1, 0, 1))
+	assert.True(t, table.maybeHasRange(1, 2049, 2050))
+	assert.False(t, table.maybeHasRange(1, 512, 1024))
 }

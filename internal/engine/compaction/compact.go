@@ -2,6 +2,7 @@ package compaction
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -9,6 +10,7 @@ import (
 
 	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
 	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/eegdb/eegdb-storage/internal/query"
 	"github.com/eegdb/eegdb-storage/internal/sstable"
 	"github.com/eegdb/eegdb-storage/internal/sstable/blockseg"
 	"github.com/eegdb/eegdb-storage/internal/storage"
@@ -31,6 +33,11 @@ type Result struct {
 	Removed []string
 }
 
+type ArchiveOptions struct {
+	WindowDurationMs uint32
+	SharedHuffman    bool
+}
+
 // CompactStudyL0Files compacts L0 and splits outputs after targetFileSize bytes.
 // A non-positive target writes a single output file.
 func CompactStudyL0Files(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64) (Result, error) {
@@ -38,7 +45,7 @@ func CompactStudyL0Files(study *storage.StudyRecord, outDir string, blockCodec e
 }
 
 func CompactStudyL0FilesWithSegmentDuration(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64) (Result, error) {
-	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, 0, 1)
+	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, ArchiveOptions{}, 0, 1)
 }
 
 // CompactStudyL1Files compacts L1 and splits outputs after targetFileSize bytes.
@@ -47,10 +54,16 @@ func CompactStudyL1Files(study *storage.StudyRecord, outDir string, blockCodec e
 }
 
 func CompactStudyL1FilesWithSegmentDuration(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64) (Result, error) {
-	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, 1, 2)
+	return CompactArchive(study, outDir, blockCodec, targetFileSize, segmentDurationSec, ArchiveOptions{})
 }
 
-func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, srcLevel, dstLevel int) (Result, error) {
+// CompactArchive supports a different physical block duration for L2. A zero
+// duration inherits the input duration.
+func CompactArchive(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, options ArchiveOptions) (Result, error) {
+	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, options, 1, 2)
+}
+
+func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, archive ArchiveOptions, srcLevel, dstLevel int) (Result, error) {
 	var src []domain.SSTableRef
 	for _, ref := range study.SSTableFiles {
 		if ref.Tombstone || ref.Level != srcLevel {
@@ -96,10 +109,15 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 		files = append(files, openFile{ref: ref, reader: r})
 	}
 
-	windowDurationMs := files[0].reader.Header().WindowDurationMs
+	windowDurationMs := archive.WindowDurationMs
 	if windowDurationMs == 0 {
-		windowDurationMs = domain.DefaultWindowDurationMs
+		windowDurationMs = files[0].reader.Header().WindowDurationMs
+		if windowDurationMs == 0 {
+			windowDurationMs = domain.DefaultWindowDurationMs
+		}
 	}
+	blockWindowUS := uint64(windowDurationMs) * 1000
+	mergeWindowUS := max(1, compactionMergeWindowUS/blockWindowUS) * blockWindowUS
 
 	channels := study.Channels
 	if len(channels) == 0 {
@@ -135,15 +153,22 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 		return Result{}, nil
 	}
 	outputs := newOutputSet(study.StudyID, outDir, dstLevel, channels, windowDurationMs, blockCodec, targetFileSize, maxWriteSequence, segmentDurationSec)
+	if archive.SharedHuffman {
+		if !eegcodec.IsAdaptiveBlockCodec(blockCodec) {
+			return Result{}, fmt.Errorf("shared Huffman archive requires an adaptive codec")
+		}
+		outputs.huffmanFrameSec = min(4, float64(windowDurationMs)/4000)
+		outputs.huffmanModels = make(map[uint16]*eegcodec.SharedHuffmanModel)
+	}
 	defer func() {
 		if outputs.failed {
 			outputs.cleanup()
 		}
 	}()
 
-	windowStart := minTimeUS / compactionMergeWindowUS * compactionMergeWindowUS
+	windowStart := minTimeUS / mergeWindowUS * mergeWindowUS
 	for windowStart < maxTimeUS {
-		windowEnd := windowStart + compactionMergeWindowUS
+		windowEnd := windowStart + mergeWindowUS
 		if windowEnd < windowStart || windowEnd > maxTimeUS {
 			windowEnd = maxTimeUS
 		}
@@ -161,7 +186,7 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 				return Result{}, mergeErr
 			}
 			for _, run := range merged {
-				total := columnChunkCount(run)
+				total := domain.ColumnChunkCount(run)
 				for _, timed := range blockseg.TimeSpansFromRange(run.StartIndex, total, windowDurationMs, rate) {
 					off := int(timed.Start - run.StartIndex)
 					part := sliceColumnChunk(run, off, off+int(timed.Count))
@@ -177,6 +202,12 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 		}
 		sort.Slice(windowStarts, func(i, j int) bool { return windowStarts[i] < windowStarts[j] })
 		for _, windowStartUS := range windowStarts {
+			if outputs.writer == nil && archive.SharedHuffman {
+				if err := outputs.trainHuffmanModels(chunkMap[windowStartUS]); err != nil {
+					outputs.failed = true
+					return Result{}, err
+				}
+			}
 			for _, chunks := range blockseg.GroupByUniqueChannel(chunkMap[windowStartUS]) {
 				if err := outputs.writeBlock(windowStartUS, chunks); err != nil {
 					outputs.failed = true
@@ -242,6 +273,8 @@ type outputSet struct {
 	targetFileSize     int64
 	maxSequence        uint64
 	segmentDurationSec float64
+	huffmanFrameSec    float64
+	huffmanModels      map[uint16]*eegcodec.SharedHuffmanModel
 	stamp              int64
 	part               int
 	writer             *sstable.Writer
@@ -254,11 +287,63 @@ func newOutputSet(studyID, outDir string, dstLevel int, channels []domain.Channe
 	return &outputSet{studyID: studyID, outDir: outDir, dstLevel: dstLevel, channels: channels, windowDurationMs: windowDurationMs, blockCodec: blockCodec, targetFileSize: targetFileSize, maxSequence: maxSequence, segmentDurationSec: segmentDurationSec, stamp: time.Now().UnixNano()}
 }
 
+func (o *outputSet) trainHuffmanModels(chunks []domain.ColumnChunk) error {
+	for _, chunk := range chunks {
+		if o.huffmanModels[chunk.ChannelID] != nil {
+			continue
+		}
+		var rate float64
+		for _, channel := range o.channels {
+			if channel.ChannelID == chunk.ChannelID {
+				rate = channel.SampleRate
+				break
+			}
+		}
+		frameSamples := math.Round(rate * o.huffmanFrameSec)
+		count := domain.ColumnChunkCount(chunk)
+		if math.IsNaN(frameSamples) || frameSamples < 1 || frameSamples > 65536 || count < int(frameSamples)*4 || count > 1<<20 {
+			continue
+		}
+		var model *eegcodec.SharedHuffmanModel
+		var err error
+		switch chunk.DataType {
+		case domain.DataTypeADC_RAW_INT16:
+			training := chunk.Samples[:min(count, 32768)]
+			model, err = eegcodec.TrainInt16SharedHuffmanModel(training, len(training))
+		case domain.DataTypeADC_RAW_INT24:
+			training := chunk.Samples24[:min(count, 32768)]
+			model, err = eegcodec.TrainInt24SharedHuffmanModel(training, len(training))
+		default:
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("train archive shared Huffman model for channel %d: %w", chunk.ChannelID, err)
+		}
+		o.huffmanModels[chunk.ChannelID] = model
+	}
+	return nil
+}
+
 func (o *outputSet) open() error {
 	path := filepath.Join(o.outDir, fmt.Sprintf("%s_L%d_%d_p%04d%s", o.studyID, o.dstLevel, o.stamp, o.part, domain.SSTableFileExt))
 	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(path, o.windowDurationMs, o.blockCodec, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), o.segmentDurationSec)
 	if err != nil {
 		return err
+	}
+	o.paths = append(o.paths, path)
+	if o.huffmanFrameSec > 0 {
+		if err := writer.EnableSharedHuffman(o.huffmanFrameSec); err != nil {
+			_ = writer.Close()
+			return err
+		}
+		for _, channel := range o.channels {
+			if model := o.huffmanModels[channel.ChannelID]; model != nil {
+				if err := writer.SetSharedHuffmanModel(channel.ChannelID, channel.DataType, model); err != nil {
+					_ = writer.Close()
+					return err
+				}
+			}
+		}
 	}
 	if err := writer.WriteChannelDirectory(o.channels); err != nil {
 		_ = writer.Close()
@@ -266,7 +351,6 @@ func (o *outputSet) open() error {
 		return err
 	}
 	o.writer = writer
-	o.paths = append(o.paths, path)
 	o.part++
 	return nil
 }
@@ -307,14 +391,12 @@ func (o *outputSet) finalizeCurrent() error {
 	if info, err := os.Stat(path); err == nil {
 		ref.DataSize = info.Size()
 	}
-	reader, err := sstable.NewReader(path)
+	header, err := sstable.ReadHeader(path)
 	if err != nil {
 		return err
 	}
-	header := reader.Header()
 	ref.IndexRange = domain.IndexRange{Start: header.MinSampleIndex, End: header.MaxSampleIndex}
-	ref.NumBlocks = reader.BlockCount()
-	_ = reader.Close()
+	ref.NumBlocks = int(header.NumBlocks)
 	o.refs = append(o.refs, ref)
 	return nil
 }
@@ -329,23 +411,19 @@ func (o *outputSet) cleanup() {
 	}
 }
 
-func columnChunkCount(c domain.ColumnChunk) int {
-	return domain.ColumnChunkCount(c)
-}
-
 func sliceColumnChunk(c domain.ColumnChunk, from, to int) domain.ColumnChunk {
 	out := domain.ColumnChunk{ChannelID: c.ChannelID, DataType: c.DataType}
 	switch c.DataType {
 	case domain.DataTypeADC_RAW_INT16:
-		out.Samples = append([]int16(nil), c.Samples[from:to]...)
+		out.Samples = c.Samples[from:to]
 	case domain.DataTypeADC_RAW_INT24:
-		out.Samples24 = append([]int32(nil), c.Samples24[from:to]...)
+		out.Samples24 = c.Samples24[from:to]
 	case domain.DataTypeFLOAT32:
-		out.Float32 = append([]float32(nil), c.Float32[from:to]...)
+		out.Float32 = c.Float32[from:to]
 	case domain.DataTypeFLOAT64:
-		out.Float64 = append([]float64(nil), c.Float64[from:to]...)
+		out.Float64 = c.Float64[from:to]
 	case domain.DataTypeINT64:
-		out.Int64 = append([]int64(nil), c.Int64[from:to]...)
+		out.Int64 = c.Int64[from:to]
 	}
 	return out
 }
@@ -356,73 +434,38 @@ func mergeChannel(files []openFile, ch domain.ChannelDef, startIndex, endIndex u
 		if f.ref.Tombstone {
 			continue
 		}
-		if f.ref.IndexRange.End > 0 && f.ref.IndexRange.End <= startIndex {
+		if coverage, ok := f.reader.ChannelIndexRange(ch.ChannelID); !ok || coverage.End <= startIndex {
 			continue
 		}
 		decoded, err := f.reader.ReadChannelChunksByIndex(ch.ChannelID, startIndex, endIndex)
 		if err != nil {
 			return nil, err
 		}
-		for _, chunk := range decoded {
-			count := domain.ColumnChunkCount(chunk)
-			chunkEnd := chunk.StartIndex + uint64(count)
-			if count == 0 || chunkEnd <= startIndex || chunk.StartIndex >= endIndex {
-				continue
-			}
-			from, to := 0, count
-			if chunk.StartIndex < startIndex {
-				from = int(startIndex - chunk.StartIndex)
-			}
-			if chunkEnd > endIndex {
-				to -= int(chunkEnd - endIndex)
-			}
-			part := sliceColumnChunk(chunk, from, to)
-			part.StartIndex = chunk.StartIndex + uint64(from)
-			chunks = append(chunks, part)
-		}
+		chunks = append(chunks, decoded...)
 	}
 	switch ch.DataType {
 	case domain.DataTypeADC_RAW_INT16:
-		return mergeIndexed[int16](ch, chunks, func(c domain.ColumnChunk) []int16 { return c.Samples }, func(c *domain.ColumnChunk, v []int16) { c.Samples = v }), nil
+		return mergeSpans[int16](ch, chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples }, func(c *domain.ColumnChunk, v []int16) { c.Samples = v }), nil
 	case domain.DataTypeADC_RAW_INT24:
-		return mergeIndexed[int32](ch, chunks, func(c domain.ColumnChunk) []int32 { return c.Samples24 }, func(c *domain.ColumnChunk, v []int32) { c.Samples24 = v }), nil
+		return mergeSpans[int32](ch, chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int32 { return c.Samples24 }, func(c *domain.ColumnChunk, v []int32) { c.Samples24 = v }), nil
 	case domain.DataTypeFLOAT32:
-		return mergeIndexed[float32](ch, chunks, func(c domain.ColumnChunk) []float32 { return c.Float32 }, func(c *domain.ColumnChunk, v []float32) { c.Float32 = v }), nil
+		return mergeSpans[float32](ch, chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float32 { return c.Float32 }, func(c *domain.ColumnChunk, v []float32) { c.Float32 = v }), nil
 	case domain.DataTypeFLOAT64:
-		return mergeIndexed[float64](ch, chunks, func(c domain.ColumnChunk) []float64 { return c.Float64 }, func(c *domain.ColumnChunk, v []float64) { c.Float64 = v }), nil
+		return mergeSpans[float64](ch, chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float64 { return c.Float64 }, func(c *domain.ColumnChunk, v []float64) { c.Float64 = v }), nil
 	case domain.DataTypeINT64:
-		return mergeIndexed[int64](ch, chunks, func(c domain.ColumnChunk) []int64 { return c.Int64 }, func(c *domain.ColumnChunk, v []int64) { c.Int64 = v }), nil
+		return mergeSpans[int64](ch, chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 }, func(c *domain.ColumnChunk, v []int64) { c.Int64 = v }), nil
 	default:
 		return nil, fmt.Errorf("unsupported channel data type %d", ch.DataType)
 	}
 }
 
-func mergeIndexed[T any](ch domain.ChannelDef, chunks []domain.ColumnChunk, values func(domain.ColumnChunk) []T, set func(*domain.ColumnChunk, []T)) []domain.ColumnChunk {
-	indexed := make(map[uint64]T)
-	for _, chunk := range chunks { // files/chunks are oldest to newest: later values win
-		for i, value := range values(chunk) {
-			indexed[chunk.StartIndex+uint64(i)] = value
-		}
-	}
-	indices := make([]uint64, 0, len(indexed))
-	for index := range indexed {
-		indices = append(indices, index)
-	}
-	sort.Slice(indices, func(i, j int) bool { return indices[i] < indices[j] })
-	var out []domain.ColumnChunk
-	for i := 0; i < len(indices); {
-		end := i + 1
-		for end < len(indices) && indices[end] == indices[end-1]+1 {
-			end++
-		}
-		run := domain.ColumnChunk{ChannelID: ch.ChannelID, DataType: ch.DataType, StartIndex: indices[i]}
-		runValues := make([]T, end-i)
-		for j := i; j < end; j++ {
-			runValues[j-i] = indexed[indices[j]]
-		}
-		set(&run, runValues)
+func mergeSpans[T any](ch domain.ChannelDef, chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T, set func(*domain.ColumnChunk, []T)) []domain.ColumnChunk {
+	spans := query.MergeChunkSpans(chunks, startIndex, endIndex, values)
+	out := make([]domain.ColumnChunk, 0, len(spans))
+	for _, span := range spans {
+		run := domain.ColumnChunk{ChannelID: ch.ChannelID, DataType: ch.DataType, StartIndex: span.StartIndex}
+		set(&run, span.Values)
 		out = append(out, run)
-		i = end
 	}
 	return out
 }

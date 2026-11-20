@@ -104,3 +104,19 @@ func TestNewStoreInitializesSchema(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, count)
 }
+
+func TestFileOrderingUsesManifestIndex(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqliteinfra.Open(ctx, filepath.Join(t.TempDir(), "meta.db"), sqliteinfra.Options{})
+	require.NoError(t, err)
+	defer db.Close()
+	require.NoError(t, initializeSchema(ctx, db))
+
+	var detail string
+	var id, parent, unused int
+	err = db.QueryRowContext(ctx, `EXPLAIN QUERY PLAN
+		SELECT file_path, shard_id FROM study_sstable_files WHERE study_id = ?
+		ORDER BY max_write_sequence, created_at, file_path`, "study").Scan(&id, &parent, &unused, &detail)
+	require.NoError(t, err)
+	assert.Contains(t, detail, "idx_study_sstable_files_study_sequence")
+}

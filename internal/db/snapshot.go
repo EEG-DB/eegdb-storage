@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/eegdb/eegdb-storage/internal/query"
 )
 
 // ChannelSignalSnapshot contains one channel's samples with gaps preserved.
@@ -73,15 +74,15 @@ func (db *Database) QueryStudySignalSnapshot(ctx context.Context, studyID string
 		entry := ChannelSignalSnapshot{ChannelID: channel.ChannelID, DataType: dataType}
 		switch dataType {
 		case domain.DataTypeADC_RAW_INT16:
-			entry.Int16 = mergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples })
+			entry.Int16 = query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples })
 		case domain.DataTypeADC_RAW_INT24:
-			entry.Int24 = mergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int32 { return c.Samples24 })
+			entry.Int24 = query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int32 { return c.Samples24 })
 		case domain.DataTypeFLOAT32:
-			entry.Float32 = mergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float32 { return c.Float32 })
+			entry.Float32 = query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float32 { return c.Float32 })
 		case domain.DataTypeFLOAT64:
-			entry.Float64 = mergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float64 { return c.Float64 })
+			entry.Float64 = query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float64 { return c.Float64 })
 		case domain.DataTypeINT64:
-			entry.Int64 = mergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 })
+			entry.Int64 = query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 })
 		default:
 			return nil, fmt.Errorf("channel %d has unsupported signal data type %d", channel.ChannelID, channel.DataType)
 		}
