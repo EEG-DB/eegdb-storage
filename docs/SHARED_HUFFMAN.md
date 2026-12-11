@@ -55,4 +55,4 @@ unstoppable 1,780,303 B. Every decoded chunk and selected ranges were compared.
 Model usage is committed after bundle selection, so models for chunks replaced
 by bundles are omitted from the final dictionary.
 See codec `docs/SHARED_HUFFMAN.md` for the SHF1 wire specification and
-the codec repository's archived [selection experiments](https://github.com/eegdb/eegdb-codec/blob/main/docs/archive/SHARED_HUFFMAN_RESULTS.md) for benchmarks and comparison caveats.
+the codec repository's archived [selection experiments](https://github.com/eegdb/eegdb-codec/blob/main/docs/EXPERIMENTS.md) for benchmarks and comparison caveats.

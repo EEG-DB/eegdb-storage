@@ -1,24 +1,8 @@
-# EDF Compression Benchmark
+# 存储压缩基准
 
-Date: 2026-07-01
+本页包含逐模式导入对照和整文件压缩对照。记录输入来源、哈希、代码提交、机器配置和计时范围，按同一录音比较结果。
 
-本文记录一次固定数据集上的 EDF 压缩实测，用于比较 codec 模式，不代表所有 EEG 数据的通用结论。日期、输入文件和命令均保留，便于后续复现和横向比较。
-
-## Input
-
-### 中文说明
-
-输入是约 513 MB 的 Biosig/Biosemi EDF/BDF 数据，输出写入临时目录。源文件路径是运行基准时的本机路径，并不是仓库内 fixture。
-
-- Historical input: one privately held PSG EDF recording.
-- Source format: Biosig/Biosemi EDF/BDF data
-- Source size: `513,318,766 bytes` (`513.32 MB`)
-- Import block duration: `10000 ms`
-- Output directory: `/tmp/eegdb-compression-psg`
-
-## Command
-
-### 中文说明
+## 导入模式对照
 
 下面命令用 10 秒 block 分别运行各压缩模式，并保留生成的 EDB 文件以便检查体积和算法分布。
 
@@ -47,11 +31,39 @@ go run ./cmd/compare-compression \
 `Algorithms` 工作表按输入、模式和 wire code 记录 chunk 数量及占比。数值和百分比
 保留为 Excel 数值类型，可直接筛选、汇总和绘图。
 
-## Historical results
+
+## 整文件与一分钟窗口对照
+
+The benchmark compares 60-second EEGDB `balanced` and `smallest` (`best`) imports
+with whole-file and independent one-minute Zstd, Gzip, and LZ4 compression.
+It also measures each eligible lossless signal codec candidate over the full
+recording and independent 60-second signal windows. Candidate sizes retain the
+source header and annotations and add estimated framing; they are not EDB files.
+
+Run once per recording, using a separate output directory for each file:
+
+```bash
+python3 scripts/benchmark_edf_comparison.py /path/to/recording.edf \
+  --output benchmark-results/run/recording
+```
+
+After running every input in a directory, measure process resources and write
+the aggregate summary:
+
+```bash
+python3 scripts/benchmark_resources.py /path/to/recordings benchmark-results/run
+python3 scripts/summarize_benchmark.py benchmark-results/run
+```
+
+`summary.md` reports medians and ranges across recordings. Individual files
+retain `comparison.json` and `candidates.json`; `resources/resource-results.csv`
+contains each process measurement. The resource pass runs compiled binaries
+individually and measures wall time, user plus system CPU time, and peak RSS.
+Candidate process memory includes parsing the whole input into memory. Results
+from a single run are descriptive; repeat measurements for timing conclusions.
+## 历史 PSG 结果（2026-07-01）
 
 These measurements describe the historical `best` implementation and a single PSG recording. Current builds expose `smallest`. Re-run the command above with a recorded revision, input provenance, and machine configuration to obtain comparable results.
-
-### 中文说明
 
 结果同时比较最终 EDB 与源文件之比、压缩 payload 与原始采样之比及导入耗时。`best` 体积最小但明显更慢；`zstd` 在该数据集上是更均衡的选择。
 
@@ -63,9 +75,7 @@ These measurements describe the historical `best` implementation and a single PS
 | `lz4` | `183.66 MB` | `35.78%` | `35.54%` | `38.55s` | Fastest import among completed fixed codecs |
 | `wavpack` | `239.85 MB` | `46.72%` | `46.58%` | `61.82s` | Weak compression on this PSG file |
 
-## Best Mode Details
-
-### 中文说明
+### 历史 best 模式分布
 
 Best 模式会为不同 chunk 尝试多个候选并选择最短 payload，因此同一 EDB 文件内会出现多种算法。下表展示该次运行的实际选择分布。
 
@@ -89,15 +99,3 @@ Algorithm distribution:
 | `flac` (`0x12`) | `5,034` |
 | `lz4` (`0x10`) | `557` |
 | `delta` (`0x01`) | `501` |
-
-## Takeaways
-
-### 中文说明
-
-- 存储空间优先时可选择 `best`，但需要接受更长的导入时间。
-- 导入速度和压缩率需要平衡时，该数据集上推荐 `zstd`。
-- 算法效果依赖信号特征，WavPack 在本次 PSG 数据表现较弱，不应据此推断所有数据集。
-
-- Use `best` when storage size matters more than import time. It compressed this EDF to about `30.39%` of the original file size.
-- Use `zstd` as the practical default when import speed matters. It was only `17.57 MB` larger than `best`, while finishing much faster.
-- Avoid `wavpack` for this kind of PSG input unless later datasets show a different pattern.
