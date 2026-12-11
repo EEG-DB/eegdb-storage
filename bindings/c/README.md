@@ -5,7 +5,7 @@ opaque client handle, typed sample buffers, JSON-based metadata and event
 operations, and one allocator-release function for returned strings, errors,
 and read buffers.
 
-Build on Linux with Go, GCC, and CGO enabled:
+Build from the repository root with Go 1.25, CGO, and a C compiler. The script supports Linux and macOS:
 
 ```sh
 ./scripts/build_c_sdk.sh
@@ -14,11 +14,11 @@ Build on Linux with Go, GCC, and CGO enabled:
 The build writes these files to `dist/c/`:
 
 - `eegdb_storage.h`: C SDK declarations.
-- `libeegdb-storage-c.so`: C convenience wrapper.
-- `libeegdb-storage.so` and `libeegdb-storage.h`: native library and generated
-  low-level ABI header.
+- `libeegdb-storage-c` and `libeegdb-storage`: wrapper and native library, with `.so` on Linux or `.dylib` on macOS.
+- `libeegdb-storage.h`: generated low-level ABI header.
+- `LICENSE` and third-party license texts for WavPack and EDFlib.
 
-Build and run the example:
+Build and run the example on Linux:
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror \
@@ -70,9 +70,10 @@ target_link_libraries(my_app PRIVATE eegdb::storage-c)
 ```
 
 Run the C SDK smoke and integration checks with `./scripts/test_c_sdk.sh`.
-They cover invalid-handle errors, concurrent calls on a live client, empty
+It generates a synthetic fixture unless `EEGDB_REAL_EDF` points to an existing
+recording. The checks cover invalid-handle errors, concurrent calls on a live client, empty
 half-open reads, typed write/read roundtrips, repeated close, direct `.edb`
 reads, CMake installation, and `pkg-config` consumption.
 
-Keep both shared libraries beside each other at runtime. The current packaging
-script targets Ubuntu/Linux; it does not create Windows or macOS artifacts.
+Keep both shared libraries beside each other at runtime. On macOS, use
+`-Wl,-rpath,@loader_path` in place of the Linux example’s `$ORIGIN` flag.

@@ -4,20 +4,38 @@
 
 ## 快速使用
 
+需要 Go 1.25 和支持 CGO 的 C 编译器。以下命令在一个新的 Go 项目目录中执行。Windows 上请在对应的 Go/CGO 工具链环境中运行。
+
+```bash
+go mod init example.com/eegdb-storage-demo
+go get github.com/eegdb/eegdb-storage
+```
+
+把以下代码保存为 `main.go`，再运行 `CGO_ENABLED=1 go run .`。示例使用一个临时数据库目录，关闭并重新打开后应输出 `[1 2 3]`。
+
 ```go
 package main
 
 import (
     "context"
     "log"
+    "os"
+
     storage "github.com/eegdb/eegdb-storage"
 )
 
 func main() {
     ctx := context.Background()
-    store, err := storage.Open("./recording-db")
-    if err != nil { log.Fatal(err) }
-    defer store.Close()
+    dir, err := os.MkdirTemp("", "eegdb-storage-demo-")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer os.RemoveAll(dir)
+
+    store, err := storage.Open(dir)
+    if err != nil {
+        log.Fatal(err)
+    }
 
     study := &storage.Study{
         StudyID: "recording-1", Name: "Recording 1",
@@ -26,13 +44,33 @@ func main() {
             DataType: storage.DataTypeADC_RAW_INT16,
         }},
     }
-    if err := store.CreateStudy(ctx, study); err != nil { log.Fatal(err) }
+    if err := store.CreateStudy(ctx, study); err != nil {
+        log.Fatal(err)
+    }
     batch, err := storage.NewSampleBatch(storage.DataTypeADC_RAW_INT16, []int16{1, 2, 3})
-    if err != nil { log.Fatal(err) }
-    if _, err := store.WriteContinuousBatch(ctx, study.StudyID, 0, 0, batch); err != nil { log.Fatal(err) }
-    if err := store.Flush(ctx, study.StudyID); err != nil { log.Fatal(err) }
+    if err != nil {
+        log.Fatal(err)
+    }
+    if _, err := store.WriteContinuousBatch(ctx, study.StudyID, 0, 0, batch); err != nil {
+        log.Fatal(err)
+    }
+    if err := store.Flush(ctx, study.StudyID); err != nil {
+        log.Fatal(err)
+    }
+    if err := store.Close(); err != nil {
+        log.Fatal(err)
+    }
+
+    store, err = storage.Open(dir)
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer store.Close()
+
     values, err := store.ReadInt16ByIndex(ctx, study.StudyID, 0, 0, 3)
-    if err != nil { log.Fatal(err) }
+    if err != nil {
+        log.Fatal(err)
+    }
     log.Println(values)
 }
 ```
@@ -52,7 +90,7 @@ Go Store API / bindings/native（C ABI）
     └── internal/coldstorage、maintenance（冷存储和检查）
 ```
 
-`internal/domain` 定义领域数据类型；`internal/storage` 保存内部记录模型。外部 Go 程序只导入模块根目录。压缩使用版本化 `eegdb-codec` 模块。语言绑定的具体调用见 [C SDK](bindings/c/README.md)、[Python](bindings/python/README.md) 及 `bindings/dotnet/`。
+`internal/domain` 定义领域数据类型；`internal/storage` 保存内部记录模型。外部 Go 程序只导入模块根目录。压缩使用版本化 `eegdb-codec` 模块。语言绑定见 [C SDK](bindings/c/README.md)、[Python](bindings/python/README.md) 和 [.NET](bindings/dotnet/README.md)。
 
 ## 磁盘存储结构
 
@@ -78,3 +116,5 @@ SQLite 表保存 Study、属性、通道、事件、SSTable 引用、源文件�
 并发和读取可见性见 [docs/CONCURRENCY.md](docs/CONCURRENCY.md)。构建语言绑定可运行 `./scripts/build_c_sdk.sh` 或 `./scripts/build_python_wheel.sh`。
 
 压缩基准工具位于 `cmd/compare-compression`，从本模块运行：`go run ./cmd/compare-compression [flags] FILE.edf|FILE.bdf`。详细用法见 [压缩基准说明](docs/EDF_COMPRESSION_BENCHMARK.md)。
+
+更多文档见 [文档索引](docs/README.md)。

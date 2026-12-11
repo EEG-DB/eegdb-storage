@@ -35,7 +35,10 @@ type Writer struct {
 	lossyParams                   eegcodec.LossyParams
 	segmentDurationSec            float64
 	adaptiveSelector              *eegcodec.AdaptiveSelector
+	bundleHistory                 map[bundleHistoryKey]bundleObservation
 	chunkAdaptiveSelectors        map[uint16]*lockedAdaptiveSelector
+	columnarFrameDurationSec      float64
+	columnarBitPlanes             bool
 	sharedHuffmanFrameDurationSec float64
 	sharedHuffmanModels           map[uint16]sharedHuffmanModelEntry
 	sharedHuffmanModelsMu         sync.Mutex
@@ -172,6 +175,7 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 	blockOffset := w.currentOffset
 	numChunks := uint32(len(chunks))
 
+	priorBundleHistory := w.bundleHistory
 	blockData, hasBundle, err := w.assembleBlockData(windowStartOffsetUS, chunks)
 	if err != nil {
 		return fmt.Errorf("assemble block: %w", err)
@@ -193,6 +197,7 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 
 	// Write block
 	if _, err := w.file.Write(blockData); err != nil {
+		w.bundleHistory = priorBundleHistory
 		writerLogger.Error("write block failed", "window_start_offset_us", windowStartOffsetUS, "err", err)
 		return fmt.Errorf("write block: %w", err)
 	}
@@ -281,6 +286,15 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 	)
 	if err != nil {
 		return nil, nil, eegcodec.AdaptiveProfile{}, err
+	}
+	if w.columnarFrameDurationSec > 0 {
+		candidate, candidateErr := w.tryColumnar(chunk)
+		if candidateErr != nil {
+			return nil, nil, eegcodec.AdaptiveProfile{}, candidateErr
+		}
+		if candidate != nil && len(candidate) < len(compressed) {
+			compressed, algo = candidate, wire.AlgoColumnar
+		}
 	}
 	if w.sharedHuffmanFrameDurationSec > 0 {
 		candidate, candidateAlgo, encodeErr := w.trySharedHuffman(chunk)

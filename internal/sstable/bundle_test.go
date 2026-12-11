@@ -2,6 +2,7 @@ package sstable
 
 import (
 	"math"
+	"math/rand"
 	"path/filepath"
 	"testing"
 
@@ -237,4 +238,82 @@ func TestWriterBestFallsBackWhenBundleMetadataExceedsSpaceBudget(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, cachedBundle)
 	require.Equal(t, explored, cached)
+}
+
+func TestWriterReusesStrongBundleAndAuditsAfterSignalChange(t *testing.T) {
+	const sampleCount, channelCount = 500, 12
+	random := rand.New(rand.NewSource(19))
+	base := make([]int16, sampleCount)
+	for i := range base {
+		base[i] = int16(random.Intn(4000) - 2000)
+	}
+	channels := make([]domain.ChannelDef, channelCount+1)
+	chunks := make([]domain.ColumnChunk, len(channels))
+	for c := 0; c < channelCount; c++ {
+		channels[c] = domain.ChannelDef{ChannelID: uint16(c), SampleRate: 500, DataType: domain.DataTypeADC_RAW_INT16}
+		values := make([]int16, len(base))
+		for i := range values {
+			values[i] = base[i] + int16((i+c)%5+c*8)
+		}
+		chunks[c] = domain.ColumnChunk{ChannelID: uint16(c), DataType: domain.DataTypeADC_RAW_INT16, Samples: values}
+	}
+	// A differently typed channel still takes the independent path when all
+	// the PCM channels can reuse their bundle.
+	channels[channelCount] = domain.ChannelDef{ChannelID: channelCount, SampleRate: 1, DataType: domain.DataTypeINT64}
+	chunks[channelCount] = domain.ColumnChunk{ChannelID: channelCount, DataType: domain.DataTypeINT64, Int64: []int64{91}}
+
+	path := filepath.Join(t.TempDir(), "bundle-audit.edb")
+	w, err := NewWriterWithCodec(path, 1000, eegcodec.BlockCodecBalanced)
+	require.NoError(t, err)
+	defer w.Close()
+	require.NoError(t, w.WriteChannelDirectory(channels))
+	groups := w.planBundleGroups(chunks)
+	require.Len(t, groups, 1)
+	key := groups[0].key
+
+	const auditBlock = bundleWinsRequired + bundleAuditInterval
+	write := func(block int) {
+		t.Helper()
+		for i := 0; i < channelCount; i++ {
+			chunks[i].StartIndex = uint64(block * sampleCount)
+		}
+		chunks[channelCount].StartIndex = uint64(block)
+		require.NoError(t, w.WriteBlock(int64(block)*1_000_000, chunks))
+	}
+	firstSamples := append([]int16(nil), chunks[0].Samples...)
+	for block := 0; block <= auditBlock; block++ {
+		write(block)
+		state := w.bundleHistory[key]
+		require.Equal(t, uint8(min(block+1, bundleWinsRequired)), state.wins)
+		if block < bundleWinsRequired || block == auditBlock {
+			require.Zero(t, state.unchecked)
+		} else {
+			require.Equal(t, uint8(block-bundleWinsRequired+1), state.unchecked)
+		}
+	}
+
+	for c := 0; c < channelCount; c++ {
+		for i := range chunks[c].Samples {
+			chunks[c].Samples[i] = int16(random.Intn(65536) - 32768)
+		}
+	}
+	write(auditBlock + 1)
+	require.Zero(t, w.bundleHistory[key].unchecked)
+	require.Zero(t, w.bundleHistory[key].reuseBudget())
+	require.NoError(t, w.Close())
+
+	reader, err := NewReader(path)
+	require.NoError(t, err)
+	defer reader.Close()
+	reusedStart := uint64(bundleWinsRequired * sampleCount)
+	part, err := reader.ReadChannelByIndex(0, reusedStart+15, reusedStart+150)
+	require.NoError(t, err)
+	assert.Equal(t, firstSamples[15:150], part)
+	changedStart := uint64((auditBlock + 1) * sampleCount)
+	part, err = reader.ReadChannelByIndex(0, changedStart+15, changedStart+150)
+	require.NoError(t, err)
+	assert.Equal(t, chunks[0].Samples[15:150], part)
+	independent, err := reader.ReadChannelInt64ByIndex(channelCount, bundleWinsRequired, bundleWinsRequired+1)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{91}, independent)
 }

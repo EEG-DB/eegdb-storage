@@ -6,6 +6,11 @@ __pycache__/
 *.dylib
 *.dll
 dist/c/
+/dist/python/
 build/c/
 build/c-stage/
 benchmark-results/
+
+# Local multi-module codec/storage development workspace.
+/go.work
+/go.work.sum

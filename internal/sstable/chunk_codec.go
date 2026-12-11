@@ -179,7 +179,7 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt16Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman:
+		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
 			samples, err = eegcodec.DecodeInt16SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		case domain.CompressNone:
 			raw, err := decodeInt16Raw(compressed, n)
@@ -202,7 +202,7 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt32Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman:
+		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
 			samples, err = eegcodec.DecodeInt32SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		case domain.CompressFrameBitPack:
 			samples, err = eegcodec.FrameBitPackDecompressInt32Range(compressed, n, sampleStart, sampleEnd)

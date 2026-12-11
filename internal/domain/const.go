@@ -42,6 +42,7 @@ const (
 	CompressUVQuantize       = uint8(wire.AlgoUVQuantize)
 	CompressAdaptivePCM      = uint8(wire.AlgoAdaptivePCM)
 	CompressLPCRice          = uint8(wire.AlgoLPCRice)
+	CompressColumnar         = uint8(wire.AlgoColumnar)
 	CompressSharedHuffman    = uint8(wire.AlgoSharedHuffman)
 	CompressSharedHuffmanRef = uint8(wire.AlgoSharedHuffmanRef)
 )

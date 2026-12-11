@@ -11,9 +11,9 @@ import (
 
 // EnableSharedHuffman opts this writer into self-contained shared-model PCM
 // chunks. Call before any WriteBlock. Callers still determine block/chunk
-// boundaries: no samples are buffered across WriteBlock calls. At least four
-// frames in one channel chunk are needed to try the candidate. Reader versions
-// supporting AlgoSharedHuffman must be deployed before enabling this option.
+// boundaries: no samples are buffered across WriteBlock calls. Self-contained
+// models require four frames per chunk; dictionary-referenced chunks may contain
+// a single frame.
 func (w *Writer) EnableSharedHuffman(frameDurationSec float64) error {
 	if w.blockCount != 0 {
 		return fmt.Errorf("shared Huffman must be configured before writing blocks")
@@ -61,7 +61,7 @@ func (w *Writer) trySharedHuffman(chunk domain.ColumnChunk) ([]byte, wire.Algo, 
 		return nil, 0, nil
 	}
 	count := domain.ColumnChunkCount(chunk)
-	if count < int(frame)*4 || count > 1<<20 {
+	if count < 1 || count > 1<<20 {
 		return nil, 0, nil
 	}
 	options := eegcodec.SharedHuffmanOptions{FrameSamples: int(frame), SampleRate: rate, SegmentDurationSec: w.segmentDurationSec, BlockCodec: w.blockCodec}

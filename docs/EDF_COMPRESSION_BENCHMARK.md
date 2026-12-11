@@ -10,7 +10,7 @@ Date: 2026-07-01
 
 输入是约 513 MB 的 Biosig/Biosemi EDF/BDF 数据，输出写入临时目录。源文件路径是运行基准时的本机路径，并不是仓库内 fixture。
 
-- Source file: `/mnt/d/psg.edf`
+- Historical input: one privately held PSG EDF recording.
 - Source format: Biosig/Biosemi EDF/BDF data
 - Source size: `513,318,766 bytes` (`513.32 MB`)
 - Import block duration: `10000 ms`
@@ -27,7 +27,7 @@ GOCACHE=/tmp/eegdb-gocache go run ./cmd/compare-compression \
   -block-ms 10000 \
   -keep \
   -tmp /tmp/eegdb-compression-psg \
-  /mnt/d/psg.edf
+  /path/to/recording.edf
 ```
 
 每次命令成功执行后都会生成一份 Excel 工作簿。命令可接受一个或多个 EDF/BDF；
@@ -47,7 +47,9 @@ go run ./cmd/compare-compression \
 `Algorithms` 工作表按输入、模式和 wire code 记录 chunk 数量及占比。数值和百分比
 保留为 Excel 数值类型，可直接筛选、汇总和绘图。
 
-## Results
+## Historical results
+
+These measurements describe the historical `best` implementation and a single PSG recording. Current builds expose `smallest`. Re-run the command above with a recorded revision, input provenance, and machine configuration to obtain comparable results.
 
 ### 中文说明
 

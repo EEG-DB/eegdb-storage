@@ -354,3 +354,32 @@ func TestCompactArchiveSharedHuffmanRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, values[mid-50:mid+50], got)
 }
+
+func TestCompactArchiveIndependentFramesAcrossOutputSplits(t *testing.T) {
+	root := t.TempDir()
+	channels := []domain.ChannelDef{{ChannelID: 0, SampleRate: 160, DataType: domain.DataTypeADC_RAW_INT16}}
+	random := rand.New(rand.NewSource(29))
+	values := make([]int16, 96*160)
+	for i := range values {
+		values[i] = int16(random.Intn(32)*397 - 6000)
+	}
+	middle := len(values) / 2
+	a := writeInt16Table(t, root, "a.edb", channels, 0, values[:middle])
+	b := writeInt16Table(t, root, "b.edb", channels, uint64(middle), values[middle:])
+	study := &storage.StudyRecord{Study: &domain.Study{StudyID: "shared-splits", Channels: channels}, SSTableFiles: []domain.SSTableRef{tableRefWithSequence(a, 1, 0, uint64(middle), time.Unix(1, 0), 1), tableRefWithSequence(b, 1, uint64(middle), uint64(len(values)), time.Unix(2, 0), 2)}}
+	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 1024, 1, ArchiveOptions{WindowDurationMs: 16000, SharedHuffman: true, HuffmanFrameDurationSec: 1, ModelTrainingDurationSec: 16, Columnar: true, ColumnarFrameDurationSec: 1})
+	require.NoError(t, err)
+	require.Greater(t, len(result.NewRefs), 1)
+	next := uint64(0)
+	for _, ref := range result.NewRefs {
+		require.Equal(t, next, ref.IndexRange.Start)
+		reader, err := sstable.NewReader(ref.FilePath)
+		require.NoError(t, err)
+		got, err := reader.ReadChannelByIndex(0, ref.IndexRange.Start, ref.IndexRange.End)
+		require.NoError(t, err)
+		require.Equal(t, values[ref.IndexRange.Start:ref.IndexRange.End], got)
+		require.NoError(t, reader.Close())
+		next = ref.IndexRange.End
+	}
+	require.Equal(t, uint64(len(values)), next)
+}

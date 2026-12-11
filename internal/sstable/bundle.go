@@ -77,10 +77,56 @@ type bundleMemberRef struct {
 }
 
 func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.ColumnChunk) ([]byte, bool, error) {
+	groups := w.planBundleGroups(chunks)
+	var bundles []selectedBundle
+	bundleMembers := make(map[int]bundleMemberRef)
+	addBundle := func(group []int, selected eegcodec.BundleEncoding) {
+		bundleIndex := len(bundles)
+		bundles = append(bundles, selectedBundle{payload: selected.Payload, algo: selected.Algo})
+		for memberIndex, chunkIndex := range group {
+			bundleMembers[chunkIndex] = bundleMemberRef{bundleIndex: bundleIndex, memberIndex: memberIndex}
+		}
+	}
+
+	var nextHistory map[bundleHistoryKey]bundleObservation
+	if w.adaptiveSelector != nil && w.sharedHuffmanFrameDurationSec == 0 && w.columnarFrameDurationSec == 0 && len(groups) > 0 {
+		nextHistory = make(map[bundleHistoryKey]bundleObservation, len(groups))
+		for i := range groups {
+			group := &groups[i]
+			prior := w.bundleHistory[group.key]
+			budget := prior.reuseBudget()
+			if budget == 0 {
+				continue
+			}
+			result, decided, err := group.tryCached(w.adaptiveSelector, budget)
+			if err == nil && decided && result.Used && result.Algo == prior.algo && group.encodedBytes(result) < budget {
+				addBundle(group.indices, result)
+				group.reused = true
+				prior.unchecked++
+				nextHistory[group.key] = prior
+			} else {
+				group.retryComparison = true
+			}
+		}
+	}
+
 	separate := make([]encodedChunkResult, len(chunks))
-	if err := encodeSeparateChunks(len(chunks), func(index int) error {
-		chunk := chunks[index]
-		hdr, data, profile, err := w.encodeChunk(chunk, windowStartOffsetUS)
+	count := len(chunks)
+	var independent []int
+	if len(bundleMembers) > 0 {
+		independent = make([]int, 0, count-len(bundleMembers))
+		for index := range chunks {
+			if _, bundled := bundleMembers[index]; !bundled {
+				independent = append(independent, index)
+			}
+		}
+		count = len(independent)
+	}
+	if err := encodeSeparateChunks(count, func(index int) error {
+		if independent != nil {
+			index = independent[index]
+		}
+		hdr, data, profile, err := w.encodeChunk(chunks[index], windowStartOffsetUS)
 		if err != nil {
 			return err
 		}
@@ -95,71 +141,42 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		return nil, false, err
 	}
 
-	var bundles []selectedBundle
-	bundleMembers := make(map[int]bundleMemberRef)
-	if w.lossyCodec == eegcodec.LossyCodecNone && bundleCodecEnabled(w.blockCodec) {
-		for _, group := range w.bundleEligibleGroups(chunks) {
-			ids := make([]uint16, len(group))
-			var best eegcodec.BundleEncoding
-			var decided bool
-			var err error
-			first := chunks[group[0]]
-			rate := w.sampleRateForChannel(first.ChannelID)
-			maxEncodedBytes := 0
-			for _, index := range group {
-				maxEncodedBytes += len(separate[index].data)
-			}
-			if maxEncodedBytes <= len(group)*eegcodec.BundleChannelDescSize {
+	for _, group := range groups {
+		if group.reused {
+			continue
+		}
+		if w.columnarFrameDurationSec > 0 {
+			group = group.withoutDiscreteMembers(separate)
+			if len(group.indices) < 2 {
 				continue
 			}
-			switch first.DataType {
-			case domain.DataTypeADC_RAW_INT16:
-				values := make([][]int16, len(group))
-				profiles := make([]eegcodec.AdaptiveProfile, len(group))
-				for i, index := range group {
-					ids[i], values[i] = chunks[index].ChannelID, chunks[index].Samples
+		}
+		budget := 0
+		for _, index := range group.indices {
+			budget += len(separate[index].data)
+		}
+		if budget <= len(group.indices)*eegcodec.BundleChannelDescSize {
+			continue
+		}
+		prior := w.bundleHistory[group.key]
+		audit := group.retryComparison || prior.unchecked > 0
+		selected, err := group.selectWithReference(w, separate, budget, audit)
+		if err != nil {
+			return nil, false, err
+		}
+		if selected.Used {
+			addBundle(group.indices, selected)
+			if nextHistory != nil {
+				if group.retryComparison {
+					prior = bundleObservation{}
 				}
-				if eegcodec.IsAdaptiveBlockCodec(w.blockCodec) {
-					for i, index := range group {
-						profiles[i] = separate[index].profile
-					}
-					best, decided, err = w.adaptiveSelector.TryCachedBundleInt16WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
-					if err == nil && !decided {
-						best, err = w.adaptiveSelector.ExploreBundleInt16WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
-					}
-				} else {
-					best, err = eegcodec.EncodeAdaptiveBundleInt16(values, ids, rate, w.blockCodec, 0, false, maxEncodedBytes)
-				}
-			case domain.DataTypeADC_RAW_INT24:
-				values := make([][]int32, len(group))
-				profiles := make([]eegcodec.AdaptiveProfile, len(group))
-				for i, index := range group {
-					ids[i], values[i] = chunks[index].ChannelID, chunks[index].Samples24
-				}
-				if eegcodec.IsAdaptiveBlockCodec(w.blockCodec) {
-					for i, index := range group {
-						profiles[i] = separate[index].profile
-					}
-					best, decided, err = w.adaptiveSelector.TryCachedBundleInt24WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
-					if err == nil && !decided {
-						best, err = w.adaptiveSelector.ExploreBundleInt24WithProfiles(ids, values, profiles, rate, maxEncodedBytes)
-					}
-				} else {
-					best, err = eegcodec.EncodeAdaptiveBundleInt24(values, ids, rate, w.blockCodec, 0, false, maxEncodedBytes)
-				}
-			}
-			if err != nil {
-				return nil, false, err
-			}
-			if best.Used {
-				bundleIndex := len(bundles)
-				bundles = append(bundles, selectedBundle{payload: best.Payload, algo: best.Algo})
-				for memberIndex, chunkIndex := range group {
-					bundleMembers[chunkIndex] = bundleMemberRef{bundleIndex: bundleIndex, memberIndex: memberIndex}
+				if observation := prior.confirm(selected.Algo, group.encodedBytes(selected), budget); observation.wins > 0 {
+					nextHistory[group.key] = observation
 				}
 			}
 		}
 	}
+
 	bitmapBytes := (len(w.channels) + 7) / 8
 	bundleOffsets := make([]uint32, len(bundles))
 	nextBundleOffset := BlockHeaderSize + bitmapBytes
@@ -223,6 +240,7 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		}
 	}
 
+	w.bundleHistory = nextHistory
 	return body, len(bundles) > 0, nil
 }
 

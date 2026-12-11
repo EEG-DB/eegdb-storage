@@ -34,8 +34,13 @@ type Result struct {
 }
 
 type ArchiveOptions struct {
-	WindowDurationMs uint32
-	SharedHuffman    bool
+	WindowDurationMs         uint32
+	SharedHuffman            bool
+	HuffmanFrameDurationSec  float64
+	ModelTrainingDurationSec float64
+	Columnar                 bool
+	ColumnarBitPlanes        bool
+	ColumnarFrameDurationSec float64
 }
 
 // CompactStudyL0Files compacts L0 and splits outputs after targetFileSize bytes.
@@ -157,8 +162,34 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 		if !eegcodec.IsAdaptiveBlockCodec(blockCodec) {
 			return Result{}, fmt.Errorf("shared Huffman archive requires an adaptive codec")
 		}
-		outputs.huffmanFrameSec = min(4, float64(windowDurationMs)/4000)
+		outputs.huffmanFrameSec = archive.HuffmanFrameDurationSec
+		if outputs.huffmanFrameSec == 0 {
+			outputs.huffmanFrameSec = min(4, float64(windowDurationMs)/4000)
+		}
+		if math.IsNaN(outputs.huffmanFrameSec) || math.IsInf(outputs.huffmanFrameSec, 0) || outputs.huffmanFrameSec <= 0 {
+			return Result{}, fmt.Errorf("invalid archive Huffman frame duration")
+		}
+		outputs.modelTrainingSec = archive.ModelTrainingDurationSec
+		if outputs.modelTrainingSec == 0 {
+			outputs.modelTrainingSec = 16
+		}
+		if math.IsNaN(outputs.modelTrainingSec) || math.IsInf(outputs.modelTrainingSec, 0) || outputs.modelTrainingSec <= 0 || outputs.modelTrainingSec > 60 {
+			return Result{}, fmt.Errorf("invalid archive model training duration")
+		}
 		outputs.huffmanModels = make(map[uint16]*eegcodec.SharedHuffmanModel)
+	}
+	if archive.Columnar {
+		if !eegcodec.IsAdaptiveBlockCodec(blockCodec) {
+			return Result{}, fmt.Errorf("columnar archive requires adaptive codec")
+		}
+		outputs.columnarFrameSec = archive.ColumnarFrameDurationSec
+		if outputs.columnarFrameSec == 0 {
+			outputs.columnarFrameSec = 1
+		}
+		if math.IsNaN(outputs.columnarFrameSec) || math.IsInf(outputs.columnarFrameSec, 0) || outputs.columnarFrameSec <= 0 {
+			return Result{}, fmt.Errorf("invalid archive columnar frame duration")
+		}
+		outputs.columnarBitPlanes = archive.ColumnarBitPlanes
 	}
 	defer func() {
 		if outputs.failed {
@@ -201,9 +232,9 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 			windowStarts = append(windowStarts, windowStartUS)
 		}
 		sort.Slice(windowStarts, func(i, j int) bool { return windowStarts[i] < windowStarts[j] })
-		for _, windowStartUS := range windowStarts {
+		for windowIndex, windowStartUS := range windowStarts {
 			if outputs.writer == nil && archive.SharedHuffman {
-				if err := outputs.trainHuffmanModels(chunkMap[windowStartUS]); err != nil {
+				if err := outputs.trainWindowModels(chunkMap, windowStarts[windowIndex:]); err != nil {
 					outputs.failed = true
 					return Result{}, err
 				}
@@ -273,6 +304,9 @@ type outputSet struct {
 	targetFileSize     int64
 	maxSequence        uint64
 	segmentDurationSec float64
+	modelTrainingSec   float64
+	columnarFrameSec   float64
+	columnarBitPlanes  bool
 	huffmanFrameSec    float64
 	huffmanModels      map[uint16]*eegcodec.SharedHuffmanModel
 	stamp              int64
@@ -331,6 +365,12 @@ func (o *outputSet) open() error {
 		return err
 	}
 	o.paths = append(o.paths, path)
+	if o.columnarFrameSec > 0 {
+		if err := writer.EnableColumnar(o.columnarFrameSec, o.columnarBitPlanes); err != nil {
+			_ = writer.Close()
+			return err
+		}
+	}
 	if o.huffmanFrameSec > 0 {
 		if err := writer.EnableSharedHuffman(o.huffmanFrameSec); err != nil {
 			_ = writer.Close()
@@ -387,6 +427,9 @@ func (o *outputSet) finalizeCurrent() error {
 		return err
 	}
 	o.writer = nil
+	if o.huffmanModels != nil {
+		o.huffmanModels = make(map[uint16]*eegcodec.SharedHuffmanModel)
+	}
 	ref := domain.SSTableRef{FilePath: path, Level: o.dstLevel, MaxWriteSequence: o.maxSequence, CreatedAt: time.Now().UTC()}
 	if info, err := os.Stat(path); err == nil {
 		ref.DataSize = info.Size()

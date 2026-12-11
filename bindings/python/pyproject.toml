@@ -9,12 +9,14 @@ description = "Embedded EEGDB storage for Python"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
+license-files = ["LICENSE", "WAVPACK-LICENSE", "GO-EDFLIB-LICENSE", "EDFLIB-LICENSE"]
 authors = [{name = "EEGDB"}]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS :: MacOS X",
 ]
 
 [tool.setuptools]

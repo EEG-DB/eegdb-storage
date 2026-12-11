@@ -90,8 +90,13 @@ func (m *Maintenance) compactStudyAtLevel(ctx context.Context, studyID string, s
 	var result compaction.Result
 	if sourceLevel >= 1 {
 		result, err = compaction.CompactArchive(study, filepath.Join(m.dataDir, "sstables"), codec, m.compactionTargetFileSize, m.segmentDurationSec, compaction.ArchiveOptions{
-			WindowDurationMs: m.compactL2WindowDurationMs,
-			SharedHuffman:    m.compactL2SharedHuffman,
+			WindowDurationMs:         m.compactL2WindowDurationMs,
+			SharedHuffman:            m.compactL2SharedHuffman,
+			HuffmanFrameDurationSec:  m.compactL2HuffmanFrameDurationSec,
+			ModelTrainingDurationSec: m.compactL2ModelTrainingDurationSec,
+			Columnar:                 m.compactL2Columnar,
+			ColumnarBitPlanes:        m.compactL2ColumnarBitPlanes,
+			ColumnarFrameDurationSec: m.compactL2ColumnarFrameDurationSec,
 		})
 	} else {
 		result, err = compaction.CompactStudyL0FilesWithSegmentDuration(study, filepath.Join(m.dataDir, "sstables"), codec, m.compactionTargetFileSize, m.segmentDurationSec)
