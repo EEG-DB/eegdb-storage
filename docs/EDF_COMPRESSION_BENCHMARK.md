@@ -1,6 +1,6 @@
 <a id="存储压缩基准"></a>
 
-# 存储压缩基准 / Storage compression base
+# 存储压缩基准 / Storage compression benchmarks
 
 本页包含逐模式导入对照和整文件压缩对照。记录输入来源、哈希、代码提交、机器配置和计时范围，按同一录音比较结果。
 
@@ -41,9 +41,9 @@ go run ./cmd/compare-compression \
 
 ## 整文件与一分钟窗口对照 / Compare whole file to one minute window
 
-该基准比较了60秒的EEGDB `balanced`和`smallest` (`best`) 进口的全文件及独立的一分钟Zstd,Gzip,以及LZ4压缩。该基准还测量了每个合格的无损失信号编码候选人在全记录和独立60秒信号窗口上的情况。候选人大小保留了源头和说明并添加了估计框架;它们不是EDB文件。
+该基准比较了60秒的EEGDB `balanced`和`smallest` 进口的全文件及独立的一分钟Zstd,Gzip,以及LZ4压缩。该基准还测量了每个合格的无损失信号编码候选人在全记录和独立60秒信号窗口上的情况。候选人大小保留了源头和说明并添加了估计框架;它们不是EDB文件。
 
-The benchmark compares 60-second EEGDB `balanced` and `smallest` (`best`) imports with whole-file and independent one-minute Zstd, Gzip, and LZ4 compression. It also measures each eligible lossless signal codec candidate over the full recording and independent 60-second signal windows. Candidate sizes retain the source header and annotations and add estimated framing; they are not EDB files.
+The benchmark compares 60-second EEGDB `balanced` and `smallest` imports with whole-file and independent one-minute Zstd, Gzip, and LZ4 compression. It also measures each eligible lossless signal codec candidate over the full recording and independent 60-second signal windows. Candidate sizes retain the source header and annotations and add estimated framing; they are not EDB files.
 
 每个记录运行一次, 使用每个文件的单独输出目录 :
 
@@ -66,51 +66,3 @@ python3 scripts/summarize_benchmark.py benchmark-results/run
 `summary.md`报告中位数和范围横跨录制. 个人文件保留了`comparison.json`和`candidates.json`; `resources/resource-results.csv`包含每个过程的测量. 资源传出会分别运行已编译的二进制,并测量墙上时间,用户加系统CPU时间,以及峰值 RSS. 候选程序内存包括解析全部输入到内存. 单跑的结果是描述性的; 重复的计时结论的测量.
 
 `summary.md` reports medians and ranges across recordings. Individual files retain `comparison.json` and `candidates.json`; `resources/resource-results.csv` contains each process measurement. The resource pass runs compiled binaries individually and measures wall time, user plus system CPU time, and peak RSS. Candidate process memory includes parsing the whole input into memory. Results from a single run are descriptive; repeat measurements for timing conclusions.
-<a id="历史-psg-结果2026-07-01"></a>
-
-## 历史 PSG 结果（2026-07-01） / Historical PSG Results (2026-07-01)
-
-这些测量方法描述了 `best` 的历史性执行和单一的 PSG 记录。 当前构建 `smallest`. 用记录的修改、输入出处和机器配置重新运行上面的命令,以获得可比较的结果。
-
-These measurements describe the historical `best` implementation and a single PSG recording. Current builds expose `smallest`. Re-run the command above with a recorded revision, input provenance, and machine configuration to obtain comparable results.
-
-结果同时比较最终 EDB 与源文件之比、压缩 payload 与原始采样之比及导入耗时。`best` 体积最小但明显更慢；`zstd` 在该数据集上是更均衡的选择。
-
-The results compare the final EDB to the source file, the compressed payload to the original sample and the time taken to import it. `best` is minimal but significantly slower; `zstd` is a more balanced choice on this data set.
-
-| Mode | EDB size | EDB/source | Payload/raw | Import time | 说明<br>Notes |
-|---|---:|---:|---:|---:|---|
-| `best` | `155.97 MB` | `30.39%` | `30.10%` | `~6m15s` | 最佳压缩比, 导入速度要慢得多<br>Best compression ratio, much slower import |
-| `zstd` | `173.54 MB` | `33.81%` | `33.55%` | `60.15s` | 此文件的最佳实际默认值<br>Best practical default for this file |
-| `flac` | `178.91 MB` | `34.85%` | `34.61%` | `67.15s` | 接近zstd, 速度更慢, 规模更大<br>Close to zstd, slower and larger |
-| `lz4` | `183.66 MB` | `35.78%` | `35.54%` | `38.55s` | 完成的固定编码器中最快的导入<br>Fastest import among completed fixed codecs |
-| `wavpack` | `239.85 MB` | `46.72%` | `46.58%` | `61.82s` | 此 PSG 文件压缩弱<br>Weak compression on this PSG file |
-
-<a id="历史-best-模式分布"></a>
-
-### 历史 best 模式分布 / History best mode distribution
-
-Best 模式会为不同 chunk 尝试多个候选并选择最短 payload，因此同一 EDB 文件内会出现多种算法。下表展示该次运行的实际选择分布。
-
-Best mode tries multiple candidates and selects the shortest payload for different chunk, so many algorithms appear in the same EDB file. The table below shows the actual selection distribution of this run.
-
-`best` produced `/tmp/eegdb-compression-psg/best/compression-bench.edb`.
-
-- File size: `155,968,625 bytes`
-- Blocks: `3670`
-- Channels: `23`
-- 每个频道样本:`9,173,500`<br>Samples per channel: `9,173,500`
-- Payload bytes: `153,255,298`
-- 已宣布的未压缩字节: `509,129,250`<br>Declared uncompressed bytes: `509,129,250`
-- 非载荷间接费用: `2,713,327 bytes`(文档`1.7%`)<br>Non-payload overhead: `2,713,327 bytes` (`1.7%` of file)
-
-Algorithm distribution:
-
-| Algorithm | Chunks |
-|---|---:|
-| `rice` (`0x17`) | `54,479` |
-| `zstd` (`0x11`) | `17,740` |
-| `frame-bitpack` (`0x05`) | `6,099` |
-| `flac` (`0x12`) | `5,034` |
-| `lz4` (`0x10`) | `557` |
-| `delta` (`0x01`) | `501` |

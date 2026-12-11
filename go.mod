@@ -8,7 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.24
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.103.3
 	github.com/bwmarrin/snowflake v0.3.0
-	github.com/eegdb/eegdb-codec v0.1.1-0.20261211134248-e9ae9d7f38b5
+	github.com/eegdb/eegdb-codec v0.1.1-0.20261211213850-b0c0ad69ec96
 	github.com/eegdb/go-edflib v0.1.0
 	github.com/klauspost/compress v1.18.6
 	github.com/pierrec/lz4/v4 v4.1.26

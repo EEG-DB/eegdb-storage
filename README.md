@@ -1,8 +1,8 @@
 # eegdb-storage
 
-本仓库提供可嵌入的 EEG 本地存储库。Go 模块根目录的 `Store` 是公共 API；`bindings/` 提供 C ABI、Python 和 .NET 封装。库本身不启动网络服务。许可证：[Apache-2.0](LICENSE)。
+本仓库提供可嵌入的 EEG/MEG 本地存储库。Go 模块根目录的 `Store` 是公共 API；`bindings/` 提供 C ABI、Python 和 .NET 封装。库本身不启动网络服务。许可证：[Apache-2.0](LICENSE)。
 
-This repository provides an embeddable local EEG storage library. `Store` at the Go module root is the public API. `bindings/` supplies the C ABI, Python, and .NET wrappers. Applications supply their own networking and authentication. License: [Apache-2.0](LICENSE).
+This repository provides an embeddable local EEG/MEG storage library. `Store` at the Go module root is the public API. `bindings/` supplies the C ABI, Python, and .NET wrappers. Applications supply their own networking and authentication. License: [Apache-2.0](LICENSE).
 
 <a id="快速使用"></a>
 
@@ -122,7 +122,7 @@ Go Store API / bindings/native（C ABI）
   sstables/                  不可变 .edb 段文件
 ```
 
-SQLite 表保存 Study、属性、通道、事件、SSTable 引用、源文件、质量标注和待清理文件。WAL 保护尚未 flush 的采样，MemTable 保存活跃写入。`.edb` 包含 64 字节文件头、通道目录、压缩数据块及索引；具体布局由 `internal/sstable` 定义。compaction 合并段文件，旧文件由延迟 GC 清理。配置冷存储后可卸载并按需取回符合条件的段文件。
+SQLite 表保存 Study、采集元数据、属性、通道、事件、SSTable 引用、源文件、质量标注和待清理文件。WAL 保护尚未 flush 的采样，MemTable 保存活跃写入。`.edb` 包含 64 字节文件头、通道目录、压缩数据块及索引；具体布局由 `internal/sstable` 定义。compaction 合并段文件，旧文件由延迟 GC 清理。配置冷存储后可卸载并按需取回符合条件的段文件。
 
 The SQLite table saves Study, Properties, Channels, Events, SSTable referencing, source file, mass labeling and files to be cleaned. WAL protects samples that have not been flush, MemTable saves active writing. `.edb` contains 64 bytes headers, channel directories, compressed data blocks and indexes; specific layout is defined by `internal/sstable`. Compation merges sections with old files cleared by delayed GC. Configure cold storage to unmount and retrieve eligible paragraphs on demand.
 

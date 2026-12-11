@@ -10,13 +10,6 @@ import (
 
 const schemaVersion = 2
 
-const acquisitionSchema = `
-CREATE TABLE IF NOT EXISTS study_acquisition (
-    study_id TEXT PRIMARY KEY NOT NULL REFERENCES studies(study_id) ON DELETE CASCADE,
-    metadata TEXT NOT NULL CHECK (json_valid(metadata))
-);
-`
-
 const currentSchema = `
 CREATE TABLE IF NOT EXISTS studies (
     study_id    TEXT PRIMARY KEY NOT NULL,
@@ -33,6 +26,12 @@ CREATE TABLE IF NOT EXISTS studies (
     source_file_format   TEXT NOT NULL DEFAULT '',
     source_format_warning TEXT NOT NULL DEFAULT '',
     deletion_state TEXT NOT NULL DEFAULT 'active'
+);
+
+
+CREATE TABLE IF NOT EXISTS study_acquisition (
+    study_id TEXT PRIMARY KEY NOT NULL REFERENCES studies(study_id) ON DELETE CASCADE,
+    metadata TEXT NOT NULL CHECK (json_valid(metadata))
 );
 
 CREATE INDEX IF NOT EXISTS idx_studies_created_at ON studies(created_at);
@@ -191,18 +190,20 @@ func initializeSchema(ctx context.Context, db *sqliteinfra.Handle) error {
 	if userVersion == schemaVersion {
 		return nil
 	}
-	if userVersion != 0 && userVersion != 1 {
+	if userVersion != 0 {
 		return fmt.Errorf("unsupported metadata schema version %d; expected %d", userVersion, schemaVersion)
 	}
 
 	return db.Update(ctx, func(tx *sql.Tx) error {
-		if userVersion == 0 {
-			if _, err := tx.ExecContext(ctx, currentSchema); err != nil {
-				return fmt.Errorf("initialize metadata schema: %w", err)
-			}
+		var tables int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables); err != nil {
+			return err
 		}
-		if _, err := tx.ExecContext(ctx, acquisitionSchema); err != nil {
-			return fmt.Errorf("initialize acquisition schema: %w", err)
+		if tables != 0 {
+			return fmt.Errorf("cannot initialize a nonempty unversioned database")
+		}
+		if _, err := tx.ExecContext(ctx, currentSchema); err != nil {
+			return fmt.Errorf("initialize metadata schema: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 			return fmt.Errorf("set metadata schema version: %w", err)

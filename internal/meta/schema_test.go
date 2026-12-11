@@ -29,10 +29,10 @@ func TestInitializeSchemaCreatesCurrentSchema(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN (
 			'studies','study_attrs','study_channels','study_sstable_files','study_source_files',
-			'meta_kv','pending_gc','study_events','quality_annotations','quality_summaries'
+			'meta_kv','pending_gc','study_events','quality_annotations','quality_summaries','study_acquisition'
 		)`,
 	).Scan(&tableCount))
-	assert.Equal(t, 10, tableCount)
+	assert.Equal(t, 11, tableCount)
 	var accountTableCount int
 	require.NoError(t, db.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('users','auth_settings')`,
@@ -121,24 +121,19 @@ func TestFileOrderingUsesManifestIndex(t *testing.T) {
 	assert.Contains(t, detail, "idx_study_sstable_files_study_sequence")
 }
 
-func TestInitializeSchemaUpgradesV1Studies(t *testing.T) {
-	ctx := context.Background()
-	db, err := sqliteinfra.Open(ctx, filepath.Join(t.TempDir(), "meta.db"), sqliteinfra.Options{})
-	require.NoError(t, err)
-	defer db.Close()
-
-	_, err = db.ExecContext(ctx, currentSchema)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `PRAGMA user_version = 1`)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO studies(study_id, created_at, updated_at) VALUES ('existing', '', '')`)
-	require.NoError(t, err)
-
-	require.NoError(t, initializeSchema(ctx, db))
-	var id string
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT study_id FROM studies`).Scan(&id))
-	require.Equal(t, "existing", id)
-	metadata, err := loadStudyAcquisition(ctx, db, id)
-	require.NoError(t, err)
-	require.Nil(t, metadata)
+func TestInitializeSchemaRejectsUnsupportedLayouts(t *testing.T) {
+	for _, setup := range []string{`PRAGMA user_version = 1`, `CREATE TABLE unrelated(value TEXT)`} {
+		t.Run(setup, func(t *testing.T) {
+			ctx := context.Background()
+			db, err := sqliteinfra.Open(ctx, filepath.Join(t.TempDir(), "meta.db"), sqliteinfra.Options{})
+			require.NoError(t, err)
+			defer db.Close()
+			_, err = db.ExecContext(ctx, setup)
+			require.NoError(t, err)
+			require.Error(t, initializeSchema(ctx, db))
+			var count int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name='studies'`).Scan(&count))
+			require.Zero(t, count)
+		})
+	}
 }
