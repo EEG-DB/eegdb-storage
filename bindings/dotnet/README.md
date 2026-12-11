@@ -1,8 +1,10 @@
 # eegdb-storage for .NET
 
-The .NET 8 binding opens a local database through `Storage` and reads a single
-immutable `.edb` file through `EDBFile`. The native shared library must match
-the operating system and architecture of the .NET process.
+通过 .NET 8 绑定中的 `Storage` 打开本地数据库，或通过 `EDBFile` 读取单个不可变 `.edb` 文件。原生共享库的操作系统和架构应与 .NET 进程一致。
+
+The .NET 8 binding opens a local database through `Storage` and reads a single immutable `.edb` file through `EDBFile`. The native shared library must match the operating system and architecture of the .NET process.
+
+从 storage 仓库根目录，在 Linux 构建并运行冒烟测试。
 
 From the storage repository root, build and run the smoke test on Linux:
 
@@ -11,6 +13,6 @@ From the storage repository root, build and run the smoke test on Linux:
 LD_LIBRARY_PATH="$PWD/dist/c" dotnet run --project bindings/dotnet/SmokeTest/SmokeTest.csproj
 ```
 
-Use the `Eegdb.Storage/Eegdb.Storage.csproj` project as a reference. Keep the
-native library on the process library search path. The CI job exercises this
-binding on Linux.
+引用 `Eegdb.Storage/Eegdb.Storage.csproj` 项目，并将原生库放入进程的动态库搜索路径。CI 在 Linux 验证此绑定。
+
+Use the `Eegdb.Storage/Eegdb.Storage.csproj` project as a reference. Keep the native library on the process library search path. The CI job exercises this binding on Linux.

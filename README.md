@@ -2,9 +2,15 @@
 
 本仓库提供可嵌入的 EEG 本地存储库。Go 模块根目录的 `Store` 是公共 API；`bindings/` 提供 C ABI、Python 和 .NET 封装。库本身不启动网络服务。许可证：[Apache-2.0](LICENSE)。
 
-## 快速使用
+This repository provides an embeddable local EEG storage library. `Store` at the Go module root is the public API. `bindings/` supplies the C ABI, Python, and .NET wrappers. Applications supply their own networking and authentication. License: [Apache-2.0](LICENSE).
+
+<a id="快速使用"></a>
+
+## 快速使用 / Quick start
 
 需要 Go 1.25 和支持 CGO 的 C 编译器。以下命令在一个新的 Go 项目目录中执行。Windows 上请在对应的 Go/CGO 工具链环境中运行。
+
+Go 1.25 and a C compiler with CGO support are required. Run the following commands in a new Go project directory. On Windows, use an environment configured for Go and CGO.
 
 ```bash
 go mod init example.com/eegdb-storage-demo
@@ -12,6 +18,8 @@ go get github.com/eegdb/eegdb-storage
 ```
 
 把以下代码保存为 `main.go`，再运行 `CGO_ENABLED=1 go run .`。示例使用一个临时数据库目录，关闭并重新打开后应输出 `[1 2 3]`。
+
+Save the following code as `main.go`, then run `CGO_ENABLED=1 go run .`. The example uses a temporary database directory. After closing and reopening it, the output should be `[1 2 3]`.
 
 ```go
 package main
@@ -77,7 +85,11 @@ func main() {
 
 索引区间使用 `[start, end)`。同一目录应由一个进程持有，使用后关闭 `Store`。公共 API 还包含 EDF/BDF 导入、EDF 导出、事件、质量分析、完整性检查和备份。
 
-## 架构设计
+Index ranges use `[start, end)`. A database directory should be held by one process at a time. Close `Store` when finished. The public API also covers EDF/BDF import, EDF export, events, quality analysis, integrity checks, and backup.
+
+<a id="架构设计"></a>
+
+## 架构设计 / Architecture
 
 ```text
 Go Store API / bindings/native（C ABI）
@@ -92,9 +104,15 @@ Go Store API / bindings/native（C ABI）
 
 `internal/domain` 定义领域数据类型；`internal/storage` 保存内部记录模型。外部 Go 程序只导入模块根目录。压缩使用版本化 `eegdb-codec` 模块。语言绑定见 [C SDK](bindings/c/README.md)、[Python](bindings/python/README.md) 和 [.NET](bindings/dotnet/README.md)。
 
-## 磁盘存储结构
+`internal/domain` defines the data type of the field; `internal/storage` saves a model for internal records. The external Go program only imports the module root directory. Compression uses versionation `eegdb-codec` modules. Language binding is available in [C SDK](bindings/c/README.md), [Python](bindings/python/README.md) and [.NET](bindings/dotnet/README.md).
+
+<a id="磁盘存储结构"></a>
+
+## 磁盘存储结构 / Disk Storage Structure
 
 `storage.Open(path)` 打开的是可写数据库目录，单个 `.edb` 只是其中一个不可变 SSTable：
+
+`storage.Open(path)` opens a writeable database directory, single `.edb`, but one of them is unalterable SSTable:
 
 ```text
 <database>/
@@ -106,15 +124,25 @@ Go Store API / bindings/native（C ABI）
 
 SQLite 表保存 Study、属性、通道、事件、SSTable 引用、源文件、质量标注和待清理文件。WAL 保护尚未 flush 的采样，MemTable 保存活跃写入。`.edb` 包含 64 字节文件头、通道目录、压缩数据块及索引；具体布局由 `internal/sstable` 定义。compaction 合并段文件，旧文件由延迟 GC 清理。配置冷存储后可卸载并按需取回符合条件的段文件。
 
-## 代码流程
+The SQLite table saves Study, Properties, Channels, Events, SSTable referencing, source file, mass labeling and files to be cleaned. WAL protects samples that have not been flush, MemTable saves active writing. `.edb` contains 64 bytes headers, channel directories, compressed data blocks and indexes; specific layout is defined by `internal/sstable`. Compation merges sections with old files cleared by delayed GC. Configure cold storage to unmount and retrieve eligible paragraphs on demand.
 
-1. **打开与恢复：** `storage.Open` 调用 `internal/db.Open`，打开 `meta/`、`wal/`、`sstables/`，加载元数据并恢复 WAL。
-2. **写入：** `CreateStudy` 保存 Study 和通道；`WriteContinuousBatch` 写入 WAL 与 MemTable；`Flush` 构建 `.edb`，发布文件引用和写入水位，再推进 WAL checkpoint。
-3. **读取：** 查询使用 SQLite 中的文件引用定位 SSTable，结合活跃 MemTable，按索引读取并解码相关数据块。
-4. **维护：** compaction 合并层级文件；删除和保留策略先变更元数据，再由 GC 清理文件。导入导出和质量分析分别由对应内部包处理。
+<a id="代码流程"></a>
+
+## 代码流程 / Code flow
+
+1. **打开与恢复：** `storage.Open` 调用 `internal/db.Open`，打开 `meta/`、`wal/`、`sstables/`，加载元数据并恢复 WAL。<br>**Opens and recovers:** `storage.Open` Call `internal/db.Open`, open `meta/`, `wal/`, `sstables/`, loads metadata and restores WAL.
+2. **写入：** `CreateStudy` 保存 Study 和通道；`WriteContinuousBatch` 写入 WAL 与 MemTable；`Flush` 构建 `.edb`，发布文件引用和写入水位，再推进 WAL checkpoint。<br>**writes:** `CreateStudy` Saves Study and Channels; `WriteContinuousBatch` Writes WAL and Memtable; `Flush` Builds `.edb` by publishing documents referencing and writing water levels to advance the Wall checkpoint.
+3. **读取：** 查询使用 SQLite 中的文件引用定位 SSTable，结合活跃 MemTable，按索引读取并解码相关数据块。<br>**Reads:** query uses SSTable, a file reference in SQLite, to read and decode relevant data blocks by index, in conjunction with active Memtable.
+4. **维护：** compaction 合并层级文件；删除和保留策略先变更元数据，再由 GC 清理文件。导入导出和质量分析分别由对应内部包处理。<br>**maintenance:** integration level files; removal and retention policies change metadata before GC clears the file. Import export and quality analysis are processed by corresponding in-house packages, respectively.
 
 并发和读取可见性见 [docs/CONCURRENCY.md](docs/CONCURRENCY.md)。构建语言绑定可运行 `./scripts/build_c_sdk.sh` 或 `./scripts/build_python_wheel.sh`。
 
+See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for co-page and reading. Construct language binding to run `./scripts/build_c_sdk.sh` or `./scripts/build_python_wheel.sh`.
+
 压缩基准工具位于 `cmd/compare-compression`，从本模块运行：`go run ./cmd/compare-compression [flags] FILE.edf|FILE.bdf`。详细用法见 [压缩基准说明](docs/EDF_COMPRESSION_BENCHMARK.md)。
 
+The compression baseline tool is located in `cmd/compare-compression`, running from this module: `go run ./cmd/compare-compression [flags] FILE.edf|FILE.bdf`. See [压缩基准说明](docs/EDF_COMPRESSION_BENCHMARK.md) for details.
+
 更多文档见 [文档索引](docs/README.md)。
+
+More documents can be found in [文档索引](docs/README.md).
