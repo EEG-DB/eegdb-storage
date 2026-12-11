@@ -76,7 +76,7 @@ func insertStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) 
 	if err := replaceStudySourceFileTx(ctx, tx, study.StudyID, study.SourceFile, study.SourceStoredPath); err != nil {
 		return err
 	}
-	return nil
+	return insertStudyAcquisition(ctx, tx, study.Study)
 }
 
 func updateStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) error {
@@ -140,6 +140,9 @@ func updateStudyBaseTx(ctx context.Context, tx *sql.Tx, study *domain.Study) err
 }
 
 func deleteStudyTx(ctx context.Context, tx *sql.Tx, studyID string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM study_acquisition WHERE study_id = ?`, studyID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM study_source_files WHERE study_id = ?`, studyID); err != nil {
 		return fmt.Errorf("delete study source file: %w", err)
 	}
@@ -205,6 +208,10 @@ func loadStudyWithState(ctx context.Context, q studyExecutor, studyID string, ac
 	}
 	study.SourceFile = sourceFile
 	study.SourceStoredPath = storedPath
+	study.AcquisitionMetadata, err = loadStudyAcquisition(ctx, q, studyID)
+	if err != nil {
+		return nil, err
+	}
 
 	return study, nil
 }

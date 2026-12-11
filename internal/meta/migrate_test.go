@@ -120,3 +120,25 @@ func TestFileOrderingUsesManifestIndex(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, detail, "idx_study_sstable_files_study_sequence")
 }
+
+func TestInitializeSchemaUpgradesV1Studies(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqliteinfra.Open(ctx, filepath.Join(t.TempDir(), "meta.db"), sqliteinfra.Options{})
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = db.ExecContext(ctx, currentSchema)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `PRAGMA user_version = 1`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO studies(study_id, created_at, updated_at) VALUES ('existing', '', '')`)
+	require.NoError(t, err)
+
+	require.NoError(t, initializeSchema(ctx, db))
+	var id string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT study_id FROM studies`).Scan(&id))
+	require.Equal(t, "existing", id)
+	metadata, err := loadStudyAcquisition(ctx, db, id)
+	require.NoError(t, err)
+	require.Nil(t, metadata)
+}

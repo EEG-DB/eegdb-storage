@@ -299,20 +299,21 @@ type QueryTrialsFilter struct {
 
 // Study represents a single EEG recording entity
 type Study struct {
-	StudyID             string              `json:"study_id"`
-	Name                string              `json:"name"`
-	CreatedAt           time.Time           `json:"created_at"`
-	Attributes          StudyAttrs          `json:"attributes"`
-	StartIndex          uint64              `json:"start_index"`
-	EndIndex            uint64              `json:"end_index"`
-	NumSamples          int64               `json:"num_samples"`
-	SubjectID           string              `json:"subject_id"`
-	PatientID           string              `json:"patient_id"`
-	Channels            []ChannelDef        `json:"channels"`
-	Events              []Event             `json:"events,omitempty"`
-	DataRecordDurSec    float64             `json:"data_record_dur_sec,omitempty"`   // EDF data record duration (seconds)
-	RecordStartTime     time.Time           `json:"record_start_time,omitempty"`     // EDF recording start (UTC)
-	SourceFileFormat    string              `json:"source_file_format,omitempty"`    // edf|edfplus|bdf|bdfplus (from EDFlib, not extension)
-	SourceFormatWarning string              `json:"source_format_warning,omitempty"` // set when extension mismatches content
-	SourceFile          *SourceFileMetadata `json:"source_file,omitempty"`
+	AcquisitionMetadata *AcquisitionMetadata `json:"acquisition_metadata,omitempty"`
+	StudyID             string               `json:"study_id"`
+	Name                string               `json:"name"`
+	CreatedAt           time.Time            `json:"created_at"`
+	Attributes          StudyAttrs           `json:"attributes"`
+	StartIndex          uint64               `json:"start_index"`
+	EndIndex            uint64               `json:"end_index"`
+	NumSamples          int64                `json:"num_samples"`
+	SubjectID           string               `json:"subject_id"`
+	PatientID           string               `json:"patient_id"`
+	Channels            []ChannelDef         `json:"channels"`
+	Events              []Event              `json:"events,omitempty"`
+	DataRecordDurSec    float64              `json:"data_record_dur_sec,omitempty"`   // EDF data record duration (seconds)
+	RecordStartTime     time.Time            `json:"record_start_time,omitempty"`     // EDF recording start (UTC)
+	SourceFileFormat    string               `json:"source_file_format,omitempty"`    // edf|edfplus|bdf|bdfplus (from EDFlib, not extension)
+	SourceFormatWarning string               `json:"source_format_warning,omitempty"` // set when extension mismatches content
+	SourceFile          *SourceFileMetadata  `json:"source_file,omitempty"`
 }

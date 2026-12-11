@@ -42,6 +42,8 @@ github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkp
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/eegdb/eegdb-codec v0.1.1-0.20261120010501-d48a7d125e72 h1:wymr/V3euK8j8xY0m8zwf9pUmvvuaZpda9EJyEQGj+U=
 github.com/eegdb/eegdb-codec v0.1.1-0.20261120010501-d48a7d125e72/go.mod h1:NvIXtLqOWA0czdRe37LNMhNN29fQAAe+HSa4NICC1F0=
+github.com/eegdb/eegdb-codec v0.1.1-0.20261211134248-e9ae9d7f38b5 h1:lvtOGjzA+fjHs1aNUky3M4Tim1Ddhx19xOx17wyuZto=
+github.com/eegdb/eegdb-codec v0.1.1-0.20261211134248-e9ae9d7f38b5/go.mod h1:NvIXtLqOWA0czdRe37LNMhNN29fQAAe+HSa4NICC1F0=
 github.com/eegdb/go-edflib v0.1.0 h1:KucJzAwMgD1bvvGiDZPwp9WYcseRFmelf0PFtlE7FG0=
 github.com/eegdb/go-edflib v0.1.0/go.mod h1:KwkHteT/+sccYf7pWBrt7YuKCS+xIeUCom+L0KOAJT0=
 github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e h1:ijClszYn+mADRFY17kjQEVQ1XRhq2/JR1M3sGqeJoxs=

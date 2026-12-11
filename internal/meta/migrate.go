@@ -8,7 +8,14 @@ import (
 	sqliteinfra "github.com/eegdb/eegdb-storage/internal/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
+
+const acquisitionSchema = `
+CREATE TABLE IF NOT EXISTS study_acquisition (
+    study_id TEXT PRIMARY KEY NOT NULL REFERENCES studies(study_id) ON DELETE CASCADE,
+    metadata TEXT NOT NULL CHECK (json_valid(metadata))
+);
+`
 
 const currentSchema = `
 CREATE TABLE IF NOT EXISTS studies (
@@ -184,13 +191,18 @@ func initializeSchema(ctx context.Context, db *sqliteinfra.Handle) error {
 	if userVersion == schemaVersion {
 		return nil
 	}
-	if userVersion != 0 {
+	if userVersion != 0 && userVersion != 1 {
 		return fmt.Errorf("unsupported metadata schema version %d; expected %d", userVersion, schemaVersion)
 	}
 
 	return db.Update(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, currentSchema); err != nil {
-			return fmt.Errorf("initialize metadata schema: %w", err)
+		if userVersion == 0 {
+			if _, err := tx.ExecContext(ctx, currentSchema); err != nil {
+				return fmt.Errorf("initialize metadata schema: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, acquisitionSchema); err != nil {
+			return fmt.Errorf("initialize acquisition schema: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 			return fmt.Errorf("set metadata schema version: %w", err)

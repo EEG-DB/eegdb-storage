@@ -7,6 +7,7 @@ import (
 // StudyMetadata is the public catalog representation of a study. It excludes
 // physical storage references, persisted event rows, and server-local paths.
 type StudyMetadata struct {
+	AcquisitionMetadata *AcquisitionMetadata
 	StudyID             string
 	Name                string
 	CreatedAt           time.Time
@@ -50,7 +51,7 @@ func (s *Study) Metadata() *StudyMetadata {
 		return nil
 	}
 	metadata := &StudyMetadata{
-		StudyID: s.StudyID, Name: s.Name, CreatedAt: s.CreatedAt,
+		AcquisitionMetadata: s.AcquisitionMetadata.clone(), StudyID: s.StudyID, Name: s.Name, CreatedAt: s.CreatedAt,
 		Attributes: s.Attributes, StartIndex: s.StartIndex, EndIndex: s.EndIndex,
 		NumSamples: s.NumSamples, SubjectID: s.SubjectID, PatientID: s.PatientID,
 		Channels:         append([]ChannelDef(nil), s.Channels...),

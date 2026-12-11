@@ -23,6 +23,24 @@ func (s *Store) FindStudies(ctx context.Context, attrs map[string]string) ([]str
 	defer s.mu.RUnlock()
 
 	query, args := buildFindStudiesQuery(attrs)
+	if modality, ok := attrs["acquisition_modality"]; ok {
+		remaining := make(map[string]string, len(attrs)-1)
+		for key, value := range attrs {
+			if key != "acquisition_modality" {
+				remaining[key] = value
+			}
+		}
+		const filter = `SELECT a.study_id FROM study_acquisition a
+			WHERE EXISTS (
+				SELECT 1 FROM json_each(a.metadata, '$.modalities') WHERE value = ?
+			)`
+		query, args = filter, []any{modality}
+		if len(remaining) != 0 {
+			attrQuery, attrArgs := buildFindStudiesQuery(remaining)
+			query = filter + " INTERSECT " + attrQuery
+			args = append(args, attrArgs...)
+		}
+	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		indexLog.Error("find studies failed", "err", err)
