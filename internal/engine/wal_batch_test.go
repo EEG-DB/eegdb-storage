@@ -1,0 +1,112 @@
+package engine
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/eegdb/eegdb-codec/pkg/codec"
+	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/stretchr/testify/require"
+)
+
+func TestBatchWALPartialCheckpointAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWAL(dir)
+	require.NoError(t, err)
+	values := make([]int16, batchLimit+3)
+	for i := range values {
+		values[i] = int16(i)
+	}
+	last, err := w.WriteTypedBatchTracked("test", 5, 100, domain.DataTypeADC_RAW_INT16, values)
+	require.NoError(t, err)
+	require.Equal(t, uint64(len(values)), last)
+	info, err := os.Stat(filepath.Join(dir, "test", "000001.wal"))
+	require.NoError(t, err)
+	require.Less(t, info.Size(), int64(2*len(values)+128))
+	require.NoError(t, w.CheckpointUpTo("test", batchLimit-1))
+	require.NoError(t, w.Close())
+	w, err = NewWAL(dir)
+	require.NoError(t, err)
+	defer w.Close()
+	seq, err := w.WriteTracked("test", 5, 100+last, 7)
+	require.NoError(t, err)
+	require.Equal(t, last+1, seq)
+	recs, err := w.Recover("test")
+	require.NoError(t, err)
+	require.Len(t, recs, 5)
+	for i, r := range recs {
+		require.Equal(t, uint64(batchLimit+i), r.Sequence)
+		require.Equal(t, 99+r.Sequence, r.SampleIndex)
+	}
+	require.Equal(t, int16(-1), recs[0].Value)
+	require.Equal(t, int16(7), recs[4].Value)
+	require.NoError(t, w.CheckpointUpTo("test", seq))
+	recs, err = w.Recover("test")
+	require.NoError(t, err)
+	require.Empty(t, recs)
+}
+
+func TestBatchWALReplayTypesAndSparseIndices(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWAL(dir)
+	require.NoError(t, err)
+	require.NoError(t, w.WriteBatch("a", 0, []uint64{10, 2, 10}, []int16{-5, 4, 8}))
+	require.NoError(t, w.WriteTypedBatch("a", 1, 7, domain.DataTypeADC_RAW_INT24, []int32{-8388608, 8388607, -1}))
+	require.NoError(t, w.WriteTypedBatch("a", 2, 0, domain.DataTypeFLOAT32, []float32{math.Float32frombits(0x7fc00001)}))
+	require.NoError(t, w.WriteTypedBatch("a", 3, 0, domain.DataTypeFLOAT64, []float64{math.Copysign(0, -1), math.Float64frombits(0x7ff8000000001234)}))
+	require.NoError(t, w.WriteTypedBatch("a", 4, 0, domain.DataTypeINT64, []int64{math.MinInt64, math.MaxInt64}))
+	require.NoError(t, w.Close())
+	w, err = NewWAL(dir)
+	require.NoError(t, err)
+	defer w.Close()
+	mm := NewMemTableManager(w, filepath.Join(dir, "out"), 1<<20, 1000, codec.BlockCodecBalanced, codec.LossyCodecNone, codec.DefaultLossyParams())
+	require.NoError(t, mm.Recover("a", nil))
+	mt := mm.GetMemTable("a")
+	runs := mt.SnapshotChannelChunks(0)
+	require.Len(t, runs, 2)
+	require.Equal(t, uint64(2), runs[0].StartIndex)
+	require.Equal(t, []int16{4}, runs[0].Samples)
+	require.Equal(t, []int16{8}, runs[1].Samples)
+	require.Equal(t, []int32{-8388608, 8388607, -1}, mt.ReadTypedInt24Range(1, 7, 10))
+	require.Equal(t, uint32(0x7fc00001), math.Float32bits(mt.ReadTypedFloat32Range(2, 0, 1)[0]))
+	vals := mt.ReadTypedFloat64Range(3, 0, 2)
+	require.True(t, math.Signbit(vals[0]))
+	require.Equal(t, uint64(0x7ff8000000001234), math.Float64bits(vals[1]))
+	require.Equal(t, []int64{math.MinInt64, math.MaxInt64}, mt.ReadTypedInt64Range(4, 0, 2))
+}
+
+func TestBatchWALRejectsDamage(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWAL(dir)
+	require.NoError(t, err)
+	require.Error(t, w.WriteTypedBatch("a", 0, 0, domain.DataTypeADC_RAW_INT24, []int32{8388608}))
+	require.NoError(t, w.WriteTypedBatch("a", 0, 0, domain.DataTypeADC_RAW_INT16, []int16{1, 2, 3}))
+	require.NoError(t, w.Close())
+	path := filepath.Join(dir, "a", "000001.wal")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	for _, damaged := range [][]byte{data[:len(data)-1], data} {
+		damaged[len(damaged)-1] ^= 1
+		require.NoError(t, os.WriteFile(path, damaged, 0600))
+		_, err = w.Recover("a")
+		require.Error(t, err)
+		require.Error(t, w.Checkpoint("a"))
+		require.FileExists(t, path)
+	}
+}
+
+func TestBatchWALFrameBoundaryDoesNotReplaceEarlierRun(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWAL(dir)
+	require.NoError(t, err)
+	defer w.Close()
+	require.NoError(t, w.WriteTypedBatch("a", 0, batchLimit, domain.DataTypeADC_RAW_INT16, []int16{2, 3}))
+	values := make([]int16, batchLimit+1)
+	values[batchLimit] = 1
+	require.NoError(t, w.WriteTypedBatch("a", 0, 0, domain.DataTypeADC_RAW_INT16, values))
+	mm := NewMemTableManager(w, filepath.Join(dir, "out"), 1<<20, 1000, codec.BlockCodecBalanced, codec.LossyCodecNone, codec.DefaultLossyParams())
+	require.NoError(t, mm.Recover("a", nil))
+	require.Equal(t, []int16{1, 3}, mm.GetMemTable("a").ReadTypedInt16Range(0, batchLimit, batchLimit+2))
+}

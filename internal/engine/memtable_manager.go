@@ -2,7 +2,7 @@ package engine
 
 import (
 	"fmt"
-	"math"
+
 	"os"
 	"path/filepath"
 	"sync"
@@ -512,52 +512,42 @@ func (mm *MemTableManager) Recover(studyID string, channels []domain.ChannelDef)
 	if channels != nil {
 		mm.SetStudyChannels(studyID, channels)
 	}
-	records, err := mm.wal.Recover(studyID)
+	// Validate the WAL before publishing any replayed generation. Keep typed
+	// slices rather than expanding every sample to a separate WALRecord.
+	var batches []walBatch
+	err := mm.wal.recoverBatches(studyID, func(b walBatch) { batches = append(batches, b) })
 	if err != nil {
 		return fmt.Errorf("wal recover for study %s: %w", studyID, err)
 	}
-	if len(records) == 0 {
+	if len(batches) == 0 {
 		return nil
 	}
 	state := mm.state(studyID, true)
 	state.mu.Lock()
-	for _, rec := range records {
+	defer state.mu.Unlock()
+	for _, b := range batches {
 		if err := mm.waitForWritableLocked(state); err != nil {
-			state.mu.Unlock()
 			return err
 		}
-		if rec.DataType == 0 {
-			state.active.table.Write(rec.ChannelID, rec.SampleIndex, rec.Value)
-		} else if err := writeRecoveredTypedRecord(state.active.table, rec); err != nil {
-			state.mu.Unlock()
+		n := b.samples.Count()
+		next := b.start + uint64(n)
+		if b.indices != nil {
+			err = state.active.table.WriteBatch(b.channel, b.indices, b.samples.Int16)
+			next = 0
+			for _, index := range b.indices {
+				next = max(next, index+1)
+			}
+		} else {
+			err = state.active.table.WriteTypedContinuous(b.channel, b.start, b.samples.DataType, b.samples.Values())
+		}
+		if err != nil {
 			return err
 		}
-		state.active.maxWALSequence = rec.Sequence
-		if next := rec.SampleIndex + 1; next > state.nextIndex[rec.ChannelID] {
-			state.nextIndex[rec.ChannelID] = next
-		}
+		state.active.maxWALSequence = b.first + uint64(n) - 1
+		state.nextIndex[b.channel] = max(next, state.nextIndex[b.channel])
 		mm.rotateIfFullLocked(studyID, state)
 	}
-	state.mu.Unlock()
-	memtableLogger.Info("recovered WAL records into memtables", "records", len(records), "study_id", studyID)
 	return nil
-}
-
-func writeRecoveredTypedRecord(mt *MemTable, rec WALRecord) error {
-	switch rec.DataType {
-	case domain.DataTypeADC_RAW_INT16:
-		return mt.WriteTypedContinuous(rec.ChannelID, rec.SampleIndex, rec.DataType, []int16{rec.Value})
-	case domain.DataTypeADC_RAW_INT24:
-		return mt.WriteTypedContinuous(rec.ChannelID, rec.SampleIndex, rec.DataType, []int32{int32(uint32(rec.RawValue))})
-	case domain.DataTypeFLOAT32:
-		return mt.WriteTypedContinuous(rec.ChannelID, rec.SampleIndex, rec.DataType, []float32{math.Float32frombits(uint32(rec.RawValue))})
-	case domain.DataTypeFLOAT64:
-		return mt.WriteTypedContinuous(rec.ChannelID, rec.SampleIndex, rec.DataType, []float64{math.Float64frombits(rec.RawValue)})
-	case domain.DataTypeINT64:
-		return mt.WriteTypedContinuous(rec.ChannelID, rec.SampleIndex, rec.DataType, []int64{int64(rec.RawValue)})
-	default:
-		return fmt.Errorf("unsupported WAL data type: %d", rec.DataType)
-	}
 }
 
 // GetMemTable returns the active MemTable. Callers must use manager write methods

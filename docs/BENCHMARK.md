@@ -61,6 +61,7 @@ python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \
 ## 大小与性能指标 / Size and performance metrics
 
 - `raw-B`：信号逻辑字节，INT16/INT24/Float64 分别为 2/3/8 字节；不含原文件头和注释。 / Logical signal bytes at 2/3/8 bytes per INT16/INT24/Float64 sample, excluding source headers and annotations.
+- `wal-B`、`wal/raw`：WriteFlush 写完各通道后、显式 Flush 前，Study 日志目录的文件字节总量及其与信号字节的比值。统计目录大小的时间不计入吞吐。若触发了提前落盘，这个快照只包含当时仍保留的日志。 / Study WAL directory size and its ratio to signal bytes after all writes and before explicit flush. Directory measurement is outside timing. If a flush occurred earlier, the snapshot includes only retained logs.
 - `live-edb-B`、`live-edb/raw`：清单中有效 EDB 文件的实际大小及其与原始信号的比值，含 EDB 文件头、通道目录、索引和模型。 / Actual live EDB bytes and their ratio to raw signal bytes, including file headers, channel directories, indexes and models.
 - `directory-B`：数据库关闭后的目录文件总大小，包括 SQLite、WAL 残留和待 GC 的旧文件；Compaction 后可能大于有效 EDB 总量。 / Total directory file sizes after close, including SQLite, residual WAL and files awaiting GC; after compaction this may exceed live EDB size.
 - `ns/op`、`MB/s`：本次操作耗时和逻辑信号字节吞吐；范围查询只按返回样本计量。 / Operation time and logical-signal throughput; range reads count only returned samples.

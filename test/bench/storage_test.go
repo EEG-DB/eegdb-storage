@@ -283,7 +283,7 @@ func BenchmarkStorageWriteFlush(b *testing.B) {
 			modes(b, func(b *testing.B, mode codec.BlockCodec) {
 				b.StopTimer()
 				root := b.TempDir()
-				var live, dir int64
+				var live, dir, walBytes int64
 				b.SetBytes(r.raw)
 				b.ReportAllocs()
 				b.ResetTimer()
@@ -294,6 +294,9 @@ func BenchmarkStorageWriteFlush(b *testing.B) {
 					s := create(b, d, r)
 					b.StartTimer()
 					write(b, d, s, r, 0, 1)
+					b.StopTimer()
+					walBytes = directorySize(b, filepath.Join(path, "wal", s.StudyID))
+					b.StartTimer()
 					check(b, d.FlushMemTable(ctx, s.StudyID))
 					b.StopTimer()
 					live, _ = liveSize(b, d, s)
@@ -305,6 +308,8 @@ func BenchmarkStorageWriteFlush(b *testing.B) {
 					check(b, os.RemoveAll(path))
 				}
 				report(b, r.raw, live, dir)
+				b.ReportMetric(float64(walBytes), "wal-B")
+				b.ReportMetric(float64(walBytes)/float64(r.raw), "wal/raw")
 			})
 		})
 	}
