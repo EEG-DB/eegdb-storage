@@ -39,9 +39,8 @@ func TestDynamicMixedRates(t *testing.T) {
 		defer r.Close()
 		require.NotZero(t, r.Header().Flags&domain.FileFlagMillisecondIndex)
 		want := []uint32{6000, 2000}
-		if step {
-			want = []uint32{2250, 5750}
-		}
+		// The 2.25 s step is a candidate. Extra headers cost more than it saves.
+		// The 6 s cap remains mandatory regardless of cost.
 		var got []uint32
 		for _, entry := range r.blockEntries {
 			var h BlockHeader

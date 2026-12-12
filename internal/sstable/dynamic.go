@@ -81,7 +81,7 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 	prev := make([]eegcodec.SignalTile, len(chunks))
 	w.localCuts = make(map[uint16][]uint64)
 	defer func() { w.localCuts = nil }()
-	emit := func(a, b uint64) error {
+	interval := func(a, b uint64) blockInterval {
 		group := make([]domain.ColumnChunk, 0, len(chunks))
 		for i, c := range chunks {
 			lo, hi := at(i, a), at(i, b)
@@ -92,15 +92,14 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 				group = append(group, subChunk(c, lo, hi))
 			}
 		}
-		if len(group) == 0 {
-			return nil
-		}
-		return w.writePhysicalBlock(start+int64(a*1000), uint32(b-a), group)
+		return blockInterval{start: start + int64(a*1000), duration: uint32(b - a), chunks: group}
 	}
-	var begin uint64
+	var parts []blockInterval
+	var base, begin uint64
 	cost := 0
 	for t := uint64(0); t < span; {
-		end := min(t+tileMs, begin+capMs, span)
+		limit := min(base+capMs, span)
+		end := min(t+tileMs, limit)
 		var e eegcodec.WindowEvidence
 		done := true
 		for i, c := range chunks {
@@ -109,32 +108,33 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 				done = false
 			}
 			cur := measure(subChunk(c, lo, hi))
-			if e.Add(prev[i], cur) && t-begin >= minimumMs {
+			if e.Add(prev[i], cur) && t-base >= minimumMs {
 				w.localCuts[c.ChannelID] = append(w.localCuts[c.ChannelID], c.StartIndex+uint64(lo))
 			}
 			prev[i] = cur
 		}
-		if t-begin >= minimumMs && span-t >= minimumMs && e.RecommendBoundary(cost, targetBytes) {
-			if err := emit(begin, t); err != nil {
-				return err
-			}
+		if t-begin >= minimumMs && limit-t >= minimumMs && e.RecommendBoundary(cost, targetBytes) {
+			parts = append(parts, interval(begin, t))
 			begin, cost = t, 0
-			clear(w.localCuts)
 		}
 		cost += e.EstimatedBytes
-		if done {
-			end = min(begin+capMs, span)
-		}
-		if end == begin+capMs || end == span {
-			if err := emit(begin, end); err != nil {
-				return err
+		if done || end == limit {
+			whole := interval(base, limit)
+			if len(whole.chunks) > 0 {
+				if len(parts) > 0 {
+					parts = append(parts, interval(begin, limit))
+				}
+				if err := w.chooseLayout(whole, parts); err != nil {
+					return err
+				}
 			}
 			if done {
 				return nil
 			}
 			clear(prev)
 			clear(w.localCuts)
-			begin, cost = end, 0
+			parts = parts[:0]
+			base, begin, cost = end, end, 0
 		}
 		t = end
 	}

@@ -19,6 +19,9 @@ func (w *Writer) encodeSegments(c domain.ColumnChunk, d domain.ChannelDef, cuts 
 	for k := 0; k <= len(cuts); k++ {
 		hi := n
 		if k < len(cuts) {
+			if cuts[k] <= c.StartIndex || cuts[k] >= c.StartIndex+uint64(n) {
+				continue
+			}
 			hi = int(cuts[k] - c.StartIndex)
 			if hi-lo < minSamples || n-hi < minSamples {
 				continue

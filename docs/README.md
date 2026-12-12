@@ -21,6 +21,14 @@ Realtime flushes use `FlushAutoWindowDuration` and `WindowDurationMs`. EDF/BDF i
 
 Numeric channels share a 250 ms analysis clock. Both adjacent tiles need at least eight samples to vote. A change means a greater than fivefold shift in mean absolute first difference or a boundary jump exceeding 16 times the larger mean. One third of eligible channels voting for change or an estimated 256 KiB triggers a proposed cut. The planner normally reserves a second on both sides. Flushes, record batches, gaps, caps and tails can shorten windows. The byte target is soft. A channel may use independent lossless segments when they save space including nine bytes per segment.
 
+在每个时长上限内，写入器用相同的编码历史分别试压整块和本轮建议的分块组合。每种方案都可以在通道内独立分段。比较实际编码的块字节（含位图、块头、通道头、多通道载荷和校验尾部）、每块 32 字节索引以及共享模型目录总大小。只有分块严格更小时才采用，直接写入胜出方案的字节并保留其编码状态。没有候选边界时只编码一次。
+
+Within each capped interval the writer tries one whole block and the proposed set of splits from the same codec history. Both layouts can segment individual channels. The comparison includes serialized blocks (bitmap, headers, channel data, bundles and checksum footer), a 32-byte index entry per block and the shared model directory. A split must be strictly smaller. The writer persists the winning bytes and retains that encoder state. Without a proposed cut it encodes just once.
+
+该决策只优化当前区间，不枚举边界的所有组合。后续区间可能因编码历史不同而改变大小。试压增加写入 CPU 和临时内存开销。短查询对延迟敏感时可调低时长上限，并用实际范围查询复测。
+
+The decision is local to the current interval. It does not enumerate every subset of boundaries. Encoder history can affect later intervals. Trial encoding costs CPU and temporary memory. For latency-sensitive reads, lower the duration cap and benchmark representative range queries.
+
 文件标志 `0x40` 表示动态窗口，块头记录实际时长。`0x80` 表示索引保存相对起始毫秒，不能精确表示或顺序不单调时回退到采样索引。存储层的 `0xFA` 载荷顺序保存各段算法号、样本数和载荷长度（两个小端 uint32）及数据。读取时只解码相交段。旧版读取器无法解码该载荷，启用前应先升级所有读取器。新版仍可读固定窗口文件。
 
 File flag `0x40` marks dynamic windows. Each block header stores its actual duration. Flag `0x80` marks an index of relative start milliseconds. Inexact or unordered starts fall back to sample indexing. Storage payload `0xFA` repeats an algorithm byte, sample count and byte length (two little-endian uint32 values), then segment data. Only overlapping segments are decoded. Upgrade readers before enabling this format because older readers cannot decode this payload. Current readers also support fixed windows.

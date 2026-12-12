@@ -178,14 +178,24 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 	}
 	return w.writePhysicalBlock(windowStartOffsetUS, w.header.WindowDurationMs, chunks)
 }
-func (w *Writer) writePhysicalBlock(windowStartOffsetUS int64, duration uint32, chunks []domain.ColumnChunk) error {
-	blockOffset := w.currentOffset
-	numChunks := uint32(len(chunks))
 
-	priorBundleHistory := w.bundleHistory
+func (w *Writer) writePhysicalBlock(start int64, duration uint32, chunks []domain.ColumnChunk) error {
+	prior := w.bundleHistory
+	data, err := w.encodeBlock(start, duration, chunks)
+	if err != nil {
+		return err
+	}
+	if err = w.appendBlock(start, chunks, data); err != nil {
+		w.bundleHistory = prior
+	}
+	return err
+}
+
+func (w *Writer) encodeBlock(windowStartOffsetUS int64, duration uint32, chunks []domain.ColumnChunk) ([]byte, error) {
+	numChunks := uint32(len(chunks))
 	blockData, hasBundle, err := w.assembleBlockData(windowStartOffsetUS, chunks)
 	if err != nil {
-		return fmt.Errorf("assemble block: %w", err)
+		return nil, fmt.Errorf("assemble block: %w", err)
 	}
 	blockHeader := BlockHeader{
 		WindowStartOffsetUS: windowStartOffsetUS,
@@ -202,9 +212,14 @@ func (w *Writer) writePhysicalBlock(windowStartOffsetUS int64, duration uint32, 
 	binary.LittleEndian.PutUint32(footer[:], crc32.ChecksumIEEE(blockData))
 	blockData = append(blockData, footer[:]...)
 
+	return blockData, nil
+}
+
+func (w *Writer) appendBlock(windowStartOffsetUS int64, chunks []domain.ColumnChunk, blockData []byte) error {
+	blockOffset := w.currentOffset
+	numChunks := uint32(len(chunks))
 	// Write block
 	if _, err := w.file.Write(blockData); err != nil {
-		w.bundleHistory = priorBundleHistory
 		writerLogger.Error("write block failed", "window_start_offset_us", windowStartOffsetUS, "err", err)
 		return fmt.Errorf("write block: %w", err)
 	}
@@ -429,13 +444,7 @@ func (w *Writer) Close() error {
 	}
 
 	modelOffset := uint64(0)
-	usedModels := make(map[uint16]sharedHuffmanModelEntry)
-	for channelID, entry := range w.sharedHuffmanModels {
-		if w.sharedHuffmanModelsUsed[entry.id] {
-			usedModels[channelID] = entry
-		}
-	}
-	if modelData, err := serializeSharedHuffmanModels(usedModels); err != nil {
+	if modelData, err := w.modelDirectory(); err != nil {
 		return fmt.Errorf("serialize shared Huffman models: %w", err)
 	} else if len(modelData) > 0 {
 		modelOffset = uint64(w.currentOffset)
@@ -515,4 +524,14 @@ func (w *Writer) BlockCount() int {
 // EstimatedSize returns bytes written so far, excluding final indexes/footer.
 func (w *Writer) EstimatedSize() int64 {
 	return w.currentOffset
+}
+
+func (w *Writer) modelDirectory() ([]byte, error) {
+	usedModels := make(map[uint16]sharedHuffmanModelEntry)
+	for channelID, entry := range w.sharedHuffmanModels {
+		if w.sharedHuffmanModelsUsed[entry.id] {
+			usedModels[channelID] = entry
+		}
+	}
+	return serializeSharedHuffmanModels(usedModels)
 }
