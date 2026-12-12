@@ -32,6 +32,11 @@ jobs:
         # Compression-ratio tuning is tracked separately; retain every other test.
         run: go test -race -skip '^TestDBImport32Channels512HzCompressionRatio$' ./...
 
+      - name: Benchmark correctness smoke
+        run: |
+          go test ./test/bench -run '^$' -bench '^BenchmarkStorage' -benchtime=1x -cpu=1
+          python3 -m unittest discover -s scripts -p 'test_benchmark.py'
+
   bindings-linux:
     name: C, Python and C# bindings (Linux)
     runs-on: ubuntu-latest

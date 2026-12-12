@@ -139,9 +139,9 @@ The SQLite table saves Study, Properties, Channels, Events, SSTable referencing,
 
 See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for co-page and reading. Construct language binding to run `./scripts/build_c_sdk.sh` or `./scripts/build_python_wheel.sh`.
 
-压缩基准工具位于 `cmd/compare-compression`，从本模块运行：`go run ./cmd/compare-compression [flags] FILE.edf|FILE.bdf`。详细用法见 [压缩基准说明](docs/EDF_COMPRESSION_BENCHMARK.md)。
+存储基准入口为 `python3 scripts/benchmark.py --output /tmp/storage-bench`，覆盖写入、查询、导入和 Compaction，保存 JSON/CSV 报告。计时边界和指标见 [基准指南](docs/BENCHMARK.md)。
 
-The compression baseline tool is located in `cmd/compare-compression`, running from this module: `go run ./cmd/compare-compression [flags] FILE.edf|FILE.bdf`. See [压缩基准说明](docs/EDF_COMPRESSION_BENCHMARK.md) for details.
+Run `python3 scripts/benchmark.py --output /tmp/storage-bench` for write, query, import and compaction measurements with JSON/CSV reports. See the [benchmark guide](docs/BENCHMARK.md) for timing boundaries and metrics.
 
 更多文档见 [文档索引](docs/README.md)。
 

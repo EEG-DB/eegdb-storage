@@ -4,9 +4,7 @@ package db
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
@@ -156,63 +154,4 @@ func TestDBImport32Channels512Hz24hCompressionRatio(t *testing.T) {
 		t.Skip("set EEGDB_SCALE_24H=1 to run 24 h compression acceptance test")
 	}
 	runImportCompressionTest(t, 86400, mvpMaxRawStorageRatio)
-}
-
-func BenchmarkImport32Channels512Hz60Sec(b *testing.B) {
-	fixDir := b.TempDir()
-	edfPath, err := edffixture.CreateScaleEDFFile(fixDir, scaleNumChannels, scaleSampleRate, 60)
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		b.StopTimer()
-		dataDir := filepath.Join(fixDir, "db", fmt.Sprintf("run%d", i))
-		_ = os.RemoveAll(dataDir)
-		db, err := Open(Options{DataDir: dataDir, FlushInterval: 0})
-		if err != nil {
-			b.Fatal(err)
-		}
-		b.StartTimer()
-
-		if _, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{}); err != nil {
-			db.Close()
-			b.Fatal(err)
-		}
-		b.StopTimer()
-		db.Close()
-	}
-}
-
-func BenchmarkImport32Channels512Hz24h(b *testing.B) {
-	if os.Getenv("EEGDB_SCALE_24H") != "1" {
-		b.Skip("set EEGDB_SCALE_24H=1 to run 24 h import benchmark")
-	}
-
-	fixDir := b.TempDir()
-	edfPath, err := edffixture.CreateScaleEDFFile(fixDir, scaleNumChannels, scaleSampleRate, 86400)
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		b.StopTimer()
-		dataDir := filepath.Join(fixDir, "db")
-		_ = os.RemoveAll(dataDir)
-		db, err := Open(Options{DataDir: dataDir, FlushInterval: 0})
-		if err != nil {
-			b.Fatal(err)
-		}
-		b.StartTimer()
-
-		if _, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{}); err != nil {
-			db.Close()
-			b.Fatal(err)
-		}
-		b.StopTimer()
-		db.Close()
-	}
 }
