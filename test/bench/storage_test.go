@@ -14,6 +14,7 @@ import (
 	"github.com/eegdb/eegdb-codec/pkg/codec"
 	storage "github.com/eegdb/eegdb-storage"
 	"github.com/eegdb/eegdb-storage/internal/logging"
+	"github.com/eegdb/eegdb-storage/internal/sstable"
 	fixture "github.com/eegdb/eegdb-storage/internal/testfixture/edf"
 )
 
@@ -300,6 +301,9 @@ func BenchmarkStorageWriteFlush(b *testing.B) {
 					check(b, d.FlushMemTable(ctx, s.StudyID))
 					b.StopTimer()
 					live, _ = liveSize(b, d, s)
+					if i == b.N-1 {
+						reportWindows(b, d, s)
+					}
 					check(b, d.Close())
 					dir = directorySize(b, path)
 					d = open(b, path, mode)
@@ -500,4 +504,34 @@ func BenchmarkStorageImport(b *testing.B) {
 			})
 		})
 	}
+}
+
+// reportWindows runs outside the write timer and includes partial end blocks.
+func reportWindows(b *testing.B, d *storage.Database, s *storage.Study) {
+	rec, err := d.GetStudyRecord(ctx, s.StudyID)
+	check(b, err)
+	durations := map[uint32]int{}
+	count := 0
+	for _, ref := range rec.SSTableFiles {
+		if ref.Tombstone {
+			continue
+		}
+		r, err := sstable.NewReader(ref.FilePath)
+		check(b, err)
+		f, err := os.Open(ref.FilePath)
+		check(b, err)
+		for _, entry := range r.BlockIndexEntries() {
+			var buf [sstable.BlockHeaderSize]byte
+			_, err = f.ReadAt(buf[:], int64(entry.Offset))
+			check(b, err)
+			var h sstable.BlockHeader
+			check(b, h.Deserialize(buf[:]))
+			durations[h.WindowDurationMs]++
+			count++
+		}
+		check(b, f.Close())
+		check(b, r.Close())
+	}
+	b.ReportMetric(float64(count), "blocks")
+	b.ReportMetric(float64(len(durations)), "distinct-window-ms")
 }

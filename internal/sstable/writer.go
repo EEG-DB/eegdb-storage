@@ -19,6 +19,7 @@ var writerLogger = logging.L("sstable.writer")
 
 // Writer writes SSTable files
 type Writer struct {
+	localCuts                     map[uint16][]uint64
 	path                          string
 	file                          *os.File
 	header                        FileHeader
@@ -162,7 +163,7 @@ func (w *Writer) WriteChannelDirectory(channels []domain.ChannelDef) error {
 	return nil
 }
 
-// WriteBlock writes one physical block for a storage window.
+// WriteBlock writes a planning interval as one or more physical blocks.
 // windowStartOffsetUS is the window start relative to Study T0, in microseconds.
 func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChunk) error {
 	if w.file == nil {
@@ -172,6 +173,12 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 		return fmt.Errorf("channel directory must be written before blocks")
 	}
 
+	if w.header.Flags&domain.FileFlagDynamicWindows != 0 {
+		return w.writeDynamic(windowStartOffsetUS, chunks)
+	}
+	return w.writePhysicalBlock(windowStartOffsetUS, w.header.WindowDurationMs, chunks)
+}
+func (w *Writer) writePhysicalBlock(windowStartOffsetUS int64, duration uint32, chunks []domain.ColumnChunk) error {
 	blockOffset := w.currentOffset
 	numChunks := uint32(len(chunks))
 
@@ -182,7 +189,7 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 	}
 	blockHeader := BlockHeader{
 		WindowStartOffsetUS: windowStartOffsetUS,
-		WindowDurationMs:    w.header.WindowDurationMs,
+		WindowDurationMs:    duration,
 		NumChunks:           numChunks,
 		ChunkBitmapBytes:    uint16((len(w.channels) + 7) / 8),
 		BlockDataSize:       uint32(len(blockData) - BlockHeaderSize),
@@ -211,8 +218,12 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 	var maxIndex uint64
 	windowUS := uint64(w.header.WindowDurationMs) * 1000
 	timeOffset := uint64(windowStartOffsetUS)
-	ordinal := timeOffset / windowUS
-	if w.canIndexBlockTime && (windowStartOffsetUS < 0 || timeOffset%windowUS != 0 || ordinal > uint64(^uint32(0)) ||
+	unit := windowUS
+	if w.header.Flags&domain.FileFlagDynamicWindows != 0 {
+		unit = 1000
+	}
+	ordinal := timeOffset / unit
+	if w.canIndexBlockTime && (windowStartOffsetUS < 0 || timeOffset%unit != 0 || ordinal > uint64(^uint32(0)) ||
 		(w.blockCount > 0 && ordinal < uint64(w.blockEntries[w.blockCount-1].Reserved))) {
 		w.canIndexBlockTime = false
 	}
@@ -286,6 +297,11 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 	)
 	if err != nil {
 		return nil, nil, eegcodec.AdaptiveProfile{}, err
+	}
+	if cuts := w.localCuts[chunk.ChannelID]; len(cuts) > 0 && w.lossyCodec == eegcodec.LossyCodecNone {
+		if candidate := w.encodeSegments(chunk, definition, cuts, len(compressed)); candidate != nil {
+			compressed, algo = candidate, segmentedAlgo
+		}
 	}
 	if w.columnarFrameDurationSec > 0 {
 		candidate, candidateErr := w.tryColumnar(chunk)
@@ -458,7 +474,11 @@ func (w *Writer) Close() error {
 	// Update and rewrite header
 	w.header.NumBlocks = uint32(len(w.blockEntries))
 	if w.canIndexBlockTime && w.blockCount > 0 {
-		w.header.Flags |= domain.FileFlagBlockTimeIndex
+		if w.header.Flags&domain.FileFlagDynamicWindows != 0 {
+			w.header.Flags |= domain.FileFlagMillisecondIndex
+		} else {
+			w.header.Flags |= domain.FileFlagBlockTimeIndex
+		}
 	}
 	w.header.HeaderCRC32 = w.header.ComputeCRC()
 

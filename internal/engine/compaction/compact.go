@@ -158,6 +158,12 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 		return Result{}, nil
 	}
 	outputs := newOutputSet(study.StudyID, outDir, dstLevel, channels, windowDurationMs, blockCodec, targetFileSize, maxWriteSequence, segmentDurationSec)
+	for _, f := range files {
+		if f.reader.Header().Flags&domain.FileFlagDynamicWindows != 0 {
+			outputs.dynamic = true
+			break
+		}
+	}
 	if archive.SharedHuffman {
 		if !eegcodec.IsAdaptiveBlockCodec(blockCodec) {
 			return Result{}, fmt.Errorf("shared Huffman archive requires an adaptive codec")
@@ -296,6 +302,7 @@ func compactionTimeRange(files []openFile, channels []domain.ChannelDef) (uint64
 }
 
 type outputSet struct {
+	dynamic            bool
 	studyID, outDir    string
 	dstLevel           int
 	channels           []domain.ChannelDef
@@ -363,6 +370,9 @@ func (o *outputSet) open() error {
 	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(path, o.windowDurationMs, o.blockCodec, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), o.segmentDurationSec)
 	if err != nil {
 		return err
+	}
+	if o.dynamic {
+		writer.EnableDynamicWindows()
 	}
 	o.paths = append(o.paths, path)
 	if o.columnarFrameSec > 0 {

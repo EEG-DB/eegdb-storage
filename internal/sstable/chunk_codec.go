@@ -172,6 +172,9 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		return chunk, fmt.Errorf("invalid decode range [%d:%d) for %d samples", sampleStart, sampleEnd, n)
 	}
 
+	if header.CompressAlgo == segmentedAlgo {
+		return decodeSegments(header, compressed, sampleStart, sampleEnd)
+	}
 	switch header.DataType {
 	case domain.DataTypeADC_RAW_INT16:
 		var samples []int16

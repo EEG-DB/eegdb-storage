@@ -246,7 +246,7 @@ type BlockIndexEntry struct {
 	MaxSampleIndex uint64 // Exclusive maximum per-channel sample index in the physical block
 	Offset         uint64
 	Size           uint32
-	Reserved       uint32 // Time-window ordinal when FileFlagBlockTimeIndex is set
+	Reserved       uint32 // Window ordinal or start milliseconds according to file index flags
 }
 
 const BlockIndexEntrySize = 32

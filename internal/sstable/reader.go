@@ -180,7 +180,7 @@ func NewReader(path string) (*Reader, error) {
 			}
 			r.blockEntries = append(r.blockEntries, entry)
 		}
-		if r.header.Flags&domain.FileFlagBlockTimeIndex == 0 {
+		if r.header.Flags&(domain.FileFlagBlockTimeIndex|domain.FileFlagMillisecondIndex) == 0 {
 			r.prepareBlockBounds()
 		}
 	}
@@ -408,17 +408,21 @@ func (r *Reader) findBlockEndByIndex(endIndex uint64) int {
 // timeIndexedBlockRange uses the queried channel's sample clock to search
 // physically aligned blocks, even when aggregate sample bounds are very wide.
 func (r *Reader) timeIndexedBlockRange(channelID uint16, startIndex, endIndex uint64) (first, end int) {
-	if r.header.Flags&domain.FileFlagBlockTimeIndex == 0 {
+	if r.header.Flags&(domain.FileFlagBlockTimeIndex|domain.FileFlagMillisecondIndex) == 0 {
 		return r.findBlockIndexByIndex(startIndex), r.findBlockEndByIndex(endIndex)
 	}
 	rate := r.channelRates[channelID]
 	windowUS := uint64(r.header.WindowDurationMs) * 1000
+	unit := windowUS
+	if r.header.Flags&domain.FileFlagMillisecondIndex != 0 {
+		unit = 1000
+	}
 	first = sort.Search(len(r.blockEntries), func(i int) bool {
-		endUS := (uint64(r.blockEntries[i].Reserved) + 1) * windowUS
+		endUS := uint64(r.blockEntries[i].Reserved)*unit + windowUS
 		return blockseg.FirstSampleAtOrAfterTime(endUS, rate) > startIndex
 	})
 	end = sort.Search(len(r.blockEntries), func(i int) bool {
-		startUS := uint64(r.blockEntries[i].Reserved) * windowUS
+		startUS := uint64(r.blockEntries[i].Reserved) * unit
 		return blockseg.FirstSampleAtOrAfterTime(startUS, rate) >= endIndex
 	})
 	return first, end

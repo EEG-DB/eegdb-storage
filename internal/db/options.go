@@ -15,9 +15,9 @@ type Options struct {
 	MemTableSize                      int64               // max memtable size in bytes
 	MemTableCount                     int                 // mutable plus immutable MemTables per study
 	WindowDurationMs                  uint32              // realtime storage-window duration/cap in milliseconds
-	FlushAutoWindowDuration           bool                // adapt physical blocks to sample rates within WindowDurationMs
+	FlushAutoWindowDuration           bool                // adapt physical blocks to signal changes within WindowDurationMs
 	ImportWindowDurationMs            uint32              // EDF import storage-window duration/cap in milliseconds
-	ImportAutoWindowDuration          bool                // choose 10/30/60-second EDF windows from file characteristics
+	ImportAutoWindowDuration          bool                // adapt EDF blocks within ImportWindowDurationMs
 	FlushInterval                     time.Duration       // automatic flush interval (0 = disabled)
 	GCInterval                        time.Duration       // background physical GC interval (0 = disabled)
 	GCGracePeriod                     time.Duration       // delay after tombstone before os.Remove

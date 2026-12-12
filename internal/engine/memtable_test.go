@@ -100,7 +100,7 @@ func TestTypedBatchSkipListFlushAggregatesSortedRuns(t *testing.T) {
 	require.NoError(t, mt.WriteTypedContinuous(0, 1, domain.DataTypeFLOAT32, []float32{20, 21}))
 
 	path := filepath.Join(dir, "skiplist.edb")
-	_, err := mt.Flush(path, []domain.ChannelDef{{ChannelID: 0, Label: "F3", DataType: domain.DataTypeFLOAT32, SampleRate: 512}}, domain.DefaultWindowDurationMs, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec)
+	_, err := mt.Flush(path, []domain.ChannelDef{{ChannelID: 0, Label: "F3", DataType: domain.DataTypeFLOAT32, SampleRate: 512}}, domain.DefaultWindowDurationMs, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec, false)
 	require.NoError(t, err)
 
 	reader, err := sstable.NewReader(path)
@@ -183,7 +183,7 @@ func TestMemTableFlushToSSTable(t *testing.T) {
 	}
 
 	outputPath := filepath.Join(tmpDir, "flush_test.edb")
-	path, err := mt.Flush(outputPath, channels, domain.DefaultWindowDurationMs, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec)
+	path, err := mt.Flush(outputPath, channels, domain.DefaultWindowDurationMs, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec, false)
 	require.NoError(t, err)
 	assert.Equal(t, outputPath, path)
 
@@ -206,7 +206,7 @@ func TestMemTableFlushEmpty(t *testing.T) {
 	mt := NewMemTable("test_study", 1024*1024)
 
 	outputPath := filepath.Join(tmpDir, "empty.edb")
-	_, err := mt.Flush(outputPath, nil, domain.DefaultWindowDurationMs, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec)
+	_, err := mt.Flush(outputPath, nil, domain.DefaultWindowDurationMs, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec, false)
 	assert.Error(t, err)
 }
 
@@ -289,7 +289,7 @@ func TestMemTableFlushAlignsDifferentSampleRatesByTime(t *testing.T) {
 		{ChannelID: 1, Label: "fast", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 1000},
 	}
 	path := filepath.Join(t.TempDir(), "mixed-rate.edb")
-	_, err := mt.Flush(path, channels, 1000, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec)
+	_, err := mt.Flush(path, channels, 1000, eegcodec.BlockCodecLZ4, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), domain.DefaultSegmentDurationSec, false)
 	require.NoError(t, err)
 
 	reader, err := sstable.NewReader(path)
@@ -304,14 +304,4 @@ func TestMemTableFlushAlignsDifferentSampleRatesByTime(t *testing.T) {
 	require.Len(t, fast, 2)
 	assert.Equal(t, uint64(250), slow[1].StartIndex)
 	assert.Equal(t, uint64(1000), fast[1].StartIndex)
-}
-
-func TestAutoFlushWindowRespectsFastestChannelAndCap(t *testing.T) {
-	mixed := []domain.ChannelDef{{SampleRate: 1}, {SampleRate: 100}}
-	require.Equal(t, uint32(30000), flushWindowMs(mixed, 30000))
-	require.Equal(t, uint32(5000), flushWindowMs(mixed, 5000))
-	mixed[1].SampleRate = 256
-	require.Equal(t, uint32(10000), flushWindowMs(mixed, 30000))
-	mixed[1].SampleRate = 2048
-	require.Equal(t, uint32(1000), flushWindowMs(mixed, 30000))
 }

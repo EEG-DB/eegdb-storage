@@ -383,3 +383,47 @@ func TestCompactArchiveIndependentFramesAcrossOutputSplits(t *testing.T) {
 	}
 	require.Equal(t, uint64(len(values)), next)
 }
+
+func TestDynamicCompactionPreservesGap(t *testing.T) {
+	root := t.TempDir()
+	channels := []domain.ChannelDef{{ChannelID: 0, SampleRate: 100, DataType: domain.DataTypeADC_RAW_INT16}}
+	study := &storage.StudyRecord{Study: &domain.Study{StudyID: "dynamic", Channels: channels}}
+	for k, name := range []string{"a", "b"} {
+		path := filepath.Join(root, name+".edb")
+		w, err := sstable.NewWriter(path, 8000)
+		require.NoError(t, err)
+		w.EnableDynamicWindows()
+		require.NoError(t, w.WriteChannelDirectory(channels))
+		start := uint64(400 * k)
+		samples := make([]int16, 300)
+		for i := 125; i < len(samples); i++ {
+			samples[i] = 77
+		}
+		require.NoError(t, w.WriteBlock(0, []domain.ColumnChunk{{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, StartIndex: start, Samples: samples}}))
+		require.NoError(t, w.Close())
+		study.SSTableFiles = append(study.SSTableFiles, tableRef(path, 0, start, start+300, time.Now()))
+	}
+	result, err := CompactStudyL0Files(study, filepath.Join(root, "out"), eegcodec.BlockCodecBalanced, 0)
+	require.NoError(t, err)
+	require.Len(t, result.NewRefs, 1)
+	r, err := sstable.NewReader(result.NewRefs[0].FilePath)
+	require.NoError(t, err)
+	defer r.Close()
+	require.NotZero(t, r.Header().Flags&domain.FileFlagDynamicWindows)
+	parts, err := r.ReadChannelChunksByIndex(0, 120, 530)
+	require.NoError(t, err)
+	count := 0
+	for _, p := range parts {
+		for i, x := range p.Samples {
+			idx := int(p.StartIndex) + i
+			require.True(t, idx < 300 || idx >= 400)
+			want := int16(0)
+			if idx%400 >= 125 {
+				want = 77
+			}
+			require.Equal(t, want, x)
+			count++
+		}
+	}
+	require.Equal(t, 310, count)
+}

@@ -49,9 +49,9 @@ The output directory must be new. Errors, unequal round trips and no matching me
 
 Background scheduled flush, compaction, GC and performance logging are disabled. Writes default to one-second storage windows; imports use fixed ten-second windows. Policies are fast, balanced and smallest. Imports also compare shared Huffman enabled/disabled; enabling it does not guarantee selection. Queries flush, close and reopen the database, then validate full reads to warm caches: these are **warm-cache persisted reads**, not cold-disk reads. Float round trips are checked bitwise.
 
-通过 `--flush-window 1s|10s|30s|auto` 比较写入、查询和合并输入。自动模式设置 `FlushAutoWindowDuration=true`、`WindowDurationMs=30000`。按最快通道的采样率，在 1、10、30 秒中选取首个可容纳至少 1024 点的窗口，最多 30 秒，并受配置上限约束。窗口仅决定落盘分块，不推迟 Flush。EDF/BDF 导入使用独立参数。
+通过 `--flush-window 1s|10s|30s|auto` 比较写入、查询和合并输入。自动模式设置 `FlushAutoWindowDuration=true`、`WindowDurationMs=30000`。30 秒是规划上限。根据波形变化和预计字节数提前切块。写入测试的 `blocks` 和 `distinct-window-ms` 分别统计物理块数和不同块时长的数量，含尾块。窗口仅决定落盘分块，不推迟 Flush。EDF/BDF 导入使用独立参数。
 
-Use `--flush-window 1s|10s|30s|auto` for writes, reads and compaction inputs. Auto sets `FlushAutoWindowDuration=true` and `WindowDurationMs=30000`. It selects the first of 1, 10 and 30 seconds that accommodates 1,024 samples on the fastest channel, limited to 30 seconds and the configured cap. This changes physical blocks without delaying flushes. Import windows are independent.
+Use `--flush-window 1s|10s|30s|auto` for writes, reads and compaction inputs. Auto sets `FlushAutoWindowDuration=true` and `WindowDurationMs=30000`. Signal changes and estimated bytes can end a block before the 30-second cap. Write benchmarks report the physical block count (`blocks`) and the number of distinct durations (`distinct-window-ms`), including partial tails. This changes physical blocks without delaying flushes. Import windows are independent.
 
 ```bash
 python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \

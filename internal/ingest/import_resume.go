@@ -52,10 +52,6 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		return nil, fmt.Errorf("from_record %d >= total records %d", fromRecord, numRecords)
 	}
 	windowDurationMs := imp.maxWindowDurationMs
-	if imp.autoWindowDuration {
-		windowDurationMs = adaptiveImportWindowDurationMs(hdr)
-	}
-
 	endRecord := numRecords
 	if maxRecords > 0 {
 		endRecord = fromRecord + maxRecords
@@ -80,6 +76,9 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(outputPath, windowDurationMs, imp.blockCodec, imp.lossyCodec, imp.lossyParams, imp.segmentDurationSec)
 	if err != nil {
 		return nil, fmt.Errorf("create sstable writer: %w", err)
+	}
+	if imp.autoWindowDuration {
+		writer.EnableDynamicWindows()
 	}
 	if imp.sharedHuffman {
 		// Four-second frames amortize SHF1's directory and warmup cost while
@@ -118,6 +117,9 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	}
 	maxWindowSec := float64(windowDurationMs) / 1000.0
 	maxRecordsPerBlock := int(math.Ceil(maxWindowSec / durRec))
+	if imp.autoWindowDuration {
+		maxRecordsPerBlock = int(math.Floor(maxWindowSec / durRec))
+	}
 	if maxRecordsPerBlock < 1 {
 		maxRecordsPerBlock = 1
 	}

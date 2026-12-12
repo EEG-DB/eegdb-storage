@@ -78,7 +78,7 @@ type MemTableManager struct {
 // MemTable and one immutable MemTable being flushed.
 func NewMemTableManager(wal *WAL, flushDir string, maxSize int64, windowDurationMs uint32, blockCodec eegcodec.BlockCodec, lossyCodec eegcodec.LossyCodec, lossyParams eegcodec.LossyParams, tableCount ...int) *MemTableManager {
 	if windowDurationMs == 0 {
-		windowDurationMs = domain.DefaultImportWindowDurationMs
+		windowDurationMs = domain.DefaultWindowDurationMs
 	}
 	if !eegcodec.ValidBlockCodec(blockCodec) {
 		blockCodec = eegcodec.BlockCodecBalanced
@@ -109,28 +109,6 @@ func NewMemTableManager(wal *WAL, flushDir string, maxSize int64, windowDuration
 func (mm *MemTableManager) WithAutoWindowDuration(enabled bool) *MemTableManager {
 	mm.autoWindow = enabled
 	return mm
-}
-
-// Aim for at least 1024 samples in the fastest channel. Sparse and
-// mixed-rate studies amortize the block and per-channel directories over
-// longer intervals. Never exceed the configured cap or wait to flush.
-func flushWindowMs(channels []domain.ChannelDef, capMs uint32) uint32 {
-	var peak float64
-	for _, ch := range channels {
-		if !(ch.SampleRate > 0) {
-			return capMs
-		}
-		peak = max(peak, ch.SampleRate)
-	}
-	if peak == 0 {
-		return capMs
-	}
-	for _, ms := range []uint32{1000, 10000, 30000} {
-		if peak*float64(ms) >= 1024*1000 {
-			return min(ms, capMs)
-		}
-	}
-	return min(capMs, 30000)
 }
 
 func (mm *MemTableManager) WithSegmentDuration(seconds float64) *MemTableManager {
@@ -308,10 +286,7 @@ func (mm *MemTableManager) flushGeneration(studyID string, generation *memTableG
 	}
 	outputPath := filepath.Join(mm.flushDir, fmt.Sprintf("%s_%d%s", studyID, time.Now().UnixNano(), domain.SSTableFileExt))
 	window := mm.windowDurationMs
-	if mm.autoWindow {
-		window = flushWindowMs(channels, window)
-	}
-	if _, err := generation.table.Flush(outputPath, channels, window, mm.blockCodec, mm.lossyCodec, mm.lossyParams, mm.segmentDurationSec); err != nil {
+	if _, err := generation.table.Flush(outputPath, channels, window, mm.blockCodec, mm.lossyCodec, mm.lossyParams, mm.segmentDurationSec, mm.autoWindow); err != nil {
 		return "", err
 	}
 	if onFlush != nil {
