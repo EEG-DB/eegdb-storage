@@ -35,13 +35,11 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		return nil, err
 	}
 
-	reader, err := edflib.OpenRead(filePath, true)
+	reader, hdr, err := openDigitalRecords(ctx, filePath)
 	if err != nil {
 		return nil, fmt.Errorf("open edf: %w", err)
 	}
-	defer func() { _ = reader.Close() }()
-
-	hdr := reader.Header()
+	defer reader.file.Close()
 	if err := validateEDFFileHeader(hdr); err != nil {
 		return nil, fmt.Errorf("invalid edf parameters: %w", err)
 	}
@@ -50,7 +48,7 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	if numRecords <= 0 {
 		return nil, fmt.Errorf("edf file has no data records")
 	}
-	if fromRecord >= numRecords {
+	if fromRecord < 0 || fromRecord >= numRecords {
 		return nil, fmt.Errorf("from_record %d >= total records %d", fromRecord, numRecords)
 	}
 	windowDurationMs := imp.maxWindowDurationMs
@@ -90,19 +88,12 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 			writer.Close()
 			return nil, fmt.Errorf("configure shared Huffman: %w", err)
 		}
-		// EDFlib serializes opens of the same path, so release the import reader
-		// during the bounded model-training pass and reopen it at record zero.
-		_ = reader.Close()
-		models, modelErr := trainEDFSharedHuffmanModels(ctx, filePath, hdr, fromRecord, endRecord, 32768)
+		models, modelErr := trainEDFSharedHuffmanModels(ctx, reader, hdr, fromRecord, endRecord, 32768)
 		if modelErr != nil {
 			writer.Close()
 			return nil, fmt.Errorf("train shared Huffman models: %w", modelErr)
 		}
-		reader, err = edflib.OpenRead(filePath, true)
-		if err != nil {
-			writer.Close()
-			return nil, fmt.Errorf("reopen edf after model training: %w", err)
-		}
+
 		for channelID, model := range models {
 			dataType := domain.DataTypeADC_RAW_INT16
 			if edflib.IsBDF(hdr.FileType) {
@@ -232,42 +223,19 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		return makeResult(lastWrittenRecord, false, writer), cause
 	}
 
-	// Advance edflib read cursor to fromRecord (sequential reader).
-	for rec := 0; rec < fromRecord; rec++ {
-		if err := ctx.Err(); err != nil {
-			return failPartial(rec, err)
-		}
-		for sig := 0; sig < hdr.NumSignals; sig++ {
-			if bdf {
-				if _, err := readRecordSamplesInt24(reader, hdr, sig); err != nil {
-					return nil, fmt.Errorf("skip record %d signal %d: %w", rec, sig, err)
-				}
-				continue
-			}
-			if _, err := readRecordSamples(reader, hdr, sig); err != nil {
-				return nil, fmt.Errorf("skip record %d signal %d: %w", rec, sig, err)
-			}
-		}
-	}
-
 	for rec := fromRecord; rec < endRecord; rec++ {
 		if err := ctx.Err(); err != nil {
 			return failPartial(rec, err)
 		}
-		for sig := 0; sig < hdr.NumSignals; sig++ {
+		if err := reader.read(rec); err != nil {
+			return failPartial(rec, fmt.Errorf("read record %d: %w", rec, err))
+		}
+		for sig, sh := range hdr.Signals {
 			if bdf {
-				samples24, readErr := readRecordSamplesInt24(reader, hdr, sig)
-				if readErr != nil {
-					return failPartial(rec, fmt.Errorf("read record %d signal %d: %w", rec, sig, readErr))
-				}
-				blockBuffers24[sig] = append(blockBuffers24[sig], samples24...)
-				continue
+				blockBuffers24[sig] = reader.append24(blockBuffers24[sig], sig, sh.SamplesPerRecord)
+			} else {
+				blockBuffers16[sig] = reader.append16(blockBuffers16[sig], sig, sh.SamplesPerRecord)
 			}
-			samples16, readErr := readRecordSamples(reader, hdr, sig)
-			if readErr != nil {
-				return failPartial(rec, fmt.Errorf("read record %d signal %d: %w", rec, sig, readErr))
-			}
-			blockBuffers16[sig] = append(blockBuffers16[sig], samples16...)
 		}
 
 		blockRecordCount := (rec - blockRecordStart) + 1

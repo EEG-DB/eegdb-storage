@@ -122,17 +122,6 @@ func (imp *EDFImporter) ImportContext(ctx context.Context, filePath string, stud
 	return imp.importRecords(ctx, filePath, studyID, attrs, 0, 0)
 }
 
-// readRecordSamples reads one data record for a signal. BDF 24-bit samples are normalized to SSTable int16 storage.
-func readRecordSamples(reader *edflib.Reader, hdr edflib.Header, sig int) ([]int16, error) {
-	return reader.ReadRecordDigital(sig)
-}
-
-// readRecordSamplesInt24 reads one BDF data record as full-width digital int32 values.
-func readRecordSamplesInt24(reader *edflib.Reader, hdr edflib.Header, sig int) ([]int32, error) {
-	sh := hdr.Signals[sig]
-	return reader.ReadDigital(sig, sh.SamplesPerRecord)
-}
-
 func edfHeaderToChannels(hdr edflib.Header) []domain.ChannelDef {
 	channels := make([]domain.ChannelDef, hdr.NumSignals)
 	for i, sig := range hdr.Signals {
