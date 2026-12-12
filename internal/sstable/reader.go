@@ -15,7 +15,7 @@ import (
 	"github.com/eegdb/eegdb-storage/internal/sstable/blockseg"
 )
 
-const mmapThresholdBytes = 64 * 1024 * 1024 // 64MB
+const mmapThresholdBytes = 256 * 1024 // Avoid copying the entire file on each range query.
 
 var readerLogger = logging.L("sstable.reader")
 
@@ -161,6 +161,11 @@ func NewReader(path string) (*Reader, error) {
 	// Parse block index
 	if r.footer.BlockIndexOffset > 0 && r.header.NumBlocks > 0 {
 		offset := r.footer.BlockIndexOffset
+		if offset > uint64(len(r.data)) || uint64(r.header.NumBlocks) > (uint64(len(r.data))-offset)/BlockIndexEntrySize {
+			parseErr = fmt.Errorf("block index truncated")
+			return nil, parseErr
+		}
+		r.blockEntries = make([]BlockIndexEntry, 0, r.header.NumBlocks)
 		for i := 0; i < int(r.header.NumBlocks); i++ {
 			start := offset + uint64(i*BlockIndexEntrySize)
 			end := start + uint64(BlockIndexEntrySize)

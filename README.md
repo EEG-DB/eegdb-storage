@@ -89,6 +89,10 @@ Index ranges use `[start, end)`. A database directory should be held by one proc
 
 <a id="架构设计"></a>
 
+无损导入保留 EDF/BDF 有符号数字样本，即使样本超过文件头声明的校准范围，也保留原始数值及校准参数。若 EDF+/BDF+ 注释通道的预滤波字段含可打印文本，导入器会在临时副本中清空该字段以读取元数据和事件。此时临时目录需要容纳一份源文件。源文件保持原样。
+
+Lossless EDF/BDF imports preserve signed digital samples, including values outside the declared calibration range, and retain the original calibration. For EDF+/BDF+ annotation channels with printable prefilter text, the importer blanks that field in a temporary copy to read metadata and events. This requires temporary space for one source file. The original remains unchanged.
+
 ## 架构设计 / Architecture
 
 ```text

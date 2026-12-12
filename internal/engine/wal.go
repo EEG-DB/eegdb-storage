@@ -345,47 +345,61 @@ func (w *WAL) openWalFile(studyID string) (*walFile, error) {
 }
 
 func (w *WAL) readWalFile(path string) ([]WALRecord, error) {
-	file, err := os.Open(path)
+	var records []WALRecord
+	_, err := scanWAL(path, &records)
 	if err != nil {
 		return nil, err
 	}
+	return records, nil
+}
+
+// Checkpoint and sequence discovery validate the same framing and checksums
+// as recovery, but only recovery needs to retain records and copy study IDs.
+func scanWAL(path string, records *[]WALRecord) (uint64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
 	defer file.Close()
 
-	var records []WALRecord
-	reader := bufio.NewReader(file)
+	var highest uint64
+	var buf [1024]byte
+	reader := bufio.NewReaderSize(file, 64<<10)
 
 	for {
 		// Read record length (4 bytes)
-		lenBuf := make([]byte, 4)
+		lenBuf := buf[:4]
 		if _, err := io.ReadFull(reader, lenBuf); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return nil, fmt.Errorf("read WAL record length from %s: %w", path, err)
+			return 0, fmt.Errorf("read WAL record length from %s: %w", path, err)
 		}
 		recLen := binary.LittleEndian.Uint32(lenBuf)
 		if recLen < walRecordHeaderSize || recLen > 1024 {
-			return nil, fmt.Errorf("invalid WAL record length %d in %s", recLen, path)
+			return 0, fmt.Errorf("invalid WAL record length %d in %s", recLen, path)
 		}
 
 		// Read record data
-		data := make([]byte, recLen)
-		copy(data[0:4], lenBuf)
+		data := buf[:recLen]
 		if _, err := io.ReadFull(reader, data[4:]); err != nil {
-			return nil, fmt.Errorf("read WAL record body from %s: %w", path, err)
+			return 0, fmt.Errorf("read WAL record body from %s: %w", path, err)
 		}
 
 		// Parse record
-		rec, err := parseWALRecord(data)
+		rec, err := decodeWALRecord(data, records != nil)
 		if err != nil {
 			// Skip corrupted record but continue
 			continue
 		}
 
-		records = append(records, rec)
+		highest = max(highest, rec.Sequence)
+		if records != nil {
+			*records = append(*records, rec)
+		}
 	}
 
-	return records, nil
+	return highest, nil
 }
 
 // walFile represents a single WAL file
@@ -395,13 +409,15 @@ type walFile struct {
 	studyID string
 	mu      sync.Mutex
 	size    int64
+	scratch []byte
 }
 
 func (wf *walFile) write(rec WALRecord) error {
 	wf.mu.Lock()
 	defer wf.mu.Unlock()
 
-	data := serializeWALRecord(rec)
+	data := encodeWALRecord(wf.scratch, rec)
+	wf.scratch = data
 
 	if _, err := wf.writer.Write(data); err != nil {
 		return fmt.Errorf("write wal record: %w", err)
@@ -434,15 +450,19 @@ func (wf *walFile) close() error {
 	return wf.file.Close()
 }
 
-func serializeWALRecord(rec WALRecord) []byte {
+func encodeWALRecord(buf []byte, rec WALRecord) []byte {
 	if rec.DataType != 0 && rec.DataType != domain.DataTypeADC_RAW_INT16 {
-		return serializeTypedWALRecord(rec)
+		return serializeTypedWALRecord(buf, rec)
 	}
 	studyIDBytes := []byte(rec.StudyID)
 	// recLen = total record size including the 4-byte length prefix
 	recLen := uint32(4 + 8 + 2 + 8 + 2 + 4 + len(studyIDBytes) + 4) // len + seq + ch + idx + val + studyIDLen + studyID + crc
 
-	buf := make([]byte, recLen)
+	if cap(buf) < int(recLen) {
+		buf = make([]byte, recLen)
+	} else {
+		buf = buf[:recLen]
+	}
 	binary.LittleEndian.PutUint32(buf[0:4], recLen)
 	binary.LittleEndian.PutUint64(buf[4:12], rec.Sequence)
 	binary.LittleEndian.PutUint16(buf[12:14], rec.ChannelID)
@@ -457,11 +477,15 @@ func serializeWALRecord(rec WALRecord) []byte {
 	return buf
 }
 
-func serializeTypedWALRecord(rec WALRecord) []byte {
+func serializeTypedWALRecord(buf []byte, rec WALRecord) []byte {
 	studyIDBytes := []byte(rec.StudyID)
 	recLen := uint32(4 + 8 + 2 + 8 + 1 + 8 + 4 + len(studyIDBytes) + 4)
 
-	buf := make([]byte, recLen)
+	if cap(buf) < int(recLen) {
+		buf = make([]byte, recLen)
+	} else {
+		buf = buf[:recLen]
+	}
 	binary.LittleEndian.PutUint32(buf[0:4], recLen)
 	binary.LittleEndian.PutUint64(buf[4:12], rec.Sequence)
 	binary.LittleEndian.PutUint16(buf[12:14], rec.ChannelID)
@@ -477,7 +501,7 @@ func serializeTypedWALRecord(rec WALRecord) []byte {
 	return buf
 }
 
-func parseWALRecord(data []byte) (WALRecord, error) {
+func decodeWALRecord(data []byte, copyID bool) (WALRecord, error) {
 	if len(data) < walRecordHeaderSize {
 		return WALRecord{}, fmt.Errorf("record too short")
 	}
@@ -493,12 +517,15 @@ func parseWALRecord(data []byte) (WALRecord, error) {
 	val := int16(binary.LittleEndian.Uint16(data[22:24]))
 	studyLen := binary.LittleEndian.Uint32(data[24:28])
 
-	if uint32(len(data)) >= 28+studyLen+4 && recLen == 28+studyLen+4 {
+	if recLen >= 32 && studyLen == recLen-32 {
 		checksumEnd := 28 + int(studyLen)
 		if err := validateWALChecksum(data[:checksumEnd], binary.LittleEndian.Uint32(data[checksumEnd:checksumEnd+4])); err != nil {
 			return WALRecord{}, err
 		}
-		studyID := string(data[28 : 28+studyLen])
+		var studyID string
+		if copyID {
+			studyID = string(data[28:checksumEnd])
+		}
 		return WALRecord{
 			Sequence:    seq,
 			StudyID:     studyID,
@@ -516,14 +543,17 @@ func parseWALRecord(data []byte) (WALRecord, error) {
 	dataType := data[22]
 	raw := binary.LittleEndian.Uint64(data[23:31])
 	typedStudyLen := binary.LittleEndian.Uint32(data[31:35])
-	if uint32(len(data)) < 35+typedStudyLen+4 || recLen != 35+typedStudyLen+4 {
+	if recLen < 39 || typedStudyLen != recLen-39 {
 		return WALRecord{}, fmt.Errorf("incomplete typed study ID")
 	}
 	checksumEnd := 35 + int(typedStudyLen)
 	if err := validateWALChecksum(data[:checksumEnd], binary.LittleEndian.Uint32(data[checksumEnd:checksumEnd+4])); err != nil {
 		return WALRecord{}, err
 	}
-	studyID := string(data[35 : 35+typedStudyLen])
+	var studyID string
+	if copyID {
+		studyID = string(data[35:checksumEnd])
+	}
 	rec := WALRecord{
 		Sequence:    seq,
 		StudyID:     studyID,
@@ -658,18 +688,11 @@ func (w *WAL) checkpointUpToLocked(studyID string, sequence uint64) error {
 			continue
 		}
 		path := filepath.Join(studyDir, entry.Name())
-		records, err := w.readWalFile(path)
+		highest, err := scanWAL(path, nil)
 		if err != nil {
 			return fmt.Errorf("read wal file %s: %w", path, err)
 		}
-		fullyCheckpointed := true
-		for _, rec := range records {
-			if rec.Sequence > sequence {
-				fullyCheckpointed = false
-				break
-			}
-		}
-		if !fullyCheckpointed {
+		if highest > sequence {
 			continue
 		}
 		if err := os.Remove(path); err != nil {
@@ -717,15 +740,11 @@ func (w *WAL) maxSequenceLocked(studyID string) (uint64, error) {
 			continue
 		}
 		path := filepath.Join(studyDir, entry.Name())
-		recs, err := w.readWalFile(path)
+		highest, err := scanWAL(path, nil)
 		if err != nil {
 			return 0, fmt.Errorf("read wal file %s: %w", path, err)
 		}
-		for _, rec := range recs {
-			if rec.Sequence > maxSeq {
-				maxSeq = rec.Sequence
-			}
-		}
+		maxSeq = max(maxSeq, highest)
 	}
 	return maxSeq, nil
 }

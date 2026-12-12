@@ -244,7 +244,7 @@ func (mt *MemTable) SnapshotChannelChunks(channelID uint16) []domain.ColumnChunk
 
 func (mt *MemTable) snapshotChannelChunksLocked(channelID uint16) []domain.ColumnChunk {
 	var chunks []domain.ColumnChunk
-	if records := mt.records[channelID]; len(records) > 0 || mt.typed[channelID] != nil {
+	if records := mt.records[channelID]; len(records) > 0 {
 		type orderedValue struct {
 			value int16
 			order uint64
@@ -281,7 +281,7 @@ func (mt *MemTable) snapshotChannelChunksLocked(channelID uint16) []domain.Colum
 			i = end
 		}
 	}
-	if batches := mt.typed[channelID]; batches != nil && batches.dataType != domain.DataTypeADC_RAW_INT16 {
+	if batches := mt.typed[channelID]; batches != nil && (len(mt.records[channelID]) == 0 || batches.dataType != domain.DataTypeADC_RAW_INT16) {
 		for _, run := range batches.materialize() {
 			chunks = append(chunks, run.toColumnChunk(channelID))
 		}
@@ -447,15 +447,15 @@ func sliceMemTableChunk(chunk domain.ColumnChunk, from, to int) domain.ColumnChu
 	out := domain.ColumnChunk{ChannelID: chunk.ChannelID, DataType: chunk.DataType}
 	switch chunk.DataType {
 	case domain.DataTypeADC_RAW_INT16:
-		out.Samples = append([]int16(nil), chunk.Samples[from:to]...)
+		out.Samples = chunk.Samples[from:to:to]
 	case domain.DataTypeADC_RAW_INT24:
-		out.Samples24 = append([]int32(nil), chunk.Samples24[from:to]...)
+		out.Samples24 = chunk.Samples24[from:to:to]
 	case domain.DataTypeFLOAT32:
-		out.Float32 = append([]float32(nil), chunk.Float32[from:to]...)
+		out.Float32 = chunk.Float32[from:to:to]
 	case domain.DataTypeFLOAT64:
-		out.Float64 = append([]float64(nil), chunk.Float64[from:to]...)
+		out.Float64 = chunk.Float64[from:to:to]
 	case domain.DataTypeINT64:
-		out.Int64 = append([]int64(nil), chunk.Int64[from:to]...)
+		out.Int64 = chunk.Int64[from:to:to]
 	}
 	return out
 }

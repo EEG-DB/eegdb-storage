@@ -82,6 +82,8 @@ def main() -> int:
     parser.add_argument("--benchtime", default="200ms" if LAYER == "codec" else "1x")
     parser.add_argument("--cpu", type=int, default=1, help="Go GOMAXPROCS during measurements")
     parser.add_argument("--filter", default="^BenchmarkCodec" if LAYER == "codec" else "^BenchmarkStorage")
+    parser.add_argument("--flush-window", choices=("1s", "10s", "30s", "auto"), default="1s",
+                        help="write/read/compaction storage window, auto capped at 30s")
     parser.add_argument("--timeout", default="30m")
     args = parser.parse_args()
     if args.count < 1 or args.cpu < 1:
@@ -107,7 +109,7 @@ def main() -> int:
     output.mkdir(parents=True)
     command = ["go", "test", "-json", "./test/bench", "-run", "^$", "-bench", args.filter,
                "-benchmem", f"-benchtime={args.benchtime}", f"-count={args.count}",
-               f"-cpu={args.cpu}", f"-timeout={args.timeout}"]
+               f"-cpu={args.cpu}", f"-timeout={args.timeout}", "-args", f"-flush-window={args.flush_window}"]
     datasets = [{"id": "synthetic", "fixture": "deterministic-v1"}] if not resolved else [
         {"id": f"{index:03d}-{path.name}", "path": str(path), "bytes": path.stat().st_size, "sha256": sha256(path)}
         for index, path in enumerate(resolved, 1)]

@@ -2,6 +2,7 @@ package bench_test
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 )
 
 var ctx = context.Background()
+var window = flag.String("flush-window", "1s", "storage window for writes and reads: 1s, 10s, 30s or auto")
 
 type recording struct {
 	name     string
@@ -111,7 +113,19 @@ func options(path string, mode codec.BlockCodec) storage.Options {
 	o.CompactionInterval = 0
 	o.GCInterval = 0
 	o.RetentionDays = 0
-	o.WindowDurationMs = 1000
+	switch *window {
+	case "1s":
+		o.WindowDurationMs = 1000
+	case "10s":
+		o.WindowDurationMs = 10000
+	case "30s":
+		o.WindowDurationMs = 30000
+	case "auto":
+		o.WindowDurationMs = 30000
+		o.FlushAutoWindowDuration = true
+	default:
+		panic("invalid -flush-window")
+	}
 	o.ImportWindowDurationMs = 10000
 	o.ImportAutoWindowDuration = false
 	o.FlushBlockCodec = mode

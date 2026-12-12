@@ -150,6 +150,39 @@ func (s *TypedBatchSkipList) materialize() []*TypedChannelBuffer {
 }
 
 func materializeTyped[T any](s *TypedBatchSkipList, values func(*TypedChannelBuffer) []T, set func(*TypedChannelBuffer, []T)) []*TypedChannelBuffer {
+	// Ordered, disjoint batches need only a linear copy. For overlaps
+	// retain the write-order merge below, including retransmissions.
+	ordered := true
+	var end uint64
+	for n := s.head.forward[0]; n != nil; n = n.forward[0] {
+		if n.start < end {
+			ordered = false
+			break
+		}
+		end = n.start + uint64(len(values(n.buffer)))
+	}
+	if ordered {
+		var runs []*TypedChannelBuffer
+		for first := s.head.forward[0]; first != nil; {
+			next := first.forward[0]
+			count := len(values(first.buffer))
+			for next != nil && next.start == first.start+uint64(count) {
+				count += len(values(next.buffer))
+				next = next.forward[0]
+			}
+			if count > 0 {
+				data := make([]T, 0, count)
+				for n := first; n != next; n = n.forward[0] {
+					data = append(data, values(n.buffer)...)
+				}
+				run := &TypedChannelBuffer{DataType: s.dataType, StartIndex: first.start}
+				set(run, data)
+				runs = append(runs, run)
+			}
+			first = next
+		}
+		return runs
+	}
 	byIndex := make(map[uint64]T)
 	for _, node := range s.buffersByWriteOrder() {
 		for i, value := range values(node.buffer) {

@@ -305,3 +305,13 @@ func TestMemTableFlushAlignsDifferentSampleRatesByTime(t *testing.T) {
 	assert.Equal(t, uint64(250), slow[1].StartIndex)
 	assert.Equal(t, uint64(1000), fast[1].StartIndex)
 }
+
+func TestAutoFlushWindowRespectsFastestChannelAndCap(t *testing.T) {
+	mixed := []domain.ChannelDef{{SampleRate: 1}, {SampleRate: 100}}
+	require.Equal(t, uint32(30000), flushWindowMs(mixed, 30000))
+	require.Equal(t, uint32(5000), flushWindowMs(mixed, 5000))
+	mixed[1].SampleRate = 256
+	require.Equal(t, uint32(10000), flushWindowMs(mixed, 30000))
+	mixed[1].SampleRate = 2048
+	require.Equal(t, uint32(1000), flushWindowMs(mixed, 30000))
+}

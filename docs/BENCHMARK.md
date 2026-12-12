@@ -45,9 +45,18 @@ The output directory must be new. Errors, unequal round trips and no matching me
 | `Import` | EDF/BDF 文件解析、导入编码、文件发布及导入元数据。 / EDF/BDF parsing, import encoding, file publication and import metadata. | 源文件生成、独立数字样本解析、打开数据库和回读比较。 / Source generation, independent digital-sample parsing, database opening and equality checks. |
 | `Compaction` | 合并并发布 L0→L1 文件及元数据变更。 / Merge and publish L0→L1 files and metadata. | 创建 8 个连续输入段、结果检查、关闭/重开和回读。 / Create eight sequential input segments, inspect results, close/reopen and verify samples. |
 
-后台定时 Flush、Compaction、GC 和性能日志在基准中关闭；写入使用 1 秒存储窗口，导入使用固定 10 秒窗口。分别比较 fast、balanced、smallest。导入另外比较共享 Huffman 开关；开启不保证最终选中该编码。普通查询在 Flush 后关闭并重开数据库，完整回读预热缓存，因此结果是 **warm-cache 持久化读取**，不是冷盘读取。浮点回读按位校验。
+后台定时 Flush、Compaction、GC 和性能日志在基准中关闭；写入默认使用 1 秒存储窗口，导入使用固定 10 秒窗口。分别比较 fast、balanced、smallest。导入另外比较共享 Huffman 开关；开启不保证最终选中该编码。普通查询在 Flush 后关闭并重开数据库，完整回读预热缓存，因此结果是 **warm-cache 持久化读取**，不是冷盘读取。浮点回读按位校验。
 
-Background scheduled flush, compaction, GC and performance logging are disabled. Writes use one-second storage windows; imports use fixed ten-second windows. Policies are fast, balanced and smallest. Imports also compare shared Huffman enabled/disabled; enabling it does not guarantee selection. Queries flush, close and reopen the database, then validate full reads to warm caches: these are **warm-cache persisted reads**, not cold-disk reads. Float round trips are checked bitwise.
+Background scheduled flush, compaction, GC and performance logging are disabled. Writes default to one-second storage windows; imports use fixed ten-second windows. Policies are fast, balanced and smallest. Imports also compare shared Huffman enabled/disabled; enabling it does not guarantee selection. Queries flush, close and reopen the database, then validate full reads to warm caches: these are **warm-cache persisted reads**, not cold-disk reads. Float round trips are checked bitwise.
+
+通过 `--flush-window 1s|10s|30s|auto` 比较写入、查询和合并输入。自动模式设置 `FlushAutoWindowDuration=true`、`WindowDurationMs=30000`。按最快通道的采样率，在 1、10、30 秒中选取首个可容纳至少 1024 点的窗口，最多 30 秒，并受配置上限约束。窗口仅决定落盘分块，不推迟 Flush。EDF/BDF 导入使用独立参数。
+
+Use `--flush-window 1s|10s|30s|auto` for writes, reads and compaction inputs. Auto sets `FlushAutoWindowDuration=true` and `WindowDurationMs=30000`. It selects the first of 1, 10 and 30 seconds that accommodates 1,024 samples on the fastest channel, limited to 30 seconds and the configured cap. This changes physical blocks without delaying flushes. Import windows are independent.
+
+```bash
+python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \
+  --filter '^BenchmarkStorage(WriteFlush|Read)$' --output /tmp/storage-auto
+```
 
 ## 大小与性能指标 / Size and performance metrics
 

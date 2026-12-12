@@ -109,7 +109,7 @@ func Open(opts Options) (result *Database, err error) {
 			eegcodec.LossyCodecNone,
 			eegcodec.DefaultLossyParams(),
 			opts.MemTableCount,
-		).WithSegmentDuration(opts.SegmentDurationSec),
+		).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.FlushAutoWindowDuration),
 		edfImporter:  ingest.NewEDFImporter(sstableDir, opts.ImportWindowDurationMs, opts.ImportBlockCodec, opts.ImportLossyCodec, opts.ImportLossyParams).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.ImportAutoWindowDuration).WithSharedHuffman(opts.ImportSharedHuffman),
 		logger:       dbLog,
 		sstableFiles: sstable.FileStore{},
