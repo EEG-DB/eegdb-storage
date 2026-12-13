@@ -98,3 +98,43 @@ func TestReadMixedRatesPrunesOnlyAggregateFileRanges(t *testing.T) {
 	assert.Equal(t, []int16{71}, got)
 	assert.Equal(t, []string{"checkpoint"}, opened)
 }
+
+type batchTestReader struct {
+	stubChunkReader
+	calls int
+}
+
+func (r *batchTestReader) ReadChannelsByIndex(_ map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
+	r.calls++
+	return r.chunks, nil
+}
+
+func TestQueryChannelsByIndexMixedClocksAndGenerations(t *testing.T) {
+	reader := &batchTestReader{stubChunkReader: stubChunkReader{chunks: []domain.ColumnChunk{
+		{ChannelID: 7, DataType: domain.DataTypeADC_RAW_INT16, StartIndex: 1, Samples: []int16{10, 20, 30, 40}},
+		{ChannelID: 8, DataType: domain.DataTypeADC_RAW_INT24, StartIndex: 101, Samples24: []int32{70000, 80000, 90000}},
+	}}}
+	d := Database{signalReads: &signalReadEngine{
+		snapshotMemory: func(_ string, id uint16) []domain.ColumnChunk {
+			if id != 7 {
+				return nil
+			}
+			return []domain.ColumnChunk{{ChannelID: 7, DataType: domain.DataTypeADC_RAW_INT16, StartIndex: 3, Samples: []int16{-1}}}
+		},
+		loadSSTableRefs: func(context.Context, string) ([]domain.SSTableRef, bool, error) {
+			return []domain.SSTableRef{{FilePath: "mixed"}}, true, nil
+		},
+		openSSTableReader: func(context.Context, domain.SSTableRef) (channelChunkReader, error) { return reader, nil },
+	}}
+	ranges := map[uint16]domain.IndexRange{7: {Start: 2, End: 5}, 8: {Start: 101, End: 103}, 9: {Start: 1, End: 1}}
+	got, err := d.QueryChannelsByIndex(context.Background(), "study", ranges)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, reader.calls)
+	assert.Len(t, got, 2)
+	assert.Equal(t, []int16{20, -1, 40}, got[7].Int16)
+	assert.Equal(t, []int32{70000, 80000}, got[8].Int24)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = d.QueryChannelsByIndex(ctx, "study", ranges)
+	assert.ErrorIs(t, err, context.Canceled)
+}

@@ -429,6 +429,23 @@ func (r *Reader) timeIndexedBlockRange(channelID uint16, startIndex, endIndex ui
 }
 
 func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, channelID uint16, queryStart, queryEnd uint64) (*domain.ColumnChunk, error) {
+	chunks, err := r.readBlockChunks(blockOffset, blockSize, channelID, queryStart, queryEnd, nil)
+	if err != nil || len(chunks) == 0 {
+		return nil, err
+	}
+	return &chunks[0], nil
+}
+
+type graphRange struct {
+	offset uint32
+	kind   uint8
+	lo, hi int
+}
+type graphRequest struct{ indices, slots []int }
+
+// A batch checks each block once. Only descriptors for identical local
+// sample intervals may share reconstruction, even within a single bundle.
+func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single uint16, queryStart, queryEnd uint64, ranges map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
 	if blockOffset > uint64(len(r.data)) || uint64(blockSize) > uint64(len(r.data))-blockOffset {
 		return nil, fmt.Errorf("block out of bounds: offset=%d size=%d", blockOffset, blockSize)
 	}
@@ -454,10 +471,12 @@ func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, cha
 	if offset > uint32(footerStart) {
 		return nil, fmt.Errorf("chunk bitmap truncated")
 	}
-	if slot := int(channelID) / 8; slot < int(bh.ChunkBitmapBytes) &&
-		blockData[BlockHeaderSize+slot]&(1<<uint(channelID%8)) == 0 {
+	if slot := int(single) / 8; ranges == nil && slot < int(bh.ChunkBitmapBytes) &&
+		blockData[BlockHeaderSize+slot]&(1<<uint(single%8)) == 0 {
 		return nil, nil
 	}
+	var chunks []domain.ColumnChunk
+	var groups map[graphRange]*graphRequest
 	for i := uint32(0); i < bh.NumChunks; i++ {
 		if offset+ChunkHeaderSize > uint32(footerStart) {
 			return nil, fmt.Errorf("chunk header truncated")
@@ -474,9 +493,19 @@ func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, cha
 		}
 		chunkDataEnd := chunkDataStart + ch.CompressedSize
 
-		if ch.ChannelID == channelID {
+		dataOffset := offset
+		offset = chunkDataEnd
+		channelID := ch.ChannelID
+		if ranges != nil {
+			span, ok := ranges[channelID]
+			if !ok || span.Start >= span.End {
+				continue
+			}
+			queryStart, queryEnd = span.Start, span.End
+		}
+		if ranges != nil || channelID == single {
 			var header [ChunkHeaderSize]byte
-			copy(header[:], blockData[offset:offset+22])
+			copy(header[:], blockData[dataOffset:dataOffset+22])
 			compressed := blockData[chunkDataStart:chunkDataEnd]
 			computedCRC := uint16(crc32.Update(crc32.ChecksumIEEE(header[:]), crc32.IEEETable, compressed))
 			if computedCRC != ch.ChunkCRC16 {
@@ -489,10 +518,10 @@ func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, cha
 			chunkAbsStart := blockseg.FirstSampleAtOrAfterTime(uint64(bh.WindowStartOffsetUS), r.channelRates[channelID]) + uint64(ch.SampleStartOffsetInWindow)
 			chunkAbsEnd := chunkAbsStart + uint64(ch.NumSamples)
 			if queryEnd > 0 && chunkAbsStart >= queryEnd {
-				return nil, nil
+				continue
 			}
 			if queryStart > 0 && chunkAbsEnd <= queryStart {
-				return nil, nil
+				continue
 			}
 			sampleStart := 0
 			if queryStart > chunkAbsStart {
@@ -509,6 +538,21 @@ func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, cha
 				desc, parseErr := eegcodec.ParseBundleChannelDesc(compressed)
 				if parseErr != nil {
 					return nil, fmt.Errorf("parse bundle reference: %w", parseErr)
+				}
+				if ranges != nil && ch.CompressAlgo == domain.CompressGraphRice {
+					if groups == nil {
+						groups = make(map[graphRange]*graphRequest)
+					}
+					key := graphRange{desc.BundleDataOffset, ch.DataType, sampleStart, sampleEnd}
+					g := groups[key]
+					if g == nil {
+						g = &graphRequest{}
+						groups[key] = g
+					}
+					g.indices = append(g.indices, int(desc.ChannelIndex))
+					g.slots = append(g.slots, len(chunks))
+					chunks = append(chunks, domain.ColumnChunk{ChannelID: channelID, DataType: ch.DataType, StartIndex: chunkAbsStart + uint64(sampleStart)})
+					continue
 				}
 				bundleData, bundleErr := extractBlockBundleAt(blockData, bh, desc.BundleDataOffset)
 				if bundleErr != nil {
@@ -534,13 +578,39 @@ func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, cha
 				return nil, err
 			}
 			chunk.StartIndex = chunkAbsStart + uint64(sampleStart)
-			return &chunk, nil
+			chunks = append(chunks, chunk)
+			if ranges == nil {
+				return chunks, nil
+			}
 		}
-
-		offset = chunkDataEnd
 	}
-
-	return nil, nil
+	for key, g := range groups {
+		data, err := extractBlockBundleAt(blockData, bh, key.offset)
+		if err != nil {
+			return nil, err
+		}
+		switch key.kind {
+		case domain.DataTypeADC_RAW_INT16:
+			v, err := eegcodec.DecodeGraphRiceInt16Channels(data, g.indices, key.lo, key.hi)
+			if err != nil {
+				return nil, err
+			}
+			for j, slot := range g.slots {
+				chunks[slot].Samples = v[j]
+			}
+		case domain.DataTypeADC_RAW_INT24:
+			v, err := eegcodec.DecodeGraphRiceInt24Channels(data, g.indices, key.lo, key.hi)
+			if err != nil {
+				return nil, err
+			}
+			for j, slot := range g.slots {
+				chunks[slot].Samples24 = v[j]
+			}
+		default:
+			return nil, fmt.Errorf("graph rice: unsupported data type %d", key.kind)
+		}
+	}
+	return chunks, nil
 }
 
 // Close closes the reader

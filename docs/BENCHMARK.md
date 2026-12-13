@@ -41,6 +41,7 @@ The output directory must be new. Errors, unequal round trips and no matching me
 | `WriteFlush` | 连续采样写入 WAL/MemTable，随后显式 Flush、编码、文件发布和元数据更新。 / Contiguous writes through WAL/MemTable, followed by explicit flush, encoding, file publication and metadata updates. | 输入生成、打开数据库、创建 Study、关闭/重开和逐样本验证。 / Generation, database opening, Study creation, close/reopen and sample validation. |
 | `Read/full-all` | 从已落盘数据读取全部通道。 / Read all persisted channels. | 数据准备、Flush、重开和预热校验。 / Preparation, flush, reopen and warmup validation. |
 | `Read/range-1s-one`, `range-1s-all` | 单通道/全部通道的一秒范围查询，位置按固定序列变化。 / Deterministic one-second queries on one/all channels. | 同上。 / Same as above. |
+| `Read/range-1s-batch` | 与 `range-1s-all` 读取相同区间，使用一次 `QueryChannelsByIndex` 调用。 / Read the same ranges as `range-1s-all` with one `QueryChannelsByIndex` call. | 计时结束后逐通道核对最后一次读取。 / All channels from the last iteration are checked after timing. |
 | `Read/open-read-close-1s` | 打开数据库、查询一秒、关闭句柄。 / Open the database, read one second and close it. | 首次落盘及验证；不清空操作系统缓存。 / Initial persistence and validation; OS caches are not evicted. |
 | `Import` | EDF/BDF 文件解析、导入编码、文件发布及导入元数据。 / EDF/BDF parsing, import encoding, file publication and import metadata. | 源文件生成、独立数字样本解析、打开数据库和回读比较。 / Source generation, independent digital-sample parsing, database opening and equality checks. |
 | `Compaction` | 合并并发布 L0→L1 文件及元数据变更。 / Merge and publish L0→L1 files and metadata. | 创建 8 个连续输入段、结果检查、关闭/重开和回读。 / Create eight sequential input segments, inspect results, close/reopen and verify samples. |

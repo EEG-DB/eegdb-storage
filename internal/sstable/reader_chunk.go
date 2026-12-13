@@ -2,6 +2,7 @@ package sstable
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
 )
@@ -210,4 +211,43 @@ func (r *Reader) ReadChannelInt24Range(channelID uint16, startTime, endTime int6
 	startIndex := uint64(float64(startTime) * sampleRate / 1e6)
 	endIndex := uint64(float64(endTime) * sampleRate / 1e6)
 	return r.ReadChannelInt24ByIndex(channelID, startIndex, endIndex)
+}
+
+// ReadChannelsByIndex visits the union of the selected channels' block ranges.
+func (r *Reader) ReadChannelsByIndex(ranges map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
+	type interval struct{ first, end int }
+	spans := make([]interval, 0, len(ranges))
+	for id, span := range ranges {
+		if span.Start >= span.End {
+			continue
+		}
+		slot, ok := r.channelSlots[id]
+		if !ok {
+			return nil, fmt.Errorf("channel %d not found", id)
+		}
+		ch := r.channelEntries[slot]
+		if ch.NumBlocks == 0 || ch.MaxSampleIndex <= span.Start {
+			continue
+		}
+		a, b := r.timeIndexedBlockRange(id, span.Start, span.End)
+		a = max(a, int(ch.FirstBlockIdx))
+		if a < b {
+			spans = append(spans, interval{a, b})
+		}
+	}
+	var out []domain.ColumnChunk
+	sort.Slice(spans, func(i, j int) bool { return spans[i].first < spans[j].first })
+	next := 0
+	for _, span := range spans {
+		for i := max(next, span.first); i < span.end; i++ {
+			e := r.blockEntries[i]
+			chunks, err := r.readBlockChunks(e.Offset, e.Size, 0, 0, 0, ranges)
+			if err != nil {
+				return nil, fmt.Errorf("read block %d: %w", i, err)
+			}
+			out = append(out, chunks...)
+		}
+		next = max(next, span.end)
+	}
+	return out, nil
 }

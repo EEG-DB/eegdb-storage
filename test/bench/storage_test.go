@@ -340,7 +340,7 @@ func BenchmarkStorageRead(b *testing.B) {
 					}
 				}()
 				verify(b, d, s, r)
-				for _, op := range []string{"full-all", "range-1s-one", "range-1s-all", "open-read-close-1s"} {
+				for _, op := range []string{"full-all", "range-1s-one", "range-1s-all", "range-1s-batch", "open-read-close-1s"} {
 					b.Run(op, func(b *testing.B) {
 						lastChannel := len(r.channels) - 1
 						if op == "range-1s-one" || op == "open-read-close-1s" {
@@ -366,6 +366,11 @@ func BenchmarkStorageRead(b *testing.B) {
 							check(b, d.Close())
 							d = nil
 						}
+						var batch map[uint16]storage.SampleBatch
+						var ranges map[uint16]storage.IndexRange
+						if op == "range-1s-batch" {
+							ranges = make(map[uint16]storage.IndexRange, len(r.channels))
+						}
 						var got storage.SampleBatch
 						start, end := 0, 0
 						b.SetBytes(bytes)
@@ -384,8 +389,17 @@ func BenchmarkStorageRead(b *testing.B) {
 								}
 								start = (i * 997) % (n - count + 1)
 								end = start + count
+								if ranges != nil {
+									ranges[r.channels[ch].ChannelID] = storage.IndexRange{Start: uint64(start), End: uint64(end)}
+									continue
+								}
 								var err error
 								got, err = read(reader, s, r, ch, start, end)
+								check(b, err)
+							}
+							if ranges != nil {
+								var err error
+								batch, err = reader.QueryChannelsByIndex(ctx, s.StudyID, ranges)
 								check(b, err)
 							}
 							if op == "open-read-close-1s" {
@@ -393,7 +407,14 @@ func BenchmarkStorageRead(b *testing.B) {
 							}
 						}
 						b.StopTimer()
-						equal(b, got, part(r.batches[lastChannel], start, end))
+						if ranges != nil {
+							for ch, c := range r.channels {
+								span := ranges[c.ChannelID]
+								equal(b, batch[c.ChannelID], part(r.batches[ch], int(span.Start), int(span.End)))
+							}
+						} else {
+							equal(b, got, part(r.batches[lastChannel], start, end))
+						}
 						report(b, r.raw, live, size)
 					})
 				}

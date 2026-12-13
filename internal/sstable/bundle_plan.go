@@ -123,21 +123,9 @@ func (g bundleGroup) selectWithReference(w *Writer, separate []encodedChunkResul
 		profiles[i] = separate[index].profile
 	}
 	if g.values16 != nil {
-		if !audit {
-			result, decided, err := w.adaptiveSelector.TryCachedBundleInt16WithProfiles(g.ids, g.values16, profiles, g.key.rate, budget)
-			if decided || err != nil {
-				return result, err
-			}
-		}
-		return w.adaptiveSelector.ExploreBundleInt16WithProfiles(g.ids, g.values16, profiles, g.key.rate, budget)
+		return w.adaptiveSelector.SelectBundleInt16WithProfiles(g.ids, g.values16, profiles, g.key.rate, budget, audit)
 	}
-	if !audit {
-		result, decided, err := w.adaptiveSelector.TryCachedBundleInt24WithProfiles(g.ids, g.values24, profiles, g.key.rate, budget)
-		if decided || err != nil {
-			return result, err
-		}
-	}
-	return w.adaptiveSelector.ExploreBundleInt24WithProfiles(g.ids, g.values24, profiles, g.key.rate, budget)
+	return w.adaptiveSelector.SelectBundleInt24WithProfiles(g.ids, g.values24, profiles, g.key.rate, budget, audit)
 }
 
 // Low-cardinality channels keep their measured scalar coding rather than

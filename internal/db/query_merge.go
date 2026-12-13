@@ -26,6 +26,10 @@ type signalReadEngine struct {
 // them in this order gives retries in newer SSTables/MemTables last-write-wins
 // behavior while retaining each chunk's real sample indices.
 func (r *signalReadEngine) collectChannelChunks(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]domain.ColumnChunk, error) {
+	return r.collectChunks(ctx, studyID, channelID, startIndex, endIndex, nil)
+}
+
+func (r *signalReadEngine) collectChunks(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64, ranges map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
 	// Hold the read gate through the manifest lookup and every SSTable read so
 	// GC cannot unlink a generation after it has been selected by this query.
 	if r.sstableReadMu != nil {
@@ -38,7 +42,14 @@ func (r *signalReadEngine) collectChannelChunks(ctx context.Context, studyID str
 	// Snapshot memory first. A flush publishes its SSTable before removing the
 	// immutable generation, so reading the manifest afterwards guarantees the
 	// query sees the generation in memory, on disk, or (briefly) both.
-	memoryChunks := r.snapshotMemory(studyID, channelID)
+	var memoryChunks []domain.ColumnChunk
+	if ranges == nil {
+		memoryChunks = r.snapshotMemory(studyID, channelID)
+	} else {
+		for id := range ranges {
+			memoryChunks = append(memoryChunks, r.snapshotMemory(studyID, id)...)
+		}
+	}
 	refs, mixedRates, err := r.loadSSTableRefs(ctx, studyID)
 	if err != nil {
 		return nil, err
@@ -63,9 +74,18 @@ func (r *signalReadEngine) collectChannelChunks(ctx context.Context, studyID str
 		if err != nil {
 			return nil, fmt.Errorf("open SSTable %s: %w", ref.FilePath, err)
 		}
-		decoded, readErr := reader.ReadChannelChunksByIndex(channelID, startIndex, endIndex)
+		var decoded []domain.ColumnChunk
+		var readErr error
+		if ranges == nil {
+			decoded, readErr = reader.ReadChannelChunksByIndex(channelID, startIndex, endIndex)
+		} else {
+			decoded, readErr = readBatch(reader, ranges)
+		}
 		reader.Close()
 		if readErr != nil {
+			if ranges != nil {
+				return nil, fmt.Errorf("read SSTable %s: %w", ref.FilePath, readErr)
+			}
 			return nil, fmt.Errorf("read SSTable %s channel %d: %w", ref.FilePath, channelID, readErr)
 		}
 		chunks = append(chunks, decoded...)
@@ -124,4 +144,74 @@ func (r *signalReadEngine) queryMergedInt64(ctx context.Context, studyID string,
 		return nil, err
 	}
 	return flattenSpans(query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 })), nil
+}
+
+func readBatch(reader channelChunkReader, ranges map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
+	if batch, ok := reader.(interface {
+		ReadChannelsByIndex(map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error)
+	}); ok {
+		return batch.ReadChannelsByIndex(ranges)
+	}
+	var out []domain.ColumnChunk
+	for id, span := range ranges {
+		v, err := reader.ReadChannelChunksByIndex(id, span.Start, span.End)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v...)
+	}
+	return out, nil
+}
+
+// QueryChannelsByIndex reads each requested [Start,End) on its own sample
+// clock. As with QueryChannelByIndex gaps are omitted. Channels with no
+// matching samples are absent from the result.
+func (db *Database) QueryChannelsByIndex(ctx context.Context, studyID string, ranges map[uint16]domain.IndexRange) (map[uint16]domain.SampleBatch, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	lo, hi := ^uint64(0), uint64(0)
+	for _, span := range ranges {
+		if span.Start < span.End {
+			lo = min(lo, span.Start)
+			hi = max(hi, span.End)
+		}
+	}
+	chunks, err := db.signalReads.collectChunks(ctx, studyID, 0, lo, hi, ranges)
+	if err != nil {
+		return nil, err
+	}
+	grouped := make(map[uint16][]domain.ColumnChunk, len(ranges))
+	for _, c := range chunks {
+		grouped[c.ChannelID] = append(grouped[c.ChannelID], c)
+	}
+	out := make(map[uint16]domain.SampleBatch, len(grouped))
+	for id, group := range grouped {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		span := ranges[id]
+		if span.Start >= span.End {
+			continue
+		}
+		v := domain.SampleBatch{DataType: group[0].DataType}
+		switch v.DataType {
+		case domain.DataTypeADC_RAW_INT16:
+			v.Int16 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []int16 { return c.Samples }))
+		case domain.DataTypeADC_RAW_INT24:
+			v.Int24 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []int32 { return c.Samples24 }))
+		case domain.DataTypeFLOAT32:
+			v.Float32 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []float32 { return c.Float32 }))
+		case domain.DataTypeFLOAT64:
+			v.Float64 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []float64 { return c.Float64 }))
+		case domain.DataTypeINT64:
+			v.Int64 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []int64 { return c.Int64 }))
+		default:
+			return nil, fmt.Errorf("channel %d: unsupported data type %d", id, v.DataType)
+		}
+		if v.Count() > 0 {
+			out[id] = v
+		}
+	}
+	return out, nil
 }

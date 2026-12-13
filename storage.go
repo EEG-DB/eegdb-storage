@@ -32,6 +32,9 @@ type SourceFileProvenance = domain.SourceFileProvenance
 type Trial = domain.Trial
 type QueryTrialsFilter = domain.QueryTrialsFilter
 type SampleBatch = domain.SampleBatch
+
+// IndexRange is a half-open interval on one channel’s sample clock.
+type IndexRange = domain.IndexRange
 type QueryEventsFilter = domain.QueryEventsFilter
 type RuntimeStats = domain.RuntimeStats
 type StorageStats = domain.StorageStats
@@ -333,6 +336,14 @@ func (s *Store) QueryEvents(ctx context.Context, studyID string, filter QueryEve
 func (s *Store) WriteContinuousBatch(ctx context.Context, studyID string, channelID uint16, startIndex uint64, batch SampleBatch) (int, error) {
 	return use(s, func(core *db.Database) (int, error) {
 		return core.WriteContinuousBatch(ctx, studyID, channelID, startIndex, batch)
+	})
+}
+
+// ReadChannelsByIndex reads half-open ranges on each channel's own sample
+// clock. Gaps are skipped and channels without matching samples are omitted.
+func (s *Store) ReadChannelsByIndex(ctx context.Context, studyID string, ranges map[uint16]IndexRange) (map[uint16]SampleBatch, error) {
+	return use(s, func(core *db.Database) (map[uint16]SampleBatch, error) {
+		return core.QueryChannelsByIndex(ctx, studyID, ranges)
 	})
 }
 

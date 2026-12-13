@@ -87,6 +87,25 @@ func main() {
 
 Index ranges use `[start, end)`. A database directory should be held by one process at a time. Close `Store` when finished. The public API also covers EDF/BDF import, EDF export, events, quality analysis, integrity checks, and backup.
 
+### 批量读取 / Batch reads
+
+`Store.ReadChannelsByIndex` 一次读取多个通道。假设通道 0 和 1 分别为 256 Hz 和 512 Hz，以下示例读取它们的第 2 秒。每个区间按相应通道的样本序号指定。结果以通道 ID 为键，跳过数据缺口，没有匹配样本的通道不返回。
+
+`Store.ReadChannelsByIndex` reads multiple channels in one call. For channels 0 and 1 sampled at 256 Hz and 512 Hz, this example reads the interval from 1 to 2 seconds. Ranges use each channel’s own sample indices. Results are keyed by channel ID, skip gaps and omit channels without matching samples.
+
+```go
+samples, err := store.ReadChannelsByIndex(ctx, study.StudyID, map[uint16]storage.IndexRange{
+    0: {Start: 256, End: 512},
+    1: {Start: 512, End: 1024},
+})
+if err != nil {
+    log.Fatal(err)
+}
+for id, values := range samples {
+    log.Println(id, values.Count())
+}
+```
+
 <a id="架构设计"></a>
 
 无损导入保留 EDF/BDF 有符号数字样本，即使样本超过文件头声明的校准范围，也保留原始数值及校准参数。若 EDF+/BDF+ 注释通道的预滤波字段含可打印文本，导入器会在临时副本中清空该字段以读取元数据和事件。此时临时目录需要容纳一份源文件。源文件保持原样。

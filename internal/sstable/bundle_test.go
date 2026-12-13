@@ -169,6 +169,15 @@ func TestWriterGraphRiceBundleRoundTrip(t *testing.T) {
 	r, err := NewReader(path)
 	require.NoError(t, err)
 	defer r.Close()
+	spans := map[uint16]domain.IndexRange{4: {Start: 500, End: 900}, 2: {Start: 500, End: 900}, 1: {Start: 111, End: 361}}
+	gotBatch, err := r.ReadChannelsByIndex(spans)
+	require.NoError(t, err)
+	require.Len(t, gotBatch, len(spans))
+	for _, v := range gotBatch {
+		span := spans[v.ChannelID]
+		require.Equal(t, span.Start, v.StartIndex)
+		require.Equal(t, samples[v.ChannelID][span.Start-100:span.End-100], v.Samples)
+	}
 
 	for c := 0; c < ch; c++ {
 		got, err := r.ReadChannel(uint16(c))
