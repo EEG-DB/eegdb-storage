@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
 	"github.com/eegdb/eegdb-storage/internal/domain"
 )
 
@@ -29,7 +30,12 @@ func (w *Writer) encodeSegments(c domain.ColumnChunk, d domain.ChannelDef, cuts 
 		} else if lo == 0 {
 			return nil
 		}
-		data, algo, _, _, err := encodeChunkPayloadWithFloatMapping(subChunk(c, lo, hi), w.blockCodec, d.SampleRate, w.segmentDurationSec, d.Unit, w.lossyCodec, w.lossyParams, d.ScaleFactor, d.Offset)
+		part := subChunk(c, lo, hi)
+		// Price the remaining tail against actual bytes already spent.
+		if len(out)+9 >= limit || hi == n && w.blockCodec == eegcodec.BlockCodecBalanced && w.payloadBudget(part, d.SampleRate) >= limit-len(out)-9 {
+			return nil
+		}
+		data, algo, _, _, err := encodeChunkPayloadWithFloatMapping(part, w.blockCodec, d.SampleRate, w.segmentDurationSec, d.Unit, w.lossyCodec, w.lossyParams, d.ScaleFactor, d.Offset)
 		if err != nil || len(out)+9+len(data) >= limit {
 			return nil
 		}

@@ -129,3 +129,22 @@ func TestLayoutRejectedTrialPreservesHistory(t *testing.T) {
 	}
 	require.Equal(t, outputs[0], outputs[1])
 }
+
+func TestBalancedScreenPreservesJointAndUncertainTrials(t *testing.T) {
+	w, err := NewWriter(filepath.Join(t.TempDir(), "screen.edb"), 4000)
+	require.NoError(t, err)
+	defer w.Close()
+	require.NoError(t, w.WriteChannelDirectory([]domain.ChannelDef{{ChannelID: 0, SampleRate: 256}, {ChannelID: 1, SampleRate: 256}}))
+	a := domain.ColumnChunk{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, Samples: make([]int16, 512)}
+	b := a
+	b.ChannelID = 1
+	parts := []blockInterval{{chunks: []domain.ColumnChunk{a}}, {chunks: []domain.ColumnChunk{a}}}
+	overhead := 2 * (BlockIndexEntrySize + BlockHeaderSize + 8 + 1 + ChunkHeaderSize)
+	require.True(t, w.screenSplit(parts, overhead+1))
+	require.False(t, w.screenSplit(parts, overhead+2*w.payloadBudget(a, 256)+1))
+	w.localCuts = map[uint16][]uint64{0: {256}}
+	require.False(t, w.screenSplit(parts, overhead+1))
+	parts[1].chunks = append(parts[1].chunks, b)
+	require.False(t, w.screenSplit(parts, 1))
+	require.Positive(t, w.payloadBudget(domain.ColumnChunk{DataType: domain.DataTypeADC_RAW_INT24, Samples24: make([]int32, 1024)}, 256))
+}

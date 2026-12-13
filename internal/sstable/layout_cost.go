@@ -59,6 +59,9 @@ func (w *Writer) chooseLayout(whole blockInterval, parts []blockInterval) error 
 	}
 	budget := len(single) + BlockIndexEntrySize + len(models)
 	keepWhole := func() error { return w.appendBlock(whole.start, whole.chunks, single) }
+	if w.screenSplit(parts, budget) {
+		return keepWhole()
+	}
 	encoded := make([][]byte, len(parts))
 	for i, p := range parts {
 		if len(p.chunks) == 0 {

@@ -32,3 +32,7 @@ The decision is local to the current interval. It does not enumerate every subse
 文件标志 `0x40` 表示动态窗口，块头记录实际时长。`0x80` 表示索引保存相对起始毫秒，不能精确表示或顺序不单调时回退到采样索引。存储层的 `0xFA` 载荷顺序保存各段算法号、样本数和载荷长度（两个小端 uint32）及数据。读取时只解码相交段。旧版读取器无法解码该载荷，启用前应先升级所有读取器。新版仍可读固定窗口文件。
 
 File flag `0x40` marks dynamic windows. Each block header stores its actual duration. Flag `0x80` marks an index of relative start milliseconds. Inexact or unordered starts fall back to sample indexing. Storage payload `0xFA` repeats an algorithm byte, sample count and byte length (two little-endian uint32 values), then segment data. Only overlapping segments are decoded. Upgrade readers before enabling this format because older readers cannot decode this payload. Current readers also support fixed windows.
+
+在 balanced 无损模式下，独立整数通道使用 `codec.EstimateBalancedPCM` 预筛分块方案和通道分段的最后一段。按预估载荷的约 85% 计入预算，另加元数据。即使打折后也无法节省空间，就跳过这次试压缩。该筛选可能错过少量收益。涉及多通道联合编码、列式帧或共享模型的物理块仍走实际比较。通过筛选的分块只有实际编码更小时才写入。
+
+In lossless balanced mode, independent integer channels use `codec.EstimateBalancedPCM` to screen split layouts and the final local segment. The screen counts roughly 85% of estimated payload bytes plus metadata. It skips a trial if even this discounted estimate cannot save space. This heuristic can miss savings. Physical layouts eligible for channel bundles, columnar frames or shared models still use measured comparisons. Passing the screen never authorizes a split without measured savings.
