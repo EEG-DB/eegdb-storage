@@ -123,6 +123,8 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 			if len(whole.chunks) > 0 {
 				if len(parts) > 0 {
 					parts = append(parts, interval(begin, limit))
+				} else if cut := w.jointBoundary(whole); cut != 0 {
+					parts = append(parts, interval(base, base+cut), interval(base+cut, limit))
 				}
 				if err := w.chooseLayout(whole, parts); err != nil {
 					return err
