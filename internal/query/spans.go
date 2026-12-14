@@ -5,6 +5,25 @@ import "github.com/eegdb/eegdb-storage/internal/domain"
 // MergeChunkSpans overlays chunks oldest-to-newest and returns clipped,
 // contiguous runs. A later value at the same sample index wins.
 func MergeChunkSpans[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T) []domain.SampleSpan[T] {
+	return coalesceSampleSpans(overlayChunks(chunks, startIndex, endIndex, values))
+}
+
+// MergeChunkValues copies the overlaid samples into an owned flat result.
+// Skip the intermediate coalescing copy when callers do not need gap indices.
+func MergeChunkValues[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T) []T {
+	spans := overlayChunks(chunks, startIndex, endIndex, values)
+	var count int
+	for _, span := range spans {
+		count += len(span.Values)
+	}
+	out := make([]T, 0, count)
+	for _, span := range spans {
+		out = append(out, span.Values...)
+	}
+	return out
+}
+
+func overlayChunks[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T) []domain.SampleSpan[T] {
 	var spans []domain.SampleSpan[T]
 	for _, chunk := range chunks {
 		chunkValues := values(chunk)
@@ -28,7 +47,7 @@ func MergeChunkSpans[T any](chunks []domain.ColumnChunk, startIndex, endIndex ui
 		}
 		spans = overlaySampleSpan(spans, domain.SampleSpan[T]{StartIndex: clippedStart, Values: chunkValues})
 	}
-	return coalesceSampleSpans(spans)
+	return spans
 }
 
 // overlaySampleSpan applies one newer span over sorted, non-overlapping older

@@ -94,24 +94,12 @@ func (r *signalReadEngine) collectChunks(ctx context.Context, studyID string, ch
 	return chunks, nil
 }
 
-func flattenSpans[T any](spans []domain.SampleSpan[T]) []T {
-	var count int
-	for _, span := range spans {
-		count += len(span.Values)
-	}
-	out := make([]T, 0, count)
-	for _, span := range spans {
-		out = append(out, span.Values...)
-	}
-	return out
-}
-
 func (r *signalReadEngine) queryMergedInt16(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int16, error) {
 	chunks, err := r.collectChannelChunks(ctx, studyID, channelID, startIndex, endIndex)
 	if err != nil {
 		return nil, err
 	}
-	return flattenSpans(query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples })), nil
+	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples }), nil
 }
 
 func (r *signalReadEngine) queryMergedInt24(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int32, error) {
@@ -119,7 +107,7 @@ func (r *signalReadEngine) queryMergedInt24(ctx context.Context, studyID string,
 	if err != nil {
 		return nil, err
 	}
-	return flattenSpans(query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int32 { return c.Samples24 })), nil
+	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int32 { return c.Samples24 }), nil
 }
 
 func (r *signalReadEngine) queryMergedFloat32(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]float32, error) {
@@ -127,7 +115,7 @@ func (r *signalReadEngine) queryMergedFloat32(ctx context.Context, studyID strin
 	if err != nil {
 		return nil, err
 	}
-	return flattenSpans(query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float32 { return c.Float32 })), nil
+	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float32 { return c.Float32 }), nil
 }
 
 func (r *signalReadEngine) queryMergedFloat64(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]float64, error) {
@@ -135,7 +123,7 @@ func (r *signalReadEngine) queryMergedFloat64(ctx context.Context, studyID strin
 	if err != nil {
 		return nil, err
 	}
-	return flattenSpans(query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float64 { return c.Float64 })), nil
+	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float64 { return c.Float64 }), nil
 }
 
 func (r *signalReadEngine) queryMergedInt64(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int64, error) {
@@ -143,7 +131,7 @@ func (r *signalReadEngine) queryMergedInt64(ctx context.Context, studyID string,
 	if err != nil {
 		return nil, err
 	}
-	return flattenSpans(query.MergeChunkSpans(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 })), nil
+	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 }), nil
 }
 
 func readBatch(reader channelChunkReader, ranges map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
@@ -197,15 +185,15 @@ func (db *Database) QueryChannelsByIndex(ctx context.Context, studyID string, ra
 		v := domain.SampleBatch{DataType: group[0].DataType}
 		switch v.DataType {
 		case domain.DataTypeADC_RAW_INT16:
-			v.Int16 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []int16 { return c.Samples }))
+			v.Int16 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []int16 { return c.Samples })
 		case domain.DataTypeADC_RAW_INT24:
-			v.Int24 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []int32 { return c.Samples24 }))
+			v.Int24 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []int32 { return c.Samples24 })
 		case domain.DataTypeFLOAT32:
-			v.Float32 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []float32 { return c.Float32 }))
+			v.Float32 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []float32 { return c.Float32 })
 		case domain.DataTypeFLOAT64:
-			v.Float64 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []float64 { return c.Float64 }))
+			v.Float64 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []float64 { return c.Float64 })
 		case domain.DataTypeINT64:
-			v.Int64 = flattenSpans(query.MergeChunkSpans(group, span.Start, span.End, func(c domain.ColumnChunk) []int64 { return c.Int64 }))
+			v.Int64 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []int64 { return c.Int64 })
 		default:
 			return nil, fmt.Errorf("channel %d: unsupported data type %d", id, v.DataType)
 		}
