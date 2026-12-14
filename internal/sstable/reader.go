@@ -23,6 +23,7 @@ var readerLogger = logging.L("sstable.reader")
 type Reader struct {
 	path                string
 	file                *os.File
+	info                os.FileInfo
 	data                []byte // mmap or read into memory
 	header              FileHeader
 	channels            []domain.ChannelDef
@@ -37,6 +38,9 @@ type Reader struct {
 	footer              FileFooter
 	useMmap             bool
 }
+
+// FileInfo is the identity and size observed on the open file descriptor.
+func (r *Reader) FileInfo() os.FileInfo { return r.info }
 
 // ReadHeader reads and validates file metadata without loading any data blocks.
 func ReadHeader(path string) (FileHeader, error) {
@@ -98,6 +102,7 @@ func NewReader(path string) (*Reader, error) {
 		return nil, parseErr
 	}
 
+	r.info = info
 	fileSize := info.Size()
 	headerSize := (&FileHeader{}).Size()
 	if fileSize < int64(headerSize) {

@@ -25,6 +25,7 @@ type Maintenance struct {
 	logger                            *slog.Logger
 	operationMu                       *sync.RWMutex
 	sstableReadMu                     *sync.RWMutex
+	readers                           *readerCache
 	compactionMu                      sync.Mutex
 	studyCompactionLocks              map[string]*sync.Mutex
 	gcGracePeriod                     time.Duration

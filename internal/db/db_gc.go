@@ -53,6 +53,7 @@ func (m *Maintenance) RunStorageGC(ctx context.Context) error {
 		return err
 	}
 	for _, path := range paths {
+		m.readers.evict(path)
 		state, err := m.sstableFiles.State(path)
 		if err != nil {
 			m.logger.Warn("check sstable tombstone failed", "path", path, "err", err)

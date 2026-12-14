@@ -121,12 +121,18 @@ func (m *Maintenance) compactStudyAtLevel(ctx context.Context, studyID string, s
 			return err
 		}
 	}
+	// Drain readers of the old manifest only for publication and retirement.
+	if m.sstableReadMu != nil {
+		m.sstableReadMu.Lock()
+		defer m.sstableReadMu.Unlock()
+	}
 	deletedAt := time.Now().UTC()
 	if err := m.store.CommitCompactionFiles(ctx, studyID, result.NewRefs, result.Removed, deletedAt); err != nil {
 		return err
 	}
 	committed = true
 	for _, p := range result.Removed {
+		m.readers.evict(p)
 		if err := m.sstableFiles.Retire(p); err != nil {
 			m.logger.Warn("defer compacted sstable tombstone to gc", "path", p, "err", err)
 		}

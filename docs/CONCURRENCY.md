@@ -49,3 +49,13 @@ The SSTable read gate protects active signal queries, integrity scans, and expor
 同时需要两种协调锁的操作，应先获取数据库操作锁，再获取 SSTable 读锁。导出和 compaction 则在数据库操作锁之前获取对应 Study 的 compaction 锁。
 
 When an operation needs both coordination locks, acquire the database operation lock before the SSTable read gate. Export and compaction acquire the Study's compaction lock before the database operation lock.
+
+## 区间读取缓存 / Range read caches
+
+每个数据库实例最多缓存 128 个 Study 的文件清单和混合采样率标记。文件引用超过 128 条的 Study 直接查询 SQLite。刷盘发布、导入、压实、更新通道定义或删除 Study 时，同一把元数据锁保护清单更新和缓存失效。每次查询仍先获取 MemTable 快照。请通过当前数据库实例修改元数据，直接编辑 SQLite 会绕过缓存失效。
+
+Each database instance caches file references and the mixed-rate flag for up to 128 studies. Studies with more than 128 file references bypass this cache. Flush publication, import, compaction, channel changes and study deletion invalidate the affected entry under the metadata write lock. Every query still snapshots the MemTable first. Update metadata through the active database instance because direct SQLite edits bypass invalidation.
+
+区间查询独占借用 Reader。空闲缓存按最近使用顺序保留最多 16 个 Reader，对应文件大小合计不超过 128 MiB。此上限不包括正在读取的文件、解析后的索引或查询结果。复用前核对文件身份、大小和修改时间。压实只在发布和退役阶段取得独占读取锁，等待使用旧清单的查询结束。文件退役、删除和 GC 前会移除对应 Reader，数据库关闭时释放全部空闲 Reader。
+
+Range reads borrow readers exclusively. The idle cache keeps up to 16 recently used readers covering at most 128 MiB of files. This limit excludes active reads, parsed indexes and query results. Reuse checks file identity, size and modification time. Compaction takes the exclusive read gate only for publication and retirement, waiting for queries on the previous manifest to finish. Retirement, deletion and GC evict affected readers. Database shutdown releases all idle readers.

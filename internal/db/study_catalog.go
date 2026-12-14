@@ -193,6 +193,7 @@ func (db *Database) finishStudyDeletion(ctx context.Context, candidate *meta.Del
 		if ref.FilePath == "" {
 			continue
 		}
+		db.readers.evict(ref.FilePath)
 		state, err := db.sstableFiles.State(ref.FilePath)
 		if err == nil {
 			if state == sstable.FileActive {

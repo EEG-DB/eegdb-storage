@@ -39,6 +39,7 @@ type Database struct {
 	opMu         sync.RWMutex
 	// sstableReadMu prevents GC, deletion, or close from unlinking files used by readers.
 	sstableReadMu    sync.RWMutex
+	readers          readerCache
 	closeOnce        sync.Once
 	closeErr         error
 	skipFlushOnClose bool
@@ -129,10 +130,8 @@ func Open(opts Options) (result *Database, err error) {
 			}
 			return chunks
 		},
-		loadSSTableRefs: db.store.SignalReadRefs,
-		openSSTableReader: func(ctx context.Context, ref domain.SSTableRef) (channelChunkReader, error) {
-			return db.openSSTableReader(ctx, ref)
-		},
+		loadSSTableRefs:   db.store.SignalReadRefs,
+		openSSTableReader: db.openSSTableReader,
 	}
 	db.runtime = &Runtime{
 		databaseID: opts.DatabaseID,
@@ -166,6 +165,7 @@ func Open(opts Options) (result *Database, err error) {
 		logger:                            db.logger,
 		operationMu:                       &db.opMu,
 		sstableReadMu:                     &db.sstableReadMu,
+		readers:                           &db.readers,
 		gcGracePeriod:                     opts.GCGracePeriod,
 		retentionDays:                     opts.RetentionDays,
 		compactBlockCodec:                 opts.CompactBlockCodec,
@@ -260,6 +260,9 @@ func (db *Database) closeResources(flush bool) error {
 	}
 
 	var errs []error
+	if err := db.readers.closeAll(); err != nil {
+		errs = append(errs, err)
+	}
 	if flush && !db.skipFlushOnClose && db.memtables != nil {
 		db.logger.Info("flushing all memtables before close")
 		studyIDs := db.memtables.GetAllStudyIDs()

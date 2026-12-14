@@ -7,15 +7,35 @@ import (
 	"path/filepath"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
 )
 
-func (db *Database) openSSTableReader(ctx context.Context, ref domain.SSTableRef) (*sstable.Reader, error) {
+func (db *Database) openSSTableReader(ctx context.Context, ref domain.SSTableRef) (channelChunkReader, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if ref.FilePath != "" {
+		if r := db.readers.take(ref.FilePath); r != nil {
+			current, err := os.Stat(ref.FilePath)
+			orig := r.FileInfo()
+			if err == nil && os.SameFile(orig, current) && current.Size() == orig.Size() && current.ModTime().Equal(orig.ModTime()) {
+				return r, nil
+			}
+			_ = r.Reader.Close()
+		}
+	}
 	path, err := db.ensureSSTableLocal(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	return db.sstableFiles.Open(path)
+	reader, err := db.sstableFiles.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	size := reader.FileInfo().Size()
+	if path != ref.FilePath || size > maxIdleFileBytes {
+		return reader, nil
+	}
+	return &readerLease{Reader: reader, cache: &db.readers, path: path, size: size}, nil
 }
 
 func (db *Database) ensureSSTableLocal(ctx context.Context, ref domain.SSTableRef) (string, error) {
