@@ -48,6 +48,23 @@ func (s *Store) GetStudyMetadata(ctx context.Context, studyID string) (*domain.S
 	return study.Metadata(), nil
 }
 
+// SignalReadRefs returns the current files and whether channel indices use
+// different time scales. Range reads need no other channel metadata.
+func (s *Store) SignalReadRefs(ctx context.Context, studyID string) ([]domain.SSTableRef, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var mixed bool
+	err := s.db.QueryRowContext(ctx, `
+ SELECT (SELECT COALESCE(MIN(sample_rate) <> MAX(sample_rate), 0)
+         FROM study_channels c WHERE c.study_id = s.study_id)
+ FROM studies s WHERE s.study_id = ? AND s.deletion_state = 'active'`, studyID).Scan(&mixed)
+	if err != nil {
+		return nil, false, projectionNotFound(err, "study", studyID)
+	}
+	refs, err := loadStudySSTableFiles(ctx, s.db, studyID)
+	return refs, mixed, err
+}
+
 // GetSignalManifest loads only channel schema, bounds, and physical storage references.
 func (s *Store) GetSignalManifest(ctx context.Context, studyID string) (*SignalManifest, error) {
 	s.mu.RLock()

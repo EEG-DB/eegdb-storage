@@ -131,14 +131,16 @@ func NewReader(path string) (*Reader, error) {
 	// Parse channel directory
 	if r.header.NumChannels > 0 {
 		offset := r.header.ChannelDirOffset
+		if offset > uint64(len(r.data)) || uint64(r.header.NumChannels) > (uint64(len(r.data))-offset)/ChannelDirectoryEntrySize {
+			parseErr = fmt.Errorf("channel directory truncated")
+			return nil, parseErr
+		}
+		r.channels = make([]domain.ChannelDef, 0, r.header.NumChannels)
 		r.channelRates = make(map[uint16]float64, r.header.NumChannels)
 		for i := 0; i < int(r.header.NumChannels); i++ {
 			start := offset + uint64(i*ChannelDirectoryEntrySize)
 			end := start + uint64(ChannelDirectoryEntrySize)
-			if end > uint64(len(r.data)) {
-				parseErr = fmt.Errorf("channel directory truncated")
-				return nil, parseErr
-			}
+
 			ch, err := DeserializeChannelDef(r.data[start:end])
 			if err != nil {
 				parseErr = fmt.Errorf("parse channel %d: %w", i, err)
@@ -188,14 +190,16 @@ func NewReader(path string) (*Reader, error) {
 	// Parse channel index
 	if r.footer.ChannelIndexOffset > 0 && r.header.NumChannels > 0 {
 		offset := r.footer.ChannelIndexOffset
+		if offset > uint64(len(r.data)) || uint64(r.header.NumChannels) > (uint64(len(r.data))-offset)/ChannelIndexEntrySize {
+			parseErr = fmt.Errorf("channel index truncated")
+			return nil, parseErr
+		}
+		r.channelEntries = make([]ChannelIndexEntry, 0, r.header.NumChannels)
 		r.channelSlots = make(map[uint16]int, r.header.NumChannels)
 		for i := 0; i < int(r.header.NumChannels); i++ {
 			start := offset + uint64(i*ChannelIndexEntrySize)
 			end := start + uint64(ChannelIndexEntrySize)
-			if end > uint64(len(r.data)) {
-				parseErr = fmt.Errorf("channel index truncated")
-				return nil, parseErr
-			}
+
 			var entry ChannelIndexEntry
 			if err := entry.Deserialize(r.data[start:end]); err != nil {
 				parseErr = fmt.Errorf("parse channel index %d: %w", i, err)

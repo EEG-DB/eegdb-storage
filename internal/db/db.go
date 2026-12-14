@@ -129,20 +129,7 @@ func Open(opts Options) (result *Database, err error) {
 			}
 			return chunks
 		},
-		loadSSTableRefs: func(ctx context.Context, studyID string) ([]domain.SSTableRef, bool, error) {
-			manifest, loadErr := db.store.GetSignalManifest(ctx, studyID)
-			if loadErr != nil {
-				return nil, false, loadErr
-			}
-			mixedRates := false
-			for i := 1; i < len(manifest.Channels); i++ {
-				if manifest.Channels[i].SampleRate != manifest.Channels[0].SampleRate {
-					mixedRates = true
-					break
-				}
-			}
-			return manifest.SSTableFiles, mixedRates, nil
-		},
+		loadSSTableRefs: db.store.SignalReadRefs,
 		openSSTableReader: func(ctx context.Context, ref domain.SSTableRef) (channelChunkReader, error) {
 			return db.openSSTableReader(ctx, ref)
 		},

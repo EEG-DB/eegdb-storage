@@ -74,3 +74,27 @@ func TestStudyReadProjectionsDoNotHydrateUnrelatedChildren(t *testing.T) {
 	assert.Equal(t, "EEG_F3", channel.Label)
 	require.NoError(t, store.RequireStudy(ctx, study.StudyID))
 }
+
+func TestSignalReadRefs(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	study := makeTestStudy("rates")
+	ch := study.Channels[0]
+	ch.ChannelID = 2
+	study.Channels = append(study.Channels, ch)
+	require.NoError(t, store.Create(ctx, study))
+	require.NoError(t, store.AddSSTableRef(ctx, study.StudyID, domain.SSTableRef{FilePath: "rates.edb"}))
+	refs, mixed, err := store.SignalReadRefs(ctx, study.StudyID)
+	require.NoError(t, err)
+	require.False(t, mixed)
+	manifest, err := store.GetSignalManifest(ctx, study.StudyID)
+	require.NoError(t, err)
+	require.Equal(t, manifest.SSTableFiles, refs)
+	_, err = store.db.ExecContext(ctx, "UPDATE study_channels SET sample_rate=512.5 WHERE channel_id=2 AND study_id=?", study.StudyID)
+	require.NoError(t, err)
+	_, mixed, err = store.SignalReadRefs(ctx, study.StudyID)
+	require.NoError(t, err)
+	require.True(t, mixed)
+	_, _, err = store.SignalReadRefs(ctx, "missing")
+	require.EqualError(t, err, store.RequireStudy(ctx, "missing").Error())
+}
