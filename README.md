@@ -162,9 +162,9 @@ The SQLite table saves Study, Properties, Channels, Events, SSTable referencing,
 
 See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for co-page and reading. Construct language binding to run `./scripts/build_c_sdk.sh` or `./scripts/build_python_wheel.sh`.
 
-存储基准入口为 `python3 scripts/benchmark.py --output /tmp/storage-bench`，覆盖写入、查询、导入和 Compaction，保存 JSON/CSV 报告。计时边界和指标见 [基准指南](docs/BENCHMARK.md)。
+对指定目录中的 EDF/BDF 文件运行整文件压缩对比，可使用 `python3 scripts/benchmark.py /data/recordings`。它比较 LZ4、Gzip、Zstd、XZ 对原文件的压缩结果，以及 EEGDB Fast、Balanced、Smallest 导入后的有效 EDB 文件大小、写入和完整读取耗时。仅扫描目录的直接子文件，默认每项重复三次，自动生成 Markdown、CSV 和 JSON 报告。首次运行需安装 Python 的 `lz4` 和 `zstandard` 包。其他写入、查询、导入和 Compaction 基准仍使用 `python3 scripts/benchmark.py --output /tmp/storage-bench`。安装命令、计时边界和指标见 [基准指南](docs/BENCHMARK.md)。
 
-Run `python3 scripts/benchmark.py --output /tmp/storage-bench` for write, query, import and compaction measurements with JSON/CSV reports. See the [benchmark guide](docs/BENCHMARK.md) for timing boundaries and metrics.
+Run `python3 scripts/benchmark.py /data/recordings` to compare whole-file LZ4, Gzip, Zstd and XZ compression against EEGDB Fast, Balanced and Smallest imports. It scans immediate EDF/BDF files, repeats each method three times by default, and reports live EDB size, write time and full-read time in Markdown, CSV and JSON. Install the Python `lz4` and `zstandard` packages first. The existing write, query, import and compaction benchmarks use `python3 scripts/benchmark.py --output /tmp/storage-bench`. See the [benchmark guide](docs/BENCHMARK.md) for setup and measurement details.
 
 更多文档见 [文档索引](docs/README.md)。
 
