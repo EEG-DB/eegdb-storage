@@ -54,8 +54,9 @@ func (r *signalReadEngine) collectChunks(ctx context.Context, studyID string, ch
 	if err != nil {
 		return nil, err
 	}
-	refs = append([]domain.SSTableRef(nil), refs...)
-	sort.SliceStable(refs, func(i, j int) bool { return domain.SSTableRefLess(refs[i], refs[j]) })
+	if len(refs) > 1 {
+		sort.SliceStable(refs, func(i, j int) bool { return domain.SSTableRefLess(refs[i], refs[j]) })
+	}
 	var chunks []domain.ColumnChunk
 	for _, ref := range refs {
 		if err := ctx.Err(); err != nil {

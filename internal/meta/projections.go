@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
@@ -48,11 +49,36 @@ func (s *Store) GetStudyMetadata(ctx context.Context, studyID string) (*domain.S
 	return study.Metadata(), nil
 }
 
+// Protected by Store.mu. Writers invalidate the study under the same lock
+// as publication, so a racing miss cannot repopulate an obsolete generation.
+const (
+	maxSignalStudies       = 128
+	maxSignalFilesPerStudy = 128
+)
+
+type signalReadEntry struct {
+	refs  []domain.SSTableRef
+	mixed bool
+}
+
 // SignalReadRefs returns the current files and whether channel indices use
 // different time scales. Range reads need no other channel metadata.
 func (s *Store) SignalReadRefs(ctx context.Context, studyID string) ([]domain.SSTableRef, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	entry, hit := s.signalRefs[studyID]
+	s.mu.RUnlock()
+	if hit {
+		return slices.Clone(entry.refs), entry.mixed, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, hit := s.signalRefs[studyID]; hit {
+		return slices.Clone(entry.refs), entry.mixed, nil
+	}
 	var mixed bool
 	err := s.db.QueryRowContext(ctx, `
  SELECT (SELECT COALESCE(MIN(sample_rate) <> MAX(sample_rate), 0)
@@ -62,6 +88,18 @@ func (s *Store) SignalReadRefs(ctx context.Context, studyID string) ([]domain.SS
 		return nil, false, projectionNotFound(err, "study", studyID)
 	}
 	refs, err := loadStudySSTableFiles(ctx, s.db, studyID)
+	if err == nil && len(refs) <= maxSignalFilesPerStudy {
+		if s.signalRefs == nil {
+			s.signalRefs = make(map[string]signalReadEntry)
+		}
+		if len(s.signalRefs) >= maxSignalStudies {
+			for id := range s.signalRefs {
+				delete(s.signalRefs, id)
+				break
+			}
+		}
+		s.signalRefs[studyID] = signalReadEntry{refs: slices.Clone(refs), mixed: mixed}
+	}
 	return refs, mixed, err
 }
 

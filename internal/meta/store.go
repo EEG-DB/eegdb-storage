@@ -18,9 +18,10 @@ var storeLog = logging.L("meta.store")
 
 // Store manages Study persistence in SQLite (meta.db).
 type Store struct {
-	basePath string
-	db       *sqliteinfra.Handle
-	mu       sync.RWMutex
+	basePath   string
+	db         *sqliteinfra.Handle
+	mu         sync.RWMutex
+	signalRefs map[string]signalReadEntry
 }
 
 // NewStore creates a new study store at basePath/meta.db.
@@ -53,6 +54,9 @@ func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.signalRefs = nil
 	return s.db.Close()
 }
 
@@ -82,6 +86,7 @@ func (s *Store) CreateRecord(ctx context.Context, study *storage.StudyRecord) er
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.signalRefs, study.StudyID)
 
 	err := s.db.Update(ctx, func(tx *sql.Tx) error {
 		exists, err := studyExists(ctx, tx, study.StudyID)
@@ -136,6 +141,7 @@ func (s *Store) Update(ctx context.Context, study *domain.Study) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.signalRefs, study.StudyID)
 
 	err := s.db.Update(ctx, func(tx *sql.Tx) error {
 		record, err := loadStudy(ctx, tx, study.StudyID)
@@ -178,6 +184,7 @@ func (s *Store) UpdateCatalog(ctx context.Context, study *domain.Study) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.signalRefs, study.StudyID)
 
 	return s.db.Update(ctx, func(tx *sql.Tx) error {
 		if err := updateStudyBaseTx(ctx, tx, study); err != nil {
@@ -204,6 +211,7 @@ func (s *Store) UpdateCatalog(ctx context.Context, study *domain.Study) error {
 func (s *Store) Delete(ctx context.Context, studyID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.signalRefs, studyID)
 
 	if err := s.db.Update(ctx, func(tx *sql.Tx) error {
 		return deleteStudyTx(ctx, tx, studyID)

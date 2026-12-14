@@ -2,6 +2,7 @@ package meta
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -90,11 +91,52 @@ func TestSignalReadRefs(t *testing.T) {
 	manifest, err := store.GetSignalManifest(ctx, study.StudyID)
 	require.NoError(t, err)
 	require.Equal(t, manifest.SSTableFiles, refs)
-	_, err = store.db.ExecContext(ctx, "UPDATE study_channels SET sample_rate=512.5 WHERE channel_id=2 AND study_id=?", study.StudyID)
+	refs[0].FilePath = "changed"
+	cached, _, err := store.SignalReadRefs(ctx, study.StudyID)
+	require.NoError(t, err)
+	require.Equal(t, manifest.SSTableFiles, cached)
+	study.Channels[1].SampleRate = 512.5
+	err = store.UpdateCatalog(ctx, study)
 	require.NoError(t, err)
 	_, mixed, err = store.SignalReadRefs(ctx, study.StudyID)
 	require.NoError(t, err)
 	require.True(t, mixed)
 	_, _, err = store.SignalReadRefs(ctx, "missing")
 	require.EqualError(t, err, store.RequireStudy(ctx, "missing").Error())
+}
+
+func TestSignalReadCacheBoundsAndInvalidation(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const id = "cached"
+	require.NoError(t, store.Create(ctx, makeTestStudy(id)))
+	refs, _, err := store.SignalReadRefs(ctx, id)
+	require.NoError(t, err)
+	require.Empty(t, refs)
+	require.Contains(t, store.signalRefs, id)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, err = store.SignalReadRefs(cancelled, id)
+	require.ErrorIs(t, err, context.Canceled)
+	for i := 0; i <= maxSignalFilesPerStudy; i++ {
+		require.NoError(t, store.AddSSTableRef(ctx, id, domain.SSTableRef{FilePath: fmt.Sprintf("file%d.edb", i)}))
+		if i == 0 || i == maxSignalFilesPerStudy-1 {
+			require.NotContains(t, store.signalRefs, id)
+			refs, _, err = store.SignalReadRefs(ctx, id)
+			require.NoError(t, err)
+			require.Len(t, refs, i+1)
+			require.Contains(t, store.signalRefs, id)
+		}
+	}
+	refs, _, err = store.SignalReadRefs(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, refs, maxSignalFilesPerStudy+1)
+	require.NotContains(t, store.signalRefs, id)
+	for i := 0; i <= maxSignalStudies; i++ {
+		name := fmt.Sprintf("study-%d", i)
+		require.NoError(t, store.Create(ctx, makeTestStudy(name)))
+		_, _, err = store.SignalReadRefs(ctx, name)
+		require.NoError(t, err)
+	}
+	require.Len(t, store.signalRefs, maxSignalStudies)
 }

@@ -101,6 +101,7 @@ func (s *Store) CommitCompactionFiles(
 func (s *Store) mutateStorage(ctx context.Context, studyID string, mutation func(*sql.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.signalRefs, studyID)
 
 	return s.db.Update(ctx, func(tx *sql.Tx) error {
 		exists, err := studyExists(ctx, tx, studyID)
