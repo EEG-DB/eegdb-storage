@@ -14,3 +14,4 @@ benchmark-results/
 # Local multi-module codec/storage development workspace.
 /go.work
 /go.work.sum
+/scripts/.benchmark-deps/

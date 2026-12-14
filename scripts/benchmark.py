@@ -74,7 +74,10 @@ def summarize(rows: list[dict]) -> list[dict]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        from file_compression import run
+        return run()
+    parser = argparse.ArgumentParser(description=__doc__, epilog="File comparison: python3 scripts/benchmark.py DIRECTORY [--count N] [--output DIR]")
     parser.add_argument("--output", type=Path, required=True, help="new output directory; never overwritten")
     parser.add_argument("--input", type=Path, action="append", default=[], help="EDF/BDF file; repeat for multiple inputs")
     parser.add_argument("--edf-dir", type=Path, help="directory of EDF/BDF files (case insensitive)")

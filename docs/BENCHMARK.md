@@ -1,5 +1,24 @@
 # 存储基准 / Storage benchmarks
 
+## 整文件压缩对比 / Whole-file comparison
+
+```bash
+# 首次安装 / One-time setup
+python3 -m pip install --target scripts/.benchmark-deps lz4 zstandard
+python3 scripts/benchmark.py /data/recordings
+```
+
+只扫描指定目录的直接子文件，识别大小写 EDF/BDF。默认每项运行 3 次，支持在路径后指定 `--count N` 和 `--output 新目录`。默认输出到仓库的 `benchmark-results/时间戳/`，包含 `report.md`、目录汇总 `summary.csv`、单文件明细 `details.csv`、含逐次结果的 `results.json` 和 `metadata.json`。
+
+原始行只读文件。LZ4、Gzip 6、Zstd 3/19、XZ 6 计时从读取源文件到关闭压缩输出，读取计时覆盖完整解压到内存，随后校验 SHA-256。EEGDB Fast、Balanced、Smallest 使用固定 10 秒窗口和默认关闭的共享 Huffman。写入计时覆盖 ImportEDF，包含解析和文件发布。读取计时覆盖重开后的所有通道查询，随后逐样本校验数字信号。此项校验不涉及文件头和注释的逐字节还原。数据库开关和校验均在计时外。运行时保留系统缓存，完整读取需要足够内存。
+
+压缩倍率为源文件字节数除以压缩文件或有效 EDB 总字节数。节省率为 1 减去倍率的倒数。读写速度以源文件字节数计算，1 MB = 10⁶ 字节。按文件取中位数，目录汇总先累加字节和耗时再计算比值。
+
+Pass a directory as the first argument to compare immediate EDF/BDF files only. The default is three repetitions per method. Use `--count N` and `--output NEW_DIR` after the path. Whole-file codecs write compressed files and decompress to memory with SHA-256 verification. EEGDB times import and full channel reads after reopen, verifying digital samples separately. Ratios use source bytes divided by compressed or live EDB bytes. Totals sum per-file medians before computing rates and ratios.
+
+## Go 存储基准 / Go storage benchmarks
+
+
 基准位于 `test/bench`，通过数据库 API 测量实际写入、Flush、持久化查询、导入和 Compaction。压缩算法自身的 payload 对比由 `eegdb-codec` 负责；这里报告真实 EDB 文件和数据库目录大小，不使用估算文件框架。
 
 The suite in `test/bench` measures actual database writes, flushes, persisted queries, imports and compaction through database APIs. `eegdb-codec` owns codec payload comparisons; this suite reports real EDB files and database directory sizes, without estimated file framing.
