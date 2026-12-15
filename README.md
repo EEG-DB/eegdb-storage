@@ -1,8 +1,8 @@
 # eegdb-storage
 
-本仓库提供可嵌入的 EEG/MEG 本地存储库。Go 模块根目录的 `Store` 是公共 API；`bindings/` 提供 C ABI、Python 和 .NET 封装。库本身不启动网络服务。许可证：[Apache-2.0](LICENSE)。
+本仓库提供可嵌入的 EEG/MEG 本地存储库。Go 模块根目录的 `Store` 是公共 API；`bindings/` 提供 C ABI、Python 和 .NET 封装。库本身不启动网络服务。本项目采用 [PolyForm Noncommercial 1.0.0](LICENSE) 或[商业授权](COMMERCIAL_LICENSE.md)。
 
-This repository provides an embeddable local EEG/MEG storage library. `Store` at the Go module root is the public API. `bindings/` supplies the C ABI, Python, and .NET wrappers. Applications supply their own networking and authentication. License: [Apache-2.0](LICENSE).
+This repository provides an embeddable local EEG/MEG storage library. `Store` at the Go module root is the public API. `bindings/` supplies the C ABI, Python, and .NET wrappers. Applications supply their own networking and authentication. This project is available under [PolyForm Noncommercial 1.0.0](LICENSE) or a separate [Commercial License](COMMERCIAL_LICENSE.md).
 
 <a id="快速使用"></a>
 

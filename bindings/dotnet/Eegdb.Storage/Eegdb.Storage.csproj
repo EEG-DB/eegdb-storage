@@ -3,5 +3,9 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../../LICENSE;../../../NOTICE;../../../COMMERCIAL_LICENSE.md" Pack="true" PackagePath="" />
+  </ItemGroup>
 </Project>

@@ -21,7 +21,7 @@ if [[ "$LIB_EXT" == "dylib" ]]; then
   install_name_tool -id '@rpath/libeegdb-storage.dylib' "$native_lib"
 fi
 cp "$native_lib" "$build_dir/libeegdb-storage.h" "$output_dir/"
-cp bindings/c/eegdb_storage.h LICENSE "$output_dir/"
+cp bindings/c/eegdb_storage.h LICENSE NOTICE COMMERCIAL_LICENSE.md "$output_dir/"
 codec_dir="$(go list -m -f '{{.Dir}}' github.com/eegdb/eegdb-codec)"
 cp "$codec_dir/internal/codec/format/wavpack/license.txt" "$output_dir/WAVPACK-LICENSE"
 edflib_dir="$(go list -m -f '{{.Dir}}' github.com/eegdb/go-edflib)"

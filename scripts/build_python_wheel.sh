@@ -19,7 +19,7 @@ NATIVE_DIR="$PACKAGE_DIR/eegdb_storage/native"
 mkdir -p "$NATIVE_DIR"
 cp "$PYTHON_DIR"/{README.md,pyproject.toml,setup.py} "$PACKAGE_DIR/"
 cp "$PYTHON_DIR"/eegdb_storage/*.py "$PACKAGE_DIR/eegdb_storage/"
-cp "$ROOT_DIR/LICENSE" "$PACKAGE_DIR/"
+cp "$ROOT_DIR"/{LICENSE,NOTICE,COMMERCIAL_LICENSE.md} "$PACKAGE_DIR/"
 
 cd "$ROOT_DIR"
 if [[ "$PLATFORM" == "darwin" ]]; then

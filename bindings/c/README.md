@@ -19,7 +19,7 @@ The build writes these files to `dist/c/`:
 - `eegdb_storage.h`: C SDK declarations.
 - `libeegdb-storage-c`和`libeegdb-storage`:包装和原生库,有`.so`在Linux上或`.dylib`在macOS上.<br>`libeegdb-storage-c` and `libeegdb-storage`: wrapper and native library, with `.so` on Linux or `.dylib` on macOS.
 - `libeegdb-storage.h`:生成了低层 ABI 头文件.<br>`libeegdb-storage.h`: generated low-level ABI header.
-- WavPack和EDFlib的`LICENSE`和第三方许可文本.<br>`LICENSE` and third-party license texts for WavPack and EDFlib.
+- 项目许可、商业授权说明、版权声明以及 WavPack 和 EDFlib 的第三方许可文本。<br>Project license, commercial licensing information, notices, and third-party licenses for WavPack and EDFlib.
 
 在 Linux 上构建并运行示例 :
 

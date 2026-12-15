@@ -8,8 +8,8 @@ version = "0.1.0"
 description = "Embedded EEGDB storage for Python"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "Apache-2.0"
-license-files = ["LICENSE", "WAVPACK-LICENSE", "GO-EDFLIB-LICENSE", "EDFLIB-LICENSE"]
+license = "PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial"
+license-files = ["LICENSE", "NOTICE", "COMMERCIAL_LICENSE.md", "WAVPACK-LICENSE", "GO-EDFLIB-LICENSE", "EDFLIB-LICENSE"]
 authors = [{name = "EEGDB"}]
 classifiers = [
   "Programming Language :: Python :: 3",
