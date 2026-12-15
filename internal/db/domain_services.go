@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/eegdb/eegdb-storage/internal/engine"
 	"github.com/eegdb/eegdb-storage/internal/ingest"
 	"github.com/eegdb/eegdb-storage/internal/meta"
@@ -26,9 +27,10 @@ func (db *Database) Events() *Events {
 
 // Quality owns quality annotations, scoring, and detector execution.
 type Quality struct {
-	store               *meta.Store
-	operationMu         *sync.RWMutex
-	queryChannelByIndex func(context.Context, string, uint16, uint64, uint64) ([]int16, error)
+	store          *meta.Store
+	operationMu    *sync.RWMutex
+	transferTokens *sync.Map
+	querySpans     func(context.Context, string, uint16, uint64, uint64) ([]domain.SampleSpan[int16], error)
 }
 
 // Quality returns the quality service associated with this Database.

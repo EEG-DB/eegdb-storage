@@ -153,7 +153,7 @@ func (s *Quality) QualityScore(ctx context.Context, filter domain.QueryQualityFi
 //
 // Call chain:
 //   - normalize and validate detector options
-//   - read every supported channel through QueryChannelByIndex
+//   - read every supported channel as separate contiguous intervals
 //   - quality.DetectInt16Channel creates quality annotations
 //   - ReplaceAutoQualityAnnotations replaces only this algorithm/version output
 //   - mirrored artifact events are merged and written through event versioning
@@ -184,25 +184,29 @@ func (s *Quality) ScanQuality(ctx context.Context, studyID string, opts quality.
 		if channel.DataType != 0 && channel.DataType != domain.DataTypeADC_RAW_INT16 {
 			continue
 		}
-		endIndex := study.EndIndex
-		if endIndex == 0 {
-			endIndex = ^uint64(0)
-		}
-		samples, err := s.queryChannelByIndex(ctx, studyID, channel.ChannelID, study.StartIndex, endIndex)
+		spans, err := s.querySpans(ctx, studyID, channel.ChannelID, 0, ^uint64(0))
 		if err != nil {
 			return domain.QualityScanReport{}, fmt.Errorf("scan channel %d: %w", channel.ChannelID, err)
 		}
-		if len(samples) == 0 {
+		if len(spans) == 0 {
 			continue
 		}
 		scanned++
-		annotations = append(annotations, quality.DetectInt16Channel(studyID, channel, study.StartIndex, samples, opts)...)
+		for _, span := range spans {
+			annotations = append(annotations, quality.DetectInt16Channel(studyID, channel, span.StartIndex, span.Values, opts)...)
+		}
 	}
 
 	if err := ctx.Err(); err != nil {
 		return domain.QualityScanReport{}, err
 	}
 	artifactEvents := mergeArtifactEvents(qualityAnnotationsToArtifactEvents(annotations), int64(100*1000))
+	if !study.RecordStartTime.IsZero() {
+		for i := range artifactEvents {
+			artifactEvents[i].Onset += study.RecordStartTime.UnixMicro()
+		}
+	}
+	s.transferTokens.Delete(studyID)
 	if err := s.store.ReplaceQualityScan(
 		ctx,
 		studyID,

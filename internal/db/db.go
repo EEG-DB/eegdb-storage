@@ -143,9 +143,9 @@ func Open(opts Options) (result *Database, err error) {
 	}
 	db.events = &Events{store: store, operationMu: &db.opMu, transferTokens: &db.transferTokens}
 	db.quality = &Quality{
-		store:               store,
-		operationMu:         &db.opMu,
-		queryChannelByIndex: db.QueryChannelByIndex,
+		store:          store,
+		operationMu:    &db.opMu,
+		transferTokens: &db.transferTokens, querySpans: db.QueryChannelSpansByIndex,
 	}
 	db.imports = &Imports{
 		dataDir:      db.dataDir,

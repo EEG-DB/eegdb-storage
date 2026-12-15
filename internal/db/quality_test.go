@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/eegdb/eegdb-storage/internal/quality"
@@ -68,4 +69,40 @@ func TestDBScanQualityStoresAnnotations(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, events, eventCount)
+}
+
+func TestQualityUsesRealPositionsAndRecordingOrigin(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	origin := time.Unix(1700000000, 0).UTC()
+	study := mustCreateStudy(t, db, &domain.Study{Name: "gap", RecordStartTime: origin, Channels: []domain.ChannelDef{{Label: "C", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 128}}})
+	for _, i := range []uint64{0, 512} {
+		_, err := db.WriteContinuousBatch(ctx, study.StudyID, 0, i, domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: make([]int16, 128)})
+		require.NoError(t, err)
+	}
+	opts := quality.DefaultDetectorOptions()
+	opts.WindowSamples = 128
+	opts.FlatlineMinSamples = 64
+	token, err := db.TransferToken(ctx, study.StudyID)
+	require.NoError(t, err)
+	report, err := db.Quality().ScanQuality(ctx, study.StudyID, opts)
+	require.NoError(t, err)
+	var starts []uint64
+	for _, a := range report.Annotations {
+		if a.Type == domain.QualityTypeFlatline {
+			starts = append(starts, a.StartIndex)
+		}
+	}
+	require.ElementsMatch(t, []uint64{0, 512}, starts)
+	events, err := db.Events().QueryEvents(ctx, study.StudyID, domain.QueryEventsFilter{Type: domain.EventTypeArtifact})
+	require.NoError(t, err)
+	require.NotEmpty(t, events)
+	var onsets []int64
+	for _, event := range events {
+		onsets = append(onsets, event.Onset)
+	}
+	require.Contains(t, onsets, origin.UnixMicro()+4000000)
+	after, err := db.TransferToken(ctx, study.StudyID)
+	require.NoError(t, err)
+	require.NotEqual(t, token, after)
 }
