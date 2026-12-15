@@ -661,3 +661,26 @@ func (r *Reader) AppendCoverage(ctx context.Context, coverage map[uint16][]domai
 	}
 	return nil
 }
+
+// WalkChannels visits selected samples in file order, decoding one physical
+// block at a time. Empty gaps cost no reads, regardless of their duration.
+func (r *Reader) WalkChannels(ctx context.Context, ranges map[uint16]domain.IndexRange, visit func(domain.ColumnChunk) error) error {
+	if len(ranges) == 0 {
+		return nil
+	}
+	for i, entry := range r.blockEntries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		chunks, err := r.readBlockChunks(entry.Offset, entry.Size, 0, 0, 0, ranges, nil)
+		if err != nil {
+			return fmt.Errorf("read block %d: %w", i, err)
+		}
+		for _, chunk := range chunks {
+			if err := visit(chunk); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

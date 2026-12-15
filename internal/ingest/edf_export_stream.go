@@ -3,7 +3,6 @@ package ingest
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -16,13 +15,13 @@ import (
 	"github.com/eegdb/go-edflib"
 )
 
-const exportReadWindowSamples uint64 = 1 << 20
 const maxSpoolOffset uint64 = 1<<63 - 1
 
 type exportSpool struct {
 	file     *os.File
 	dataType uint8
 	end      uint64
+	spans    []domain.IndexRange
 }
 
 func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.StudyRecord, outputPath string, fileType edflib.FileType, bdf bool) (_ *ExportResult, resultErr error) {
@@ -79,40 +78,27 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 		if err != nil {
 			return nil, fmt.Errorf("open sstable %s: %w", ref.FilePath, err)
 		}
-		for _, channel := range study.Channels {
-			spool := spools[channel.ChannelID]
-			coverage, ok := reader.ChannelIndexRange(channel.ChannelID)
-			if !ok || coverage.Start >= coverage.End {
-				continue
-			}
-			if coverage.End > spool.end {
-				spool.end = coverage.End
-			}
-			for start := coverage.Start; start < coverage.End; {
-				if err := ctx.Err(); err != nil {
-					_ = reader.Close()
-					return nil, err
-				}
-				end := start + exportReadWindowSamples
-				if end < start || end > coverage.End {
-					end = coverage.End
-				}
-				chunks, readErr := reader.ReadChannelChunksByIndex(channel.ChannelID, start, end)
-				if readErr != nil {
-					_ = reader.Close()
-					return nil, fmt.Errorf("read channel %d from %s: %w", channel.ChannelID, ref.FilePath, readErr)
-				}
-				for _, chunk := range chunks {
-					if err := spool.writeChunk(chunk); err != nil {
-						_ = reader.Close()
-						return nil, fmt.Errorf("spool channel %d: %w", channel.ChannelID, err)
-					}
-				}
-				spooled += end - start
-				reportExportProgress(ctx, ExportProgress{Stage: "spooling", Completed: spooled})
-				start = end
-			}
+		ranges := make(map[uint16]domain.IndexRange, len(spools))
+		for id := range spools {
+			ranges[id] = domain.IndexRange{End: ^uint64(0)}
 		}
+		readErr := reader.WalkChannels(ctx, ranges, func(chunk domain.ColumnChunk) error {
+			spool := spools[chunk.ChannelID]
+			if err := spool.writeChunk(chunk); err != nil {
+				return fmt.Errorf("spool channel %d: %w", chunk.ChannelID, err)
+			}
+			count := uint64(domain.ColumnChunkCount(chunk))
+			end := chunk.StartIndex + count
+			spool.end = max(spool.end, end)
+			spool.spans = append(spool.spans, domain.IndexRange{Start: chunk.StartIndex, End: end})
+			spooled += count
+			return nil
+		})
+		if readErr != nil {
+			_ = reader.Close()
+			return nil, fmt.Errorf("read %s: %w", ref.FilePath, readErr)
+		}
+		reportExportProgress(ctx, ExportProgress{Stage: "spooling", Completed: spooled})
 		if err := reader.Close(); err != nil {
 			return nil, fmt.Errorf("close sstable %s: %w", ref.FilePath, err)
 		}
@@ -125,17 +111,23 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 		if spool.end == 0 {
 			return nil, fmt.Errorf("channel %d (%s): no samples in SSTable", channel.ChannelID, channel.Label)
 		}
+		sort.Slice(spool.spans, func(i, j int) bool { return spool.spans[i].Start < spool.spans[j].Start })
+		var cursor uint64
+		for _, span := range spool.spans {
+			if span.Start > cursor {
+				return nil, fmt.Errorf("channel %d: gap [%d,%d) cannot be exported to continuous EDF/BDF", channel.ChannelID, cursor, span.Start)
+			}
+			cursor = max(cursor, span.End)
+		}
 		spr, err := samplesPerRecordForExport(channel, duration)
 		if err != nil {
 			return nil, err
 		}
 		channelRecords := spool.end / uint64(spr)
-		if spool.end%uint64(spr) != 0 {
-			channelRecords++
+		if spool.end%uint64(spr) != 0 || i > 0 && channelRecords != numRecords {
+			return nil, fmt.Errorf("channel %d: incomplete or unaligned EDF records", channel.ChannelID)
 		}
-		if channelRecords > numRecords {
-			numRecords = channelRecords
-		}
+		numRecords = channelRecords
 		sampleRate := channel.SampleRate
 		if sampleRate <= 0 {
 			sampleRate = float64(spr) / duration
@@ -298,11 +290,10 @@ func (s *exportSpool) readInt16Record(start uint64, count int) ([]int16, error) 
 		return nil, fmt.Errorf("record offset exceeds file range")
 	}
 	data := make([]byte, count*2)
-	n, err := s.file.ReadAt(data, int64(start*2))
-	if err != nil && !errors.Is(err, io.EOF) {
+	_, err := s.file.ReadAt(data, int64(start*2))
+	if err != nil {
 		return nil, err
 	}
-	_ = n // Unwritten sparse-file ranges are intentionally zero-filled.
 	values := make([]int16, count)
 	for i := range values {
 		values[i] = int16(binary.LittleEndian.Uint16(data[i*2:]))
@@ -316,11 +307,10 @@ func (s *exportSpool) readBDFRecord(start uint64, count int, channel domain.Chan
 			return nil, fmt.Errorf("record offset exceeds file range")
 		}
 		data := make([]byte, count*4)
-		n, err := s.file.ReadAt(data, int64(start*4))
-		if err != nil && !errors.Is(err, io.EOF) {
+		_, err := s.file.ReadAt(data, int64(start*4))
+		if err != nil {
 			return nil, err
 		}
-		_ = n
 		values := make([]int32, count)
 		for i := range values {
 			values[i] = int32(binary.LittleEndian.Uint32(data[i*4:]))
@@ -333,7 +323,10 @@ func (s *exportSpool) readBDFRecord(start uint64, count int, channel domain.Chan
 	}
 	digital := make([]int32, count)
 	for i, value := range values {
-		digital[i] = storageInt16ToBDFDigital(value, channel.PhysicalMin, channel.PhysicalMax, signal.DigitalMin, signal.DigitalMax)
+		digital[i] = int32(value)
+		if signal.DigitalMin < math.MinInt16 || signal.DigitalMax > math.MaxInt16 {
+			digital[i] = storageInt16ToBDFDigital(value, channel.PhysicalMin, channel.PhysicalMax, signal.DigitalMin, signal.DigitalMax)
+		}
 	}
 	return digital, nil
 }

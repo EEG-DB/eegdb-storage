@@ -309,3 +309,20 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+func TestEDFRejectsGapsAndPartialRecords(t *testing.T) {
+	dir := t.TempDir()
+	channels := []domain.ChannelDef{{ChannelID: 0, Label: "C", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 10, SamplesPerRecord: 10, PhysicalMin: -100, PhysicalMax: 100, DigitalMin: -2048, DigitalMax: 2047}}
+	for _, start := range []uint64{0, 1} {
+		path := filepath.Join(dir, "input.edb")
+		w, err := sstable.NewWriter(path, domain.DefaultWindowDurationMs)
+		require.NoError(t, err)
+		require.NoError(t, w.WriteChannelDirectory(channels))
+		require.NoError(t, w.WriteBlock(0, []domain.ColumnChunk{{ChannelID: 0, StartIndex: start, DataType: domain.DataTypeADC_RAW_INT16, Samples: make([]int16, 9)}}))
+		require.NoError(t, w.Close())
+		target := filepath.Join(dir, "out.edf")
+		_, err = NewEDFExporter().Export(studyForExport("s", channels, path), target)
+		require.ErrorContains(t, err, []string{"incomplete", "gap"}[start])
+		require.NoFileExists(t, target)
+	}
+}
