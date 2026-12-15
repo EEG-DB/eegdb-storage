@@ -182,15 +182,8 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt16Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
+		case domain.CompressNone, domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
 			samples, err = eegcodec.DecodeInt16SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressNone:
-			raw, err := decodeInt16Raw(compressed, n)
-			if err != nil {
-				return chunk, err
-			}
-			samples = raw[sampleStart:sampleEnd]
-			err = nil
 		default:
 			return chunk, fmt.Errorf("unsupported compression for int16: %d", header.CompressAlgo)
 		}
@@ -205,17 +198,10 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt32Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
+		case domain.CompressNone, domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
 			samples, err = eegcodec.DecodeInt32SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		case domain.CompressFrameBitPack:
 			samples, err = eegcodec.FrameBitPackDecompressInt32Range(compressed, n, sampleStart, sampleEnd)
-		case domain.CompressNone:
-			raw, err := decodeInt24Raw(compressed, n)
-			if err != nil {
-				return chunk, err
-			}
-			samples = raw[sampleStart:sampleEnd]
-			err = nil
 		default:
 			return chunk, fmt.Errorf("unsupported compression for int24: %d", header.CompressAlgo)
 		}
@@ -381,34 +367,6 @@ func decodeBundleChunkPayload(header ChunkHeader, descWire []byte, bundle []byte
 		return chunk, fmt.Errorf("bundle decode unsupported data type %d", header.DataType)
 	}
 	return chunk, nil
-}
-
-func decodeInt24Raw(data []byte, n int) ([]int32, error) {
-	want := n * 3
-	if len(data) != want {
-		return nil, fmt.Errorf("int24 raw size mismatch: expected %d, got %d", want, len(data))
-	}
-	out := make([]int32, n)
-	for i := 0; i < n; i++ {
-		v := int32(data[i*3]) | int32(data[i*3+1])<<8 | int32(data[i*3+2])<<16
-		if v&0x800000 != 0 {
-			v |= ^0xffffff
-		}
-		out[i] = v
-	}
-	return out, nil
-}
-
-func decodeInt16Raw(data []byte, n int) ([]int16, error) {
-	want := n * 2
-	if len(data) != want {
-		return nil, fmt.Errorf("int16 raw size mismatch: expected %d, got %d", want, len(data))
-	}
-	out := make([]int16, n)
-	for i := 0; i < n; i++ {
-		out[i] = int16(binary.LittleEndian.Uint16(data[i*2:]))
-	}
-	return out, nil
 }
 
 func encodeFloat32Raw(samples []float32) []byte {
