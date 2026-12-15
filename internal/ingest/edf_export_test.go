@@ -346,3 +346,16 @@ func TestExportClassicRecordingsWithPlusWriter(t *testing.T) {
 		})
 	}
 }
+
+func TestEDFDoesNotSilentlyClipOutOfRangeSamples(t *testing.T) {
+	dir := t.TempDir()
+	channels := []domain.ChannelDef{{ChannelID: 0, Label: "C", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 10, SamplesPerRecord: 10, PhysicalMin: -100, PhysicalMax: 100, DigitalMin: -1000, DigitalMax: 1000}}
+	study := studyForExport("s", channels, createTestSSTable(t, dir, channels, 10))
+	target := filepath.Join(dir, "out.edf")
+	require.NoError(t, os.WriteFile(target, []byte("keep"), 0600))
+	_, err := NewEDFExporter().Export(study, target)
+	require.ErrorContains(t, err, "channel 0 index 1: digital sample 1001")
+	got, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.Equal(t, "keep", string(got))
+}

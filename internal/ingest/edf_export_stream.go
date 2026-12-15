@@ -186,6 +186,9 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 				if err != nil {
 					return nil, fmt.Errorf("read BDF record %d channel %d: %w", record, i, err)
 				}
+				if err := checkRecordRange(channel, start, digital); err != nil {
+					return nil, err
+				}
 				if err := w.WriteDigital(digital); err != nil {
 					return nil, fmt.Errorf("write BDF data record %d signal %d: %w", record, i, err)
 				}
@@ -199,6 +202,9 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 			recordSamples[i], err = spools[channel.ChannelID].readInt16Record(start, signals[i].SamplesPerRecord)
 			if err != nil {
 				return nil, fmt.Errorf("read EDF record %d channel %d: %w", record, i, err)
+			}
+			if err := checkRecordRange(channel, start, recordSamples[i]); err != nil {
+				return nil, err
 			}
 		}
 		if err := w.WriteRecord(recordSamples); err != nil {
@@ -329,4 +335,15 @@ func (s *exportSpool) readBDFRecord(start uint64, count int, channel domain.Chan
 		}
 	}
 	return digital, nil
+}
+
+// EDFlib silently clips samples outside the declared range. Validate the
+// final overlay, so a corrected sample in a newer table can still export.
+func checkRecordRange[T int16 | int32](ch domain.ChannelDef, start uint64, values []T) error {
+	for i, v := range values {
+		if int32(v) < ch.DigitalMin || int32(v) > ch.DigitalMax {
+			return fmt.Errorf("channel %d index %d: digital sample %d outside declared range [%d,%d]", ch.ChannelID, start+uint64(i), v, ch.DigitalMin, ch.DigitalMax)
+		}
+	}
+	return nil
 }
