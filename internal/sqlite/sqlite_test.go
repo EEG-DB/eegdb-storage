@@ -58,3 +58,20 @@ func TestInTxCommitsAndRollsBack(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM records`).Scan(&count))
 	require.Equal(t, 1, count)
 }
+
+func TestLocalFileReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "记录 #1.db")
+	for i := 0; i < 2; i++ {
+		h, err := Open(context.Background(), path, Options{})
+		require.NoError(t, err)
+		if i == 0 {
+			_, err = h.db.Exec("PRAGMA user_version=7")
+			require.NoError(t, err)
+		}
+		var v int
+		require.NoError(t, h.db.QueryRow("PRAGMA user_version").Scan(&v))
+		require.Equal(t, 7, v)
+		require.NoError(t, h.Close())
+		require.FileExists(t, path)
+	}
+}
