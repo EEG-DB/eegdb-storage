@@ -14,8 +14,9 @@ import (
 
 // Events owns event persistence and derived trial queries.
 type Events struct {
-	store       *meta.Store
-	operationMu *sync.RWMutex
+	transferTokens *sync.Map
+	store          *meta.Store
+	operationMu    *sync.RWMutex
 }
 
 // Events returns the event service associated with this Database.

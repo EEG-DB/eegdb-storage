@@ -27,16 +27,17 @@ var dbLog = logging.L("db")
 // quality analysis, maintenance, and process operations are exposed through
 // dedicated services.
 type Database struct {
-	dataDir      string
-	opts         Options
-	store        *meta.Store
-	coldStore    coldstorage.Backend
-	wal          *engine.WAL
-	memtables    *engine.MemTableManager
-	edfImporter  *ingest.EDFImporter
-	sstableFiles sstable.FileStore
-	logger       *slog.Logger
-	opMu         sync.RWMutex
+	dataDir        string
+	opts           Options
+	store          *meta.Store
+	coldStore      coldstorage.Backend
+	wal            *engine.WAL
+	memtables      *engine.MemTableManager
+	edfImporter    *ingest.EDFImporter
+	sstableFiles   sstable.FileStore
+	logger         *slog.Logger
+	opMu           sync.RWMutex
+	transferTokens sync.Map // study ID -> opaque token, invalidated under opMu
 	// sstableReadMu prevents GC, deletion, or close from unlinking files used by readers.
 	sstableReadMu    sync.RWMutex
 	readers          readerCache
@@ -140,7 +141,7 @@ func Open(opts Options) (result *Database, err error) {
 		memtables:  db.memtables,
 		auditLog:   opts.AuditLogger,
 	}
-	db.events = &Events{store: store, operationMu: &db.opMu}
+	db.events = &Events{store: store, operationMu: &db.opMu, transferTokens: &db.transferTokens}
 	db.quality = &Quality{
 		store:               store,
 		operationMu:         &db.opMu,

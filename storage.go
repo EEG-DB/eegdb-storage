@@ -385,3 +385,8 @@ func (s *Store) ReadInt64ByIndex(ctx context.Context, studyID string, channelID 
 func (s *Store) Flush(ctx context.Context, studyID string) error {
 	return useErr(s, func(core *db.Database) error { return core.FlushMemTable(ctx, studyID) })
 }
+
+// TransferToken changes on logical writes and database reopen.
+func (s *Store) TransferToken(ctx context.Context, studyID string) (string, error) {
+	return use(s, func(core *db.Database) (string, error) { return core.TransferToken(ctx, studyID) })
+}

@@ -13,6 +13,7 @@ func (s *Events) AppendEvents(ctx context.Context, studyID string, events []doma
 	}
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
+	s.transferTokens.Delete(studyID)
 	return s.store.AppendEvents(ctx, studyID, events)
 }
 
@@ -23,6 +24,7 @@ func (s *Events) ReplaceEvents(ctx context.Context, studyID string, events []dom
 	}
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
+	s.transferTokens.Delete(studyID)
 	return s.store.ReplaceEvents(ctx, studyID, events)
 }
 
@@ -33,6 +35,7 @@ func (s *Events) ReplaceEventsBySource(ctx context.Context, studyID, source stri
 	}
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
+	s.transferTokens.Delete(studyID)
 	return s.store.ReplaceEventsBySource(ctx, studyID, source, events)
 }
 
@@ -44,6 +47,7 @@ func (s *Events) ReplaceEventsBySourceAlgorithm(ctx context.Context, studyID, so
 	}
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
+	s.transferTokens.Delete(studyID)
 	return s.store.ReplaceEventsBySourceAlgorithm(ctx, studyID, source, algorithm, version, events)
 }
 

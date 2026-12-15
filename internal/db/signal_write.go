@@ -26,6 +26,7 @@ func (db *Database) WriteSample(ctx context.Context, studyID string, channelID u
 	}
 	db.opMu.RLock()
 	defer db.opMu.RUnlock()
+	db.transferTokens.Delete(studyID)
 	if err := db.validateWriteTarget(ctx, studyID, channelID, domain.DataTypeADC_RAW_INT16); err != nil {
 		return err
 	}
@@ -44,6 +45,7 @@ func (db *Database) WriteSampleBatch(ctx context.Context, studyID string, channe
 	}
 	db.opMu.RLock()
 	defer db.opMu.RUnlock()
+	db.transferTokens.Delete(studyID)
 	if len(sampleIndices) != len(values) {
 		return 0, errdefs.InvalidArgument("sample indices and values length mismatch")
 	}
@@ -60,6 +62,7 @@ func (db *Database) WriteContinuousBatch(ctx context.Context, studyID string, ch
 	}
 	db.opMu.RLock()
 	defer db.opMu.RUnlock()
+	db.transferTokens.Delete(studyID)
 	if err := batch.Validate(); err != nil {
 		return 0, errdefs.InvalidArgument(err.Error())
 	}

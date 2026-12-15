@@ -481,3 +481,24 @@ func TestSignalCoveragePreservesGapsAndDeduplicatesRetries(t *testing.T) {
 		require.NoError(t, db.FlushMemTable(ctx, id))
 	}
 }
+
+func TestTransferTokenTracksLogicalEdits(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	id := mustCreateStudy(t, db, &domain.Study{Channels: []domain.ChannelDef{{Label: "A", SampleRate: 10, DataType: domain.DataTypeADC_RAW_INT16}}}).StudyID
+	token := func() string {
+		v, e := db.TransferToken(ctx, id)
+		require.NoError(t, e)
+		require.NotEmpty(t, v)
+		return v
+	}
+	require.NoError(t, db.WriteSample(ctx, id, 0, 0, 123))
+	first := token()
+	require.NoError(t, db.FlushMemTable(ctx, id))
+	require.Equal(t, first, token())
+	require.NoError(t, db.WriteSample(ctx, id, 0, 0, 124))
+	second := token()
+	require.NotEqual(t, first, second)
+	require.NoError(t, db.Events().AppendEvents(ctx, id, []domain.Event{{Type: "marker", Code: "A"}}))
+	require.NotEqual(t, second, token())
+}

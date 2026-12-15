@@ -713,6 +713,25 @@ func eegdb_storage_signal_coverage_json(id C.uint64_t, studyID *C.char, out **C.
 	return jsonResult(out, errOut, coverage)
 }
 
+//export eegdb_storage_transfer_token_json
+func eegdb_storage_transfer_token_json(id C.uint64_t, studyID *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil {
+		return fail(errOut, errors.New("study ID is required"))
+	}
+	token, err := s.TransferToken(context.Background(), C.GoString(studyID))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, token)
+}
+
 //export eegdb_storage_list_studies_json
 func eegdb_storage_list_studies_json(id C.uint64_t, out **C.char, errOut **C.char) C.int {
 	if out != nil {

@@ -13,7 +13,7 @@ class StorageTest(unittest.TestCase):
         expected_storage = {
             "close", "create_study", "import_edf", "resume_edf_import",
             "list_edf_import_jobs", "cancel_edf_import", "export_edf",
-            "update_study", "delete_study", "get_study", "signal_coverage", "list_studies",
+            "update_study", "delete_study", "get_study", "signal_coverage", "transfer_token", "list_studies",
             "append_events", "query_events", "query_study_signal_snapshot",
             "scan_quality", "query_quality_annotations", "query_quality_overview",
             "quality_summaries", "quality_score", "add_quality_annotation",
@@ -65,7 +65,9 @@ class StorageTest(unittest.TestCase):
                 self.assertEqual(store.read_float64("python-test", 3, 0, 3), [1.125, -2.5, 3.75])
                 self.assertEqual(store.read_int64("python-test", 4, 0, 3), [-(1 << 40), 0, 1 << 40])
                 self.assertEqual(store.signal_coverage("python-test")["0"], [{"start": 0, "end": 4}])
+                token = store.transfer_token("python-test")
                 store.flush("python-test")
+                self.assertEqual(token, store.transfer_token("python-test"))
             with Storage(path) as store:
                 self.assertEqual(store.read_int16("python-test", 0, 0, 4), [1, -2, 3, -4])
                 self.assertEqual(store.read_float32("python-test", 1, 0, 3), [1.5, -2.25, 3.75])

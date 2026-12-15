@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"time"
 
@@ -119,6 +120,7 @@ func (db *Database) UpdateStudy(ctx context.Context, study *domain.Study) error 
 	}
 	db.opMu.RLock()
 	defer db.opMu.RUnlock()
+	db.transferTokens.Delete(study.StudyID)
 	if err := db.store.UpdateCatalog(ctx, study); err != nil {
 		db.logger.Error("update study failed", "study_id", study.StudyID, "err", err)
 		return err
@@ -138,6 +140,7 @@ func (db *Database) UpdateStudyMetadata(ctx context.Context, studyID string, upd
 	}
 	db.opMu.RLock()
 	defer db.opMu.RUnlock()
+	db.transferTokens.Delete(studyID)
 	study, err := db.store.Get(ctx, studyID)
 	if err != nil {
 		return nil, err
@@ -161,6 +164,7 @@ func (db *Database) DeleteStudy(ctx context.Context, studyID string) error {
 	}
 	db.opMu.Lock()
 	defer db.opMu.Unlock()
+	db.transferTokens.Delete(studyID)
 	db.sstableReadMu.Lock()
 	defer db.sstableReadMu.Unlock()
 	_, err := db.store.Get(ctx, studyID)
@@ -259,4 +263,24 @@ func (db *Database) FindStudyMetadata(ctx context.Context, attrs map[string]stri
 // ListStudies returns all study IDs.
 func (db *Database) ListStudies(ctx context.Context) ([]string, error) {
 	return db.store.List(ctx)
+}
+
+// TransferToken lets clients verify that no sample, event or catalog write
+// overlapped a multi-request download. The exclusive barrier waits for active
+// writes, never for network I/O. Reopening the database invalidates all tokens.
+func (db *Database) TransferToken(ctx context.Context, studyID string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	db.opMu.Lock()
+	defer db.opMu.Unlock()
+	if value, ok := db.transferTokens.Load(studyID); ok {
+		return value.(string), nil
+	}
+	if err := db.store.RequireStudy(ctx, studyID); err != nil {
+		return "", err
+	}
+	token := rand.Text()
+	db.transferTokens.Store(studyID, token)
+	return token, nil
 }
