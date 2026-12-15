@@ -11,6 +11,7 @@ require (
 	github.com/eegdb/eegdb-codec v0.1.1-0.20261215143211-f2a4f0b5ae60
 	github.com/eegdb/go-edflib v0.1.0
 	github.com/stretchr/testify v1.11.1
+	gonum.org/v1/gonum v0.16.0
 	modernc.org/sqlite v1.46.1
 )
 

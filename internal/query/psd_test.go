@@ -44,3 +44,50 @@ func TestWelchHannEndpoints(t *testing.T) {
 		}
 	}
 }
+
+// Direct DFT oracle for the FFT implementation.
+func referencePSD(samples, window []float64, sampleRate, windowEnergy float64, accum []float64) {
+	n := len(samples)
+	for k := range accum {
+		var real, imag float64
+		for t, sample := range samples {
+			angle := -2 * math.Pi * float64(k*t) / float64(n)
+			v := sample * window[t]
+			real += v * math.Cos(angle)
+			imag += v * math.Sin(angle)
+		}
+		p := (real*real + imag*imag) / (sampleRate * windowEnergy)
+		if k > 0 && 2*k < n {
+			p *= 2
+		}
+		accum[k] += p
+	}
+}
+
+func TestFFTMatchesDirectWelch(t *testing.T) {
+	for _, n := range []int{7, 8, 125, 250, 256, 513} {
+		x := make([]float64, 2*n)
+		for i := range x {
+			x[i] = math.Sin(float64(i)*0.31) + float64(i%11)
+		}
+		got, err := WelchPSD(x, float64(n), 1, 0.5, 0, 0)
+		require.NoError(t, err)
+		window := hann(n)
+		var energy float64
+		for _, w := range window {
+			energy += w * w
+		}
+		want := make([]float64, n/2+1)
+		segments := 0
+		for i := 0; i+n <= len(x); i += (n + 1) / 2 {
+			referencePSD(x[i:i+n], window, float64(n), energy, want)
+			segments++
+		}
+		for i := range want {
+			want[i] /= float64(segments)
+		}
+		require.InDeltaSlice(t, want, got.Power, 1e-10)
+	}
+	_, err := WelchPSD([]float64{0, math.NaN(), 0}, 3, 1, 0, 0, 0)
+	require.Error(t, err)
+}

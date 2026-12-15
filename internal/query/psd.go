@@ -3,6 +3,8 @@ package query
 import (
 	"fmt"
 	"math"
+
+	"gonum.org/v1/gonum/dsp/fourier"
 )
 
 // PSDResult contains Welch PSD output and EEG band power summaries.
@@ -22,9 +24,18 @@ type Band struct {
 	Power float64 `json:"power"`
 }
 
-// WelchPSD computes a one-sided Welch PSD using a Hann window. It intentionally
-// avoids external FFT dependencies; callers should keep windows modest.
+// WelchPSD computes a one-sided Welch PSD using a Hann window.
 func WelchPSD(samples []float64, sampleRate, windowSec, overlap, fmin, fmax float64) (PSDResult, error) {
+	for _, v := range []float64{sampleRate, windowSec, overlap, fmin, fmax} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return PSDResult{}, fmt.Errorf("non-finite PSD parameters")
+		}
+	}
+	for _, v := range samples {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return PSDResult{}, fmt.Errorf("non-finite PSD samples")
+		}
+	}
 	if sampleRate <= 0 {
 		return PSDResult{}, fmt.Errorf("sample_rate must be > 0")
 	}
@@ -63,9 +74,22 @@ func WelchPSD(samples []float64, sampleRate, windowSec, overlap, fmin, fmax floa
 	if windowEnergy <= 0 || math.IsNaN(windowEnergy) {
 		return PSDResult{}, fmt.Errorf("Hann window has zero energy for %d samples", windowSize)
 	}
+	fft := fourier.NewFFT(windowSize)
+	values := make([]float64, windowSize)
+	spectrum := make([]complex128, bins)
 	segments := 0
 	for start := 0; start+windowSize <= len(samples); start += step {
-		segmentPSD(samples[start:start+windowSize], window, sampleRate, windowEnergy, power)
+		for i, w := range window {
+			values[i] = samples[start+i] * w
+		}
+		fft.Coefficients(spectrum, values)
+		for k, c := range spectrum {
+			p := (real(c)*real(c) + imag(c)*imag(c)) / (sampleRate * windowEnergy)
+			if k > 0 && 2*k < windowSize {
+				p *= 2
+			}
+			power[k] += p
+		}
 		segments++
 	}
 	if segments == 0 {
@@ -73,6 +97,9 @@ func WelchPSD(samples []float64, sampleRate, windowSec, overlap, fmin, fmax floa
 	}
 	for i := range power {
 		power[i] /= float64(segments)
+		if math.IsNaN(power[i]) || math.IsInf(power[i], 0) {
+			return PSDResult{}, fmt.Errorf("PSD overflow")
+		}
 	}
 
 	freqs, power = filterFrequencyRange(freqs, power, fmin, fmax)
@@ -96,24 +123,6 @@ func hann(n int) []float64 {
 		out[i] = 0.5 * (1 - math.Cos(2*math.Pi*float64(i)/float64(n-1)))
 	}
 	return out
-}
-
-func segmentPSD(samples, window []float64, sampleRate, windowEnergy float64, accum []float64) {
-	n := len(samples)
-	for k := range accum {
-		var real, imag float64
-		for t, sample := range samples {
-			angle := -2 * math.Pi * float64(k*t) / float64(n)
-			v := sample * window[t]
-			real += v * math.Cos(angle)
-			imag += v * math.Sin(angle)
-		}
-		p := (real*real + imag*imag) / (sampleRate * windowEnergy)
-		if k > 0 && 2*k < n {
-			p *= 2
-		}
-		accum[k] += p
-	}
 }
 
 func filterFrequencyRange(freqs, power []float64, fmin, fmax float64) ([]float64, []float64) {
