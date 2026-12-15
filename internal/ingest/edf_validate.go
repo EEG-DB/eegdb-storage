@@ -139,6 +139,9 @@ func channelLabel(label string, index int) string {
 // samplesPerRecordForExport returns EDF samples-per-data-record for a channel.
 func samplesPerRecordForExport(ch domain.ChannelDef, durSec float64) (int, error) {
 	if ch.SamplesPerRecord > 0 {
+		if ch.SampleRate > 0 && math.Abs(ch.SampleRate*durSec-float64(ch.SamplesPerRecord)) > 1e-7 {
+			return 0, fmt.Errorf("channel %s: sample rate conflicts with samples per record", ch.Label)
+		}
 		return ch.SamplesPerRecord, nil
 	}
 	if ch.SampleRate <= 0 || durSec <= 0 {
@@ -146,6 +149,9 @@ func samplesPerRecordForExport(ch domain.ChannelDef, durSec float64) (int, error
 			channelLabel(ch.Label, int(ch.ChannelID)))
 	}
 	spr := int(math.Round(ch.SampleRate * durSec))
+	if math.Abs(float64(spr)-ch.SampleRate*durSec) > 1e-7 {
+		return 0, fmt.Errorf("channel %s: fractional samples per record", ch.Label)
+	}
 	if spr < 1 {
 		return 0, fmt.Errorf("channel %s: invalid samples_per_record %d (must be > 0)", channelLabel(ch.Label, int(ch.ChannelID)), spr)
 	}

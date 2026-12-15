@@ -82,12 +82,17 @@ func TestValidateEDFSignal_RejectsInvalidPhysical(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestSamplesPerRecordForExport_PrefersStoredSPR(t *testing.T) {
+func TestSamplesPerRecordForExport_RequiresExactClock(t *testing.T) {
 	ch := domain.ChannelDef{
 		SampleRate:       9999,
 		SamplesPerRecord: 256,
 	}
-	spr, err := samplesPerRecordForExport(ch, 1.0)
+	_, err := samplesPerRecordForExport(ch, 1.0)
+	require.Error(t, err)
+	ch.SampleRate, ch.SamplesPerRecord = 12.25, 0
+	_, err = samplesPerRecordForExport(ch, 1)
+	require.Error(t, err)
+	spr, err := samplesPerRecordForExport(ch, 4)
 	require.NoError(t, err)
-	assert.Equal(t, 256, spr)
+	assert.Equal(t, 49, spr)
 }

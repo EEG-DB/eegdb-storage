@@ -30,8 +30,8 @@ func (exp *EDFExporter) exportStreaming(ctx context.Context, study *storage.Stud
 	}
 	duration := study.DataRecordDurSec
 	recordDur10us := int(math.Round(duration * 100000))
-	if recordDur10us < 1 {
-		return nil, fmt.Errorf("study: invalid data_record_dur_sec %.6g (EDFlib duration units overflow)", duration)
+	if recordDur10us < 1 || math.Abs(duration*100000-float64(recordDur10us)) > 1e-7 {
+		return nil, fmt.Errorf("study: invalid data_record_dur_sec %.6g (requires whole 10-us ticks)", duration)
 	}
 	spools := make(map[uint16]*exportSpool, len(study.Channels))
 	cleanup := func() {
