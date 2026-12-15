@@ -130,6 +130,31 @@ func encodeChunkPayloadWithFloatMapping(chunk domain.ColumnChunk, codec eegcodec
 		return nil, 0, 0, 0, fmt.Errorf("unsupported data type: %d", chunk.DataType)
 	}
 
+	// Fixed lossless codecs may expand small or high entropy blocks.
+	if lossy == eegcodec.LossyCodecNone && (codec == eegcodec.BlockCodecLZ4 || codec == eegcodec.BlockCodecZstd) && algo != wire.AlgoNone && len(compressed) >= int(uncompressedSize) && chunk.DataType != domain.DataTypeEVENT {
+		switch chunk.DataType {
+		case domain.DataTypeADC_RAW_INT16:
+			compressed = compressed[:uncompressedSize]
+			for i, v := range chunk.Samples {
+				binary.LittleEndian.PutUint16(compressed[i*2:], uint16(v))
+			}
+		case domain.DataTypeADC_RAW_INT24:
+			compressed = compressed[:uncompressedSize]
+			for i, v := range chunk.Samples24 {
+				if v < -8388608 || v > 8388607 {
+					return nil, 0, 0, 0, fmt.Errorf("sample outside INT24 range: %d", v)
+				}
+				compressed[i*3], compressed[i*3+1], compressed[i*3+2] = byte(v), byte(v>>8), byte(v>>16)
+			}
+		case domain.DataTypeFLOAT32:
+			compressed = encodeFloat32Raw(chunk.Float32)
+		case domain.DataTypeFLOAT64:
+			compressed = encodeFloat64Raw(chunk.Float64)
+		case domain.DataTypeINT64:
+			compressed = encodeInt64Raw(chunk.Int64)
+		}
+		algo = wire.AlgoNone
+	}
 	return compressed, algo, numSamples, uncompressedSize, nil
 }
 
