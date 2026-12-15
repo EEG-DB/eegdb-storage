@@ -293,16 +293,13 @@ func (db *Database) closeResources(flush bool) error {
 // QueryChannel reads all samples for a channel from a study's SSTables and memtable
 func (db *Database) QueryChannel(ctx context.Context, studyID string, channelID uint16) ([]int16, error) {
 	db.logger.Debug("query channel", "study_id", studyID, "channel_id", channelID)
-	manifest, err := db.store.GetSignalManifest(ctx, studyID)
+	_, err := db.store.GetSignalManifest(ctx, studyID)
 	if err != nil {
 		return nil, err
 	}
 
-	endIndex := manifest.EndIndex
-	if endIndex == 0 {
-		endIndex = ^uint64(0)
-	}
-	return db.QueryChannelByIndex(ctx, studyID, channelID, manifest.StartIndex, endIndex)
+	endIndex := ^uint64(0)
+	return db.QueryChannelByIndex(ctx, studyID, channelID, 0, endIndex)
 }
 
 // QueryChannelByIndex reads samples for a channel within a sample index range [startIndex, endIndex).
@@ -327,27 +324,22 @@ func (db *Database) QueryChannelRange(ctx context.Context, studyID string, chann
 	}
 
 	// Convert time range to index range using sample rate
-	sampleRate := channel.SampleRate
-	if sampleRate <= 0 {
-		sampleRate = 512
+	startIndex, endIndex, err := channel.TimeRange(startTime, endTime)
+	if err != nil {
+		return nil, err
 	}
-	startIndex := uint64(float64(startTime) * sampleRate / 1e6)
-	endIndex := uint64(float64(endTime) * sampleRate / 1e6)
 
 	return db.QueryChannelByIndex(ctx, studyID, channelID, startIndex, endIndex)
 }
 
 // QueryChannelInt24 reads all int24 samples for a channel.
 func (db *Database) QueryChannelInt24(ctx context.Context, studyID string, channelID uint16) ([]int32, error) {
-	manifest, err := db.store.GetSignalManifest(ctx, studyID)
+	_, err := db.store.GetSignalManifest(ctx, studyID)
 	if err != nil {
 		return nil, err
 	}
-	endIndex := manifest.EndIndex
-	if endIndex == 0 {
-		endIndex = ^uint64(0)
-	}
-	return db.QueryChannelInt24ByIndex(ctx, studyID, channelID, manifest.StartIndex, endIndex)
+	endIndex := ^uint64(0)
+	return db.QueryChannelInt24ByIndex(ctx, studyID, channelID, 0, endIndex)
 }
 
 // QueryChannelInt24ByIndex reads int24 samples in sample index range [startIndex, endIndex).
@@ -364,11 +356,9 @@ func (db *Database) QueryChannelInt24Range(ctx context.Context, studyID string, 
 	if err != nil {
 		return nil, err
 	}
-	sampleRate := channel.SampleRate
-	if sampleRate <= 0 {
-		sampleRate = 512
+	startIndex, endIndex, err := channel.TimeRange(startTime, endTime)
+	if err != nil {
+		return nil, err
 	}
-	startIndex := uint64(float64(startTime) * sampleRate / 1e6)
-	endIndex := uint64(float64(endTime) * sampleRate / 1e6)
 	return db.QueryChannelInt24ByIndex(ctx, studyID, channelID, startIndex, endIndex)
 }

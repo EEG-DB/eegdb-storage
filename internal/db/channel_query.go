@@ -126,12 +126,10 @@ func (db *Database) QueryChannelRereferenceRange(ctx context.Context, studyID st
 	if !ok {
 		return nil, "", errdefs.NotFound("channel", fmt.Sprintf("%s/%d", studyID, channelID))
 	}
-	sampleRate := targetDef.SampleRate
-	if sampleRate <= 0 {
-		sampleRate = 512
+	startIndex, endIndex, err := targetDef.TimeRange(startTime, endTime)
+	if err != nil {
+		return nil, "", err
 	}
-	startIndex := uint64(float64(startTime) * sampleRate / 1e6)
-	endIndex := uint64(float64(endTime) * sampleRate / 1e6)
 	return db.QueryChannelRereferenceByIndex(ctx, studyID, channelID, referenceIDs, startIndex, endIndex)
 }
 

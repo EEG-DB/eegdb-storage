@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/eegdb/eegdb-storage/internal/query"
 )
@@ -11,12 +12,10 @@ func (db *Database) QueryChannelFloat32Range(ctx context.Context, studyID string
 	if err != nil {
 		return nil, err
 	}
-	sampleRate := channel.SampleRate
-	if sampleRate <= 0 {
-		sampleRate = 512
+	startIndex, endIndex, err := channel.TimeRange(startTime, endTime)
+	if err != nil {
+		return nil, err
 	}
-	startIndex := uint64(float64(startTime) * sampleRate / 1e6)
-	endIndex := uint64(float64(endTime) * sampleRate / 1e6)
 	return db.QueryChannelFloat32ByIndex(ctx, studyID, channelID, startIndex, endIndex)
 }
 
@@ -34,12 +33,10 @@ func (db *Database) QueryChannelFloat64Range(ctx context.Context, studyID string
 	if err != nil {
 		return nil, err
 	}
-	sampleRate := channel.SampleRate
-	if sampleRate <= 0 {
-		sampleRate = 512
+	startIndex, endIndex, err := channel.TimeRange(startTime, endTime)
+	if err != nil {
+		return nil, err
 	}
-	startIndex := uint64(float64(startTime) * sampleRate / 1e6)
-	endIndex := uint64(float64(endTime) * sampleRate / 1e6)
 	return db.QueryChannelFloat64ByIndex(ctx, studyID, channelID, startIndex, endIndex)
 }
 
@@ -57,12 +54,10 @@ func (db *Database) QueryChannelInt64Range(ctx context.Context, studyID string, 
 	if err != nil {
 		return nil, err
 	}
-	sampleRate := channel.SampleRate
-	if sampleRate <= 0 {
-		sampleRate = 512
+	startIndex, endIndex, err := channel.TimeRange(startTime, endTime)
+	if err != nil {
+		return nil, err
 	}
-	startIndex := uint64(float64(startTime) * sampleRate / 1e6)
-	endIndex := uint64(float64(endTime) * sampleRate / 1e6)
 	return db.QueryChannelInt64ByIndex(ctx, studyID, channelID, startIndex, endIndex)
 }
 
@@ -76,9 +71,19 @@ func (db *Database) QueryChannelInt64ByIndex(ctx context.Context, studyID string
 
 // QueryChannelDownsample returns downsampled int16 channel data.
 func (db *Database) QueryChannelDownsample(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64, factor int, method string) ([]int16, float64, error) {
-	samples, err := db.QueryChannelByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	if factor < 1 {
+		return nil, 0, fmt.Errorf("downsample factor must be positive")
+	}
+	spans, err := db.QueryChannelSpansByIndex(ctx, studyID, channelID, startIndex, endIndex)
 	if err != nil {
 		return nil, 0, err
+	}
+	if len(spans) > 1 || len(spans) == 1 && spans[0].StartIndex != startIndex {
+		return nil, 0, fmt.Errorf("cannot downsample across missing samples")
+	}
+	var samples []int16
+	if len(spans) > 0 {
+		samples = spans[0].Values
 	}
 	out, err := query.DownsampleInt16(samples, factor, method)
 	if err != nil {
