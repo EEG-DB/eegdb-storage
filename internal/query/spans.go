@@ -11,16 +11,35 @@ func MergeChunkSpans[T any](chunks []domain.ColumnChunk, startIndex, endIndex ui
 // MergeChunkValues copies the overlaid samples into an owned flat result.
 // Skip the intermediate coalescing copy when callers do not need gap indices.
 func MergeChunkValues[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T) []T {
+	out, _ := mergeIndexed(chunks, startIndex, endIndex, values, false)
+	return out
+}
+
+// MergeIndexed preserves span positions without copying the values twice.
+func MergeIndexed[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T) ([]T, []domain.IndexRange) {
+	return mergeIndexed(chunks, startIndex, endIndex, values, true)
+}
+
+func mergeIndexed[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T, indexed bool) ([]T, []domain.IndexRange) {
+	var ranges []domain.IndexRange
 	spans := overlayChunks(chunks, startIndex, endIndex, values)
 	var count int
 	for _, span := range spans {
 		count += len(span.Values)
+		if indexed {
+			end := span.StartIndex + uint64(len(span.Values))
+			if n := len(ranges); n > 0 && ranges[n-1].End == span.StartIndex {
+				ranges[n-1].End = end
+			} else {
+				ranges = append(ranges, domain.IndexRange{Start: span.StartIndex, End: end})
+			}
+		}
 	}
 	out := make([]T, 0, count)
 	for _, span := range spans {
 		out = append(out, span.Values...)
 	}
-	return out
+	return out, ranges
 }
 
 func overlayChunks[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T) []domain.SampleSpan[T] {

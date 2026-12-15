@@ -153,7 +153,7 @@ func readBatch(reader channelChunkReader, ranges map[uint16]domain.IndexRange) (
 }
 
 // QueryChannelsByIndex reads each requested [Start,End) on its own sample
-// clock. As with QueryChannelByIndex gaps are omitted. Channels with no
+// clock. As with QueryChannelByIndex gaps are omitted from the packed values and preserved in Spans. Channels with no
 // matching samples are absent from the result.
 func (db *Database) QueryChannelsByIndex(ctx context.Context, studyID string, ranges map[uint16]domain.IndexRange) (map[uint16]domain.SampleBatch, error) {
 	if err := ctx.Err(); err != nil {
@@ -186,15 +186,15 @@ func (db *Database) QueryChannelsByIndex(ctx context.Context, studyID string, ra
 		v := domain.SampleBatch{DataType: group[0].DataType}
 		switch v.DataType {
 		case domain.DataTypeADC_RAW_INT16:
-			v.Int16 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []int16 { return c.Samples })
+			v.Int16, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int16 { return c.Samples })
 		case domain.DataTypeADC_RAW_INT24:
-			v.Int24 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []int32 { return c.Samples24 })
+			v.Int24, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int32 { return c.Samples24 })
 		case domain.DataTypeFLOAT32:
-			v.Float32 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []float32 { return c.Float32 })
+			v.Float32, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []float32 { return c.Float32 })
 		case domain.DataTypeFLOAT64:
-			v.Float64 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []float64 { return c.Float64 })
+			v.Float64, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []float64 { return c.Float64 })
 		case domain.DataTypeINT64:
-			v.Int64 = query.MergeChunkValues(group, span.Start, span.End, func(c domain.ColumnChunk) []int64 { return c.Int64 })
+			v.Int64, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int64 { return c.Int64 })
 		default:
 			return nil, fmt.Errorf("channel %d: unsupported data type %d", id, v.DataType)
 		}

@@ -2,9 +2,12 @@ package domain
 
 import "fmt"
 
-// SampleBatch is a tagged, contiguous block of samples. Exactly one values
+// SampleBatch contains typed values in index order. Exactly one values
 // field must match DataType.
 type SampleBatch struct {
+	// Spans maps packed query values to their original half-open intervals.
+	// Write batches are always contiguous and leave this field empty.
+	Spans    []IndexRange
 	DataType uint8
 	Int16    []int16
 	Int24    []int32
@@ -38,6 +41,9 @@ func NewSampleBatch(dataType uint8, values any) (SampleBatch, error) {
 
 // Validate enforces the tagged-union invariant.
 func (b SampleBatch) Validate() error {
+	if len(b.Spans) > 1 {
+		return fmt.Errorf("cannot write sparse values as a continuous batch")
+	}
 	count := b.Count()
 	populated := 0
 	for _, length := range []int{len(b.Int16), len(b.Int24), len(b.Float32), len(b.Float64), len(b.Int64)} {

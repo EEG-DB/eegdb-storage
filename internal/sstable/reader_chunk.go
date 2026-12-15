@@ -241,7 +241,7 @@ func (r *Reader) ReadChannelsByIndex(ranges map[uint16]domain.IndexRange) ([]dom
 	for _, span := range spans {
 		for i := max(next, span.first); i < span.end; i++ {
 			e := r.blockEntries[i]
-			chunks, err := r.readBlockChunks(e.Offset, e.Size, 0, 0, 0, ranges)
+			chunks, err := r.readBlockChunks(e.Offset, e.Size, 0, 0, 0, ranges, nil)
 			if err != nil {
 				return nil, fmt.Errorf("read block %d: %w", i, err)
 			}

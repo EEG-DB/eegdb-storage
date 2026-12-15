@@ -459,3 +459,25 @@ func TestShortOverwritePreservesTailAcrossGenerations(t *testing.T) {
 		check()
 	}
 }
+
+func TestSignalCoveragePreservesGapsAndDeduplicatesRetries(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	id := mustCreateStudy(t, db, &domain.Study{Channels: []domain.ChannelDef{{Label: "A", SampleRate: 10, DataType: domain.DataTypeADC_RAW_INT16}}}).StudyID
+	for _, i := range []uint64{2, 7, 3} {
+		_, err := db.WriteContinuousBatch(ctx, id, 0, i, domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: []int16{1, 2}})
+		require.NoError(t, err)
+		if i != 3 {
+			require.NoError(t, db.FlushMemTable(ctx, id))
+		}
+	}
+	for range 2 {
+		spans, err := db.SignalCoverage(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, []domain.IndexRange{{Start: 2, End: 5}, {Start: 7, End: 9}}, spans[0])
+		got, err := db.QueryChannelsByIndex(ctx, id, map[uint16]domain.IndexRange{0: {End: 10}})
+		require.NoError(t, err)
+		require.Equal(t, spans[0], got[0].Spans)
+		require.NoError(t, db.FlushMemTable(ctx, id))
+	}
+}

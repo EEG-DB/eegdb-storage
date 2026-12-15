@@ -439,7 +439,7 @@ func (r *Reader) timeIndexedBlockRange(channelID uint16, startIndex, endIndex ui
 }
 
 func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, channelID uint16, queryStart, queryEnd uint64) (*domain.ColumnChunk, error) {
-	chunks, err := r.readBlockChunks(blockOffset, blockSize, channelID, queryStart, queryEnd, nil)
+	chunks, err := r.readBlockChunks(blockOffset, blockSize, channelID, queryStart, queryEnd, nil, nil)
 	if err != nil || len(chunks) == 0 {
 		return nil, err
 	}
@@ -455,7 +455,7 @@ type graphRequest struct{ indices, slots []int }
 
 // A batch checks each block once. Only descriptors for identical local
 // sample intervals may share reconstruction, even within a single bundle.
-func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single uint16, queryStart, queryEnd uint64, ranges map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
+func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single uint16, queryStart, queryEnd uint64, ranges map[uint16]domain.IndexRange, coverage map[uint16][]domain.IndexRange) ([]domain.ColumnChunk, error) {
 	if blockOffset > uint64(len(r.data)) || uint64(blockSize) > uint64(len(r.data))-blockOffset {
 		return nil, fmt.Errorf("block out of bounds: offset=%d size=%d", blockOffset, blockSize)
 	}
@@ -481,7 +481,7 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 	if offset > uint32(footerStart) {
 		return nil, fmt.Errorf("chunk bitmap truncated")
 	}
-	if slot := int(single) / 8; ranges == nil && slot < int(bh.ChunkBitmapBytes) &&
+	if slot := int(single) / 8; ranges == nil && coverage == nil && slot < int(bh.ChunkBitmapBytes) &&
 		blockData[BlockHeaderSize+slot]&(1<<uint(single%8)) == 0 {
 		return nil, nil
 	}
@@ -513,7 +513,7 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 			}
 			queryStart, queryEnd = span.Start, span.End
 		}
-		if ranges != nil || channelID == single {
+		if coverage != nil || ranges != nil || channelID == single {
 			var header [ChunkHeaderSize]byte
 			copy(header[:], blockData[dataOffset:dataOffset+22])
 			compressed := blockData[chunkDataStart:chunkDataEnd]
@@ -527,6 +527,15 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 			}
 			chunkAbsStart := blockseg.FirstSampleAtOrAfterTime(uint64(bh.WindowStartOffsetUS), r.channelRates[channelID]) + uint64(ch.SampleStartOffsetInWindow)
 			chunkAbsEnd := chunkAbsStart + uint64(ch.NumSamples)
+			if chunkAbsEnd < chunkAbsStart {
+				return nil, fmt.Errorf("sample interval overflow")
+			}
+			if coverage != nil {
+				if chunkAbsStart < chunkAbsEnd {
+					coverage[channelID] = append(coverage[channelID], domain.IndexRange{Start: chunkAbsStart, End: chunkAbsEnd})
+				}
+				continue
+			}
 			if queryEnd > 0 && chunkAbsStart >= queryEnd {
 				continue
 			}
@@ -638,4 +647,17 @@ func (r *Reader) Close() error {
 // BlockCount returns number of blocks
 func (r *Reader) BlockCount() int {
 	return len(r.blockEntries)
+}
+
+// AppendCoverage inspects verified chunk headers without reconstructing samples.
+func (r *Reader) AppendCoverage(ctx context.Context, coverage map[uint16][]domain.IndexRange) error {
+	for _, b := range r.blockEntries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := r.readBlockChunks(b.Offset, b.Size, 0, 0, 0, nil, coverage); err != nil {
+			return err
+		}
+	}
+	return nil
 }
