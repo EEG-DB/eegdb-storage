@@ -22,7 +22,6 @@ var readerLogger = logging.L("sstable.reader")
 // Reader reads SSTable files
 type Reader struct {
 	path                string
-	file                *os.File
 	info                os.FileInfo
 	data                []byte // mmap or read into memory
 	header              FileHeader
@@ -88,7 +87,9 @@ func NewReader(path string) (*Reader, error) {
 	}
 
 	var parseErr error
-	r := &Reader{path: path, file: file}
+	// All subsequent reads use the owned image or read-only mapping.
+	defer file.Close()
+	r := &Reader{path: path}
 	defer func() {
 		if parseErr != nil {
 			_ = r.Close()
@@ -630,9 +631,6 @@ func (r *Reader) Close() error {
 			readerLogger.Warn("unmap sstable failed", "path", r.path, "err", err)
 		}
 		r.data = nil
-	}
-	if r.file != nil {
-		return r.file.Close()
 	}
 	return nil
 }
