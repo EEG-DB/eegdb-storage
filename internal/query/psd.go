@@ -60,6 +60,9 @@ func WelchPSD(samples []float64, sampleRate, windowSec, overlap, fmin, fmax floa
 	for _, w := range window {
 		windowEnergy += w * w
 	}
+	if windowEnergy <= 0 || math.IsNaN(windowEnergy) {
+		return PSDResult{}, fmt.Errorf("Hann window has zero energy for %d samples", windowSize)
+	}
 	segments := 0
 	for start := 0; start+windowSize <= len(samples); start += step {
 		segmentPSD(samples[start:start+windowSize], window, sampleRate, windowEnergy, power)
@@ -106,7 +109,7 @@ func segmentPSD(samples, window []float64, sampleRate, windowEnergy float64, acc
 			imag += v * math.Sin(angle)
 		}
 		p := (real*real + imag*imag) / (sampleRate * windowEnergy)
-		if k > 0 && k < n/2 {
+		if k > 0 && 2*k < n {
 			p *= 2
 		}
 		accum[k] += p

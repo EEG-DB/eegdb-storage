@@ -23,3 +23,24 @@ func TestWelchPSDBandPower(t *testing.T) {
 	assert.Greater(t, got.Bands["alpha"].Power, got.Bands["theta"].Power)
 	assert.Greater(t, got.Bands["alpha"].Power, got.Bands["beta"].Power)
 }
+
+func TestWelchHannEndpoints(t *testing.T) {
+	_, err := WelchPSD([]float64{1, 1}, 2, 1, 0, 0, 0)
+	require.Error(t, err)
+	for _, n := range []int{3, 4, 5, 8, 255, 256} {
+		x := make([]float64, n)
+		for i := range x {
+			x[i] = 1
+		}
+		got, err := WelchPSD(x, float64(n), 1, 0, 0, 0)
+		require.NoError(t, err)
+		var sum float64
+		for _, p := range got.Power {
+			sum += p
+		}
+		require.InDelta(t, 1., sum, 1e-10)
+		if n == 3 {
+			require.InDelta(t, 2./3, got.Power[1], 1e-10)
+		}
+	}
+}
