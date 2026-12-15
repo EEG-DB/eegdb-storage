@@ -330,6 +330,19 @@ func detectBlinkLike(channel domain.ChannelDef, samples []int16, opts DetectorOp
 		return false, nil
 	}
 	values := int16ToFloat64(samples, channel)
+	switch channel.Unit {
+	case "V", "mV":
+		scale := 1e6
+		if channel.Unit == "mV" {
+			scale = 1e3
+		}
+		for i := range values {
+			values[i] *= scale
+		}
+	case "", "uV", "µV", "μV":
+	default:
+		return false, nil
+	}
 	if len(values) < 4 || channel.SampleRate <= 0 {
 		return false, nil
 	}
@@ -376,7 +389,12 @@ func int16ToFloat64(samples []int16, channel domain.ChannelDef) []float64 {
 		}
 		return out
 	}
-	return domain.Int16SamplesToPhysical(samples, channel.PhysicalMin, channel.PhysicalMax)
+	channel.DataType = domain.DataTypeADC_RAW_INT16
+	values, err := channel.PhysicalValues(domain.SampleBatch{Int16: samples})
+	if err != nil {
+		return nil
+	}
+	return values
 }
 
 func integrateRange(freqs, power []float64, fmin, fmax float64) float64 {
