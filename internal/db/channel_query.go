@@ -89,42 +89,24 @@ func (db *Database) QueryChannelRereferenceByIndex(ctx context.Context, studyID 
 		return nil, "", errdefs.InvalidArgument(fmt.Sprintf("rereference requires int16 channel %d", channelID))
 	}
 
-	targetRaw, err := db.QueryChannelByIndex(ctx, studyID, channelID, startIndex, endIndex)
+	span := domain.IndexRange{Start: startIndex, End: endIndex}
+	ranges := map[uint16]domain.IndexRange{channelID: span}
+	refs := make([]domain.ChannelDef, 0, len(referenceIDs))
+	for _, id := range referenceIDs {
+		ch, ok := findChannelDef(study.Channels, id)
+		if !ok {
+			return nil, "", errdefs.NotFound("reference channel", fmt.Sprintf("%s/%d", studyID, id))
+		}
+		ranges[id] = span
+		refs = append(refs, ch)
+	}
+	batches, err := db.QueryChannelsByIndex(ctx, studyID, ranges)
 	if err != nil {
 		return nil, "", err
 	}
-	targetPhys := domain.Int16SamplesToPhysical(targetRaw, targetDef.PhysicalMin, targetDef.PhysicalMax)
-	minLen := len(targetPhys)
-	refPhys := make([][]float64, 0, len(referenceIDs))
-	for _, refID := range referenceIDs {
-		if err := ctx.Err(); err != nil {
-			return nil, "", err
-		}
-		refDef, ok := findChannelDef(study.Channels, refID)
-		if !ok {
-			return nil, "", errdefs.NotFound("reference channel", fmt.Sprintf("%s/%d", studyID, refID))
-		}
-		if refDef.DataType != domain.DataTypeADC_RAW_INT16 {
-			return nil, "", errdefs.InvalidArgument(fmt.Sprintf("rereference requires int16 reference channel %d", refID))
-		}
-		raw, err := db.QueryChannelByIndex(ctx, studyID, refID, startIndex, endIndex)
-		if err != nil {
-			return nil, "", err
-		}
-		phys := domain.Int16SamplesToPhysical(raw, refDef.PhysicalMin, refDef.PhysicalMax)
-		if len(phys) < minLen {
-			minLen = len(phys)
-		}
-		refPhys = append(refPhys, phys)
-	}
-
-	out := make([]float64, minLen)
-	for i := 0; i < minLen; i++ {
-		refSum := 0.0
-		for _, ref := range refPhys {
-			refSum += ref[i]
-		}
-		out[i] = targetPhys[i] - refSum/float64(len(refPhys))
+	out, _, err := targetDef.Rereference(refs, batches, startIndex)
+	if err != nil {
+		return nil, "", errdefs.InvalidArgument(err.Error())
 	}
 	unit := targetDef.Unit
 	if unit == "" {

@@ -130,3 +130,22 @@ func TestRetentionPolicy(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "retention_delete")
 }
+
+func TestRereferenceSparseIntersection(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	ch := domain.ChannelDef{SampleRate: 10, DataType: domain.DataTypeADC_RAW_INT16, PhysicalMin: -32768, PhysicalMax: 32767, Unit: "uV"}
+	ref := ch
+	ref.ChannelID = 1
+	id := mustCreateStudy(t, db, &domain.Study{Channels: []domain.ChannelDef{ch, ref}}).StudyID
+	_, err := db.WriteSampleBatch(ctx, id, 0, []uint64{0, 1, 2, 3}, []int16{10, 20, 30, 40})
+	require.NoError(t, err)
+	_, err = db.WriteSampleBatch(ctx, id, 1, []uint64{0, 2, 3}, []int16{1, 3, 4})
+	require.NoError(t, err)
+	got, _, err := db.QueryChannelRereferenceByIndex(ctx, id, 0, []uint16{1}, 0, 4)
+	require.NoError(t, err)
+	require.Equal(t, []float64{9, 27, 36}, got)
+	ref.SampleRate = 9
+	_, _, err = ch.Rereference([]domain.ChannelDef{ref}, nil, 0)
+	require.Error(t, err)
+}
