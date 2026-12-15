@@ -694,6 +694,25 @@ func eegdb_storage_get_study_json(id C.uint64_t, studyID *C.char, out **C.char, 
 	return jsonResult(out, errOut, study)
 }
 
+//export eegdb_storage_signal_coverage_json
+func eegdb_storage_signal_coverage_json(id C.uint64_t, studyID *C.char, out **C.char, errOut **C.char) C.int {
+	if out != nil {
+		*out = nil
+	}
+	s, err := lookup(id)
+	if err != nil {
+		return fail(errOut, err)
+	}
+	if studyID == nil {
+		return fail(errOut, errors.New("study ID is required"))
+	}
+	coverage, err := s.SignalCoverage(context.Background(), C.GoString(studyID))
+	if err != nil {
+		return fail(errOut, err)
+	}
+	return jsonResult(out, errOut, coverage)
+}
+
 //export eegdb_storage_list_studies_json
 func eegdb_storage_list_studies_json(id C.uint64_t, out **C.char, errOut **C.char) C.int {
 	if out != nil {

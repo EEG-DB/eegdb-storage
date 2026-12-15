@@ -313,6 +313,11 @@ func (s *Store) GetStudy(ctx context.Context, studyID string) (*Study, error) {
 	return use(s, func(core *db.Database) (*Study, error) { return core.GetStudy(ctx, studyID) })
 }
 
+// SignalCoverage returns sorted half-open sample ranges per channel.
+func (s *Store) SignalCoverage(ctx context.Context, studyID string) (map[uint16][]IndexRange, error) {
+	return use(s, func(core *db.Database) (map[uint16][]IndexRange, error) { return core.SignalCoverage(ctx, studyID) })
+}
+
 func (s *Store) UpdateStudy(ctx context.Context, study *Study) error {
 	return useErr(s, func(core *db.Database) error { return core.UpdateStudy(ctx, study) })
 }
