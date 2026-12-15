@@ -53,6 +53,8 @@ func TestMemTableManagerRecoverTypedWAL(t *testing.T) {
 	require.NoError(t, err)
 	values := []float32{0.5, 1.5, 2.5}
 	require.NoError(t, wal.WriteTypedBatch("study_typed", 0, 0, domain.DataTypeFLOAT32, values))
+	require.NoError(t, wal.WriteTypedBatch("study_typed", 0, 1, domain.DataTypeFLOAT32, []float32{7}))
+	require.NoError(t, wal.WriteTypedBatch("study_typed", 0, 0, domain.DataTypeFLOAT32, []float32{9}))
 	require.NoError(t, wal.Sync("study_typed"))
 	require.NoError(t, wal.Close())
 
@@ -64,7 +66,7 @@ func TestMemTableManagerRecoverTypedWAL(t *testing.T) {
 		{ChannelID: 0, Label: "F3", DataType: domain.DataTypeFLOAT32, SampleRate: 512},
 	}))
 	got := mm.GetMemTable("study_typed").ReadTypedFloat32Range(0, 0, 3)
-	assert.Equal(t, values, got)
+	assert.Equal(t, []float32{9, 7, 2.5}, got)
 }
 
 func TestTypedBatchSkipListOutOfOrderRetransmitAndOverlap(t *testing.T) {

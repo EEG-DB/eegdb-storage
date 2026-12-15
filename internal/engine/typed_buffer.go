@@ -17,7 +17,7 @@ type typedBatchNode struct {
 }
 
 // TypedBatchSkipList indexes independently uploaded typed batches by their
-// start index. An exact-key retransmission replaces the prior batch. The write
+// start index. A retry may replace a fully covered batch. The write
 // order is retained so overlapping ranges can be resolved with last-write-wins
 // semantics when the batches are materialized for reads or flushes.
 type TypedBatchSkipList struct {
@@ -81,7 +81,10 @@ func (s *TypedBatchSkipList) insert(startIndex uint64, dataType uint8, data inte
 	} else if order > s.order {
 		s.order = order
 	}
-	if existing := current.forward[0]; existing != nil && existing.start == startIndex {
+	// Keep a longer batch at its original order. Inserting the shorter
+	// retry ahead of it charges both buffers and preserves intervening writes
+	// in the tail, even when the tail starts at another batch's exact key.
+	if existing := current.forward[0]; existing != nil && existing.start == startIndex && existing.buffer.count() <= buffer.count() {
 		oldBytes = existing.buffer.approxBytes()
 		existing.buffer = buffer
 		existing.order = order

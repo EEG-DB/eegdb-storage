@@ -434,3 +434,28 @@ func TestRunCompactionAll(t *testing.T) {
 	}
 	assert.Equal(t, 1, l1)
 }
+
+func TestShortOverwritePreservesTailAcrossGenerations(t *testing.T) {
+	ctx := context.Background()
+	for mask := 0; mask < 4; mask++ {
+		db := openTestDB(t)
+		id := mustCreateStudy(t, db, &domain.Study{Channels: []domain.ChannelDef{{Label: "A", SampleRate: 10, DataType: domain.DataTypeADC_RAW_INT16}}}).StudyID
+		check := func() {
+			got, err := db.QueryChannelByIndex(ctx, id, 0, 0, 4)
+			require.NoError(t, err)
+			require.Equal(t, []int16{9, 8, 7, 4}, got, "flush mask %d", mask)
+		}
+		for i, v := range [][]int16{{1, 2, 3, 4}, {7}, {9, 8}} {
+			_, err := db.WriteContinuousBatch(ctx, id, 0, []uint64{0, 2, 0}[i], domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: v})
+			require.NoError(t, err)
+			if mask&(1<<i) != 0 {
+				require.NoError(t, db.FlushMemTable(ctx, id))
+			}
+		}
+		check()
+		require.NoError(t, db.FlushMemTable(ctx, id))
+		check()
+		require.NoError(t, db.Maintenance().CompactStudy(ctx, id))
+		check()
+	}
+}
