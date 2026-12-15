@@ -61,16 +61,13 @@ func RequireSourceFileType(study *domain.Study) (edflib.FileType, error) {
 	return ft, nil
 }
 
-// WriterFileType picks the EDFlib writer variant matching the source (EDF vs BDF, + for annotations).
+// WriterFileType keeps the source sample width. EDFlib only accepts
+// EDF+ and BDF+ for writing, including for recordings without annotations.
 func WriterFileType(source edflib.FileType) edflib.FileType {
 	switch source {
 	case edflib.FileTypeEDF:
-		return edflib.FileTypeEDF
-	case edflib.FileTypeEDFPlus:
 		return edflib.FileTypeEDFPlus
 	case edflib.FileTypeBDF:
-		return edflib.FileTypeBDF
-	case edflib.FileTypeBDFPlus:
 		return edflib.FileTypeBDFPlus
 	default:
 		return source

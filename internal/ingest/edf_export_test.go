@@ -326,3 +326,23 @@ func TestEDFRejectsGapsAndPartialRecords(t *testing.T) {
 		require.NoFileExists(t, target)
 	}
 }
+
+func TestExportClassicRecordingsWithPlusWriter(t *testing.T) {
+	for _, format := range []string{FormatEDF, FormatBDF} {
+		t.Run(format, func(t *testing.T) {
+			dir := t.TempDir()
+			channels := []domain.ChannelDef{{ChannelID: 0, Label: "C", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 10, SamplesPerRecord: 10, PhysicalMin: -100, PhysicalMax: 100, DigitalMin: -2048, DigitalMax: 2047}}
+			study := studyForExport("s", channels, createTestSSTable(t, dir, channels, 10))
+			study.SourceFileFormat = format
+			target := filepath.Join(dir, "out."+format)
+			result, err := NewEDFExporter().Export(study, target)
+			require.NoError(t, err)
+			require.Equal(t, format+"plus", result.SourceFileFormat)
+			r, err := edflib.OpenRead(target, false)
+			require.NoError(t, err)
+			defer r.Close()
+			require.Equal(t, format+"plus", FileTypeName(r.Header().FileType))
+			require.Equal(t, 2047, r.Header().Signals[0].DigitalMax)
+		})
+	}
+}
