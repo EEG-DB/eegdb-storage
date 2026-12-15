@@ -25,7 +25,7 @@ func TestSignalReadEngineComposesNarrowStorageCapabilities(t *testing.T) {
 		"new": stubChunkReader{chunks: []domain.ColumnChunk{{StartIndex: 1, Samples: []int16{20, 21}}}},
 	}
 	engine := signalReadEngine{
-		snapshotMemory: func(string, uint16) []domain.ColumnChunk {
+		snapshotMemory: func(string, uint16, uint64, uint64) []domain.ColumnChunk {
 			return []domain.ColumnChunk{{StartIndex: 2, Samples: []int16{30}}}
 		},
 		loadSSTableRefs: func(context.Context, string) ([]domain.SSTableRef, bool, error) {
@@ -79,7 +79,7 @@ func TestMergeChunkSpansHandlesSparseLargeIndices(t *testing.T) {
 func TestReadMixedRatesPrunesOnlyAggregateFileRanges(t *testing.T) {
 	var opened []string
 	engine := signalReadEngine{
-		snapshotMemory: func(string, uint16) []domain.ColumnChunk { return nil },
+		snapshotMemory: func(string, uint16, uint64, uint64) []domain.ColumnChunk { return nil },
 		loadSSTableRefs: func(context.Context, string) ([]domain.SSTableRef, bool, error) {
 			shortRange := domain.IndexRange{End: 100}
 			return []domain.SSTableRef{
@@ -115,7 +115,7 @@ func TestQueryChannelsByIndexMixedClocksAndGenerations(t *testing.T) {
 		{ChannelID: 8, DataType: domain.DataTypeADC_RAW_INT24, StartIndex: 101, Samples24: []int32{70000, 80000, 90000}},
 	}}}
 	d := Database{signalReads: &signalReadEngine{
-		snapshotMemory: func(_ string, id uint16) []domain.ColumnChunk {
+		snapshotMemory: func(_ string, id uint16, _, _ uint64) []domain.ColumnChunk {
 			if id != 7 {
 				return nil
 			}

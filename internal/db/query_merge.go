@@ -17,7 +17,7 @@ type channelChunkReader interface {
 
 type signalReadEngine struct {
 	sstableReadMu     *sync.RWMutex
-	snapshotMemory    func(studyID string, channelID uint16) []domain.ColumnChunk
+	snapshotMemory    func(studyID string, channelID uint16, lo, hi uint64) []domain.ColumnChunk
 	loadSSTableRefs   func(context.Context, string) ([]domain.SSTableRef, bool, error)
 	openSSTableReader func(context.Context, domain.SSTableRef) (channelChunkReader, error)
 }
@@ -44,10 +44,10 @@ func (r *signalReadEngine) collectChunks(ctx context.Context, studyID string, ch
 	// query sees the generation in memory, on disk, or (briefly) both.
 	var memoryChunks []domain.ColumnChunk
 	if ranges == nil {
-		memoryChunks = r.snapshotMemory(studyID, channelID)
+		memoryChunks = r.snapshotMemory(studyID, channelID, startIndex, endIndex)
 	} else {
 		for id := range ranges {
-			memoryChunks = append(memoryChunks, r.snapshotMemory(studyID, id)...)
+			memoryChunks = append(memoryChunks, r.snapshotMemory(studyID, id, ranges[id].Start, ranges[id].End)...)
 		}
 	}
 	refs, mixedRates, err := r.loadSSTableRefs(ctx, studyID)

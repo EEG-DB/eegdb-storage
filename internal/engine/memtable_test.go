@@ -307,3 +307,31 @@ func TestMemTableFlushAlignsDifferentSampleRatesByTime(t *testing.T) {
 	assert.Equal(t, uint64(250), slow[1].StartIndex)
 	assert.Equal(t, uint64(1000), fast[1].StartIndex)
 }
+
+func TestRangeSnapshotClipsAndOwnsBatches(t *testing.T) {
+	mt := NewMemTable("short", 1<<20)
+	v := make([]int16, 262144)
+	for i := range v {
+		v[i] = int16(i)
+	}
+	require.NoError(t, mt.WriteTypedContinuous(0, 0, domain.DataTypeADC_RAW_INT16, v))
+	mt.Write(0, 10001, -1)
+	require.NoError(t, mt.WriteTypedContinuous(0, 10001, domain.DataTypeADC_RAW_INT16, []int16{-2}))
+	chunks := mt.SnapshotChannelRange(0, 10000, 10256)
+	require.Len(t, chunks, 3)
+	require.Equal(t, v[10000:10256], chunks[0].Samples)
+	require.Equal(t, []int16{-2}, chunks[2].Samples)
+	chunks[0].Samples[0] = 0
+	require.Equal(t, []int16{10000}, mt.SnapshotChannelRange(0, 10000, 10001)[0].Samples)
+}
+
+func BenchmarkShortRangeSnapshot(b *testing.B) {
+	mt := NewMemTable("short", 1<<26)
+	for i := range 64 {
+		require.NoError(b, mt.WriteTypedContinuous(0, uint64(i*4096), domain.DataTypeADC_RAW_INT16, make([]int16, 4096)))
+	}
+	require.NoError(b, mt.WriteTypedContinuous(0, 10001, domain.DataTypeADC_RAW_INT16, []int16{7}))
+	for b.Loop() {
+		mt.SnapshotChannelRange(0, 10000, 10256)
+	}
+}

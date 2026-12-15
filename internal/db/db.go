@@ -123,10 +123,10 @@ func Open(opts Options) (result *Database, err error) {
 	}()
 	db.signalReads = &signalReadEngine{
 		sstableReadMu: &db.sstableReadMu,
-		snapshotMemory: func(studyID string, channelID uint16) []domain.ColumnChunk {
+		snapshotMemory: func(studyID string, channelID uint16, lo, hi uint64) []domain.ColumnChunk {
 			var chunks []domain.ColumnChunk
 			for _, table := range db.memtables.GetMemTables(studyID) {
-				chunks = append(chunks, table.SnapshotChannelChunks(channelID)...)
+				chunks = append(chunks, table.SnapshotChannelRange(channelID, lo, hi)...)
 			}
 			return chunks
 		},

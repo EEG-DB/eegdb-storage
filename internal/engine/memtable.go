@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -231,6 +233,69 @@ func (mt *MemTable) ReadChannelRange(channelID uint16, start, end uint64) []MemT
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].SampleIndex < out[j].SampleIndex })
 	return out
+}
+
+// SnapshotChannelRange returns clipped, owned batches in write order. The
+// query merger applies them after older generations, preserving gaps.
+// A batch starting before lo can cover the entire requested interval.
+func (mt *MemTable) SnapshotChannelRange(id uint16, lo, hi uint64) []domain.ColumnChunk {
+	if lo >= hi {
+		return nil
+	}
+	mt.mu.RLock()
+	defer mt.mu.RUnlock()
+	type entry struct {
+		order uint64
+		chunk domain.ColumnChunk
+	}
+	var entries []entry
+	if list := mt.typed[id]; list != nil {
+		for node := list.head.forward[0]; node != nil && node.start < hi; node = node.forward[0] {
+			n := uint64(node.buffer.count())
+			start := max(lo, node.start)
+			if start-node.start >= n {
+				continue
+			}
+			stop := min(hi-node.start, n)
+			chunk := sliceMemTableChunk(node.buffer.toColumnChunk(id), int(start-node.start), int(stop))
+			chunk.StartIndex = start
+			// Writable views must never leave the table's read lock.
+			switch chunk.DataType {
+			case domain.DataTypeADC_RAW_INT16:
+				chunk.Samples = slices.Clone(chunk.Samples)
+			case domain.DataTypeADC_RAW_INT24:
+				chunk.Samples24 = slices.Clone(chunk.Samples24)
+			case domain.DataTypeFLOAT32:
+				chunk.Float32 = slices.Clone(chunk.Float32)
+			case domain.DataTypeFLOAT64:
+				chunk.Float64 = slices.Clone(chunk.Float64)
+			case domain.DataTypeINT64:
+				chunk.Int64 = slices.Clone(chunk.Int64)
+			}
+			entries = append(entries, entry{node.order, chunk})
+		}
+	}
+	// Coalesce adjacent scalar writes, but never across an intervening batch.
+	for _, rec := range mt.records[id] {
+		if rec.SampleIndex < lo || rec.SampleIndex >= hi {
+			continue
+		}
+		if len(entries) > 0 {
+			last := &entries[len(entries)-1]
+			if last.order+1 == rec.writeOrder && last.chunk.StartIndex+uint64(len(last.chunk.Samples)) == rec.SampleIndex {
+				last.chunk.Samples = append(last.chunk.Samples, rec.Value)
+				last.order = rec.writeOrder
+				continue
+			}
+		}
+		entries = append(entries, entry{rec.writeOrder, domain.ColumnChunk{ChannelID: id, DataType: domain.DataTypeADC_RAW_INT16, StartIndex: rec.SampleIndex, Samples: []int16{rec.Value}}})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return cmp.Compare(a.order, b.order) })
+	chunks := make([]domain.ColumnChunk, len(entries))
+	for i, v := range entries {
+		chunks[i] = v.chunk
+	}
+	return chunks
 }
 
 // SnapshotChannelChunks returns this generation's channel data with sample
