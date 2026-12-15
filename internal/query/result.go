@@ -2,6 +2,7 @@ package query
 
 import (
 	"encoding/json"
+
 	"github.com/eegdb/eegdb-storage/internal/domain"
 )
 
@@ -14,11 +15,19 @@ type SampleValues struct {
 	Int64   []int64
 }
 
-func Int16Values(values []int16) SampleValues     { return SampleValues{Int16: values} }
-func Int24Values(values []int32) SampleValues     { return SampleValues{Int24: values} }
-func Float32Values(values []float32) SampleValues { return SampleValues{Float32: values} }
-func Float64Values(values []float64) SampleValues { return SampleValues{Float64: values} }
-func Int64Values(values []int64) SampleValues     { return SampleValues{Int64: values} }
+// The concrete slice type must remain available to binary adapters on an empty read.
+func nonNil[T any](v []T) []T {
+	if v == nil {
+		return []T{}
+	}
+	return v
+}
+
+func Int16Values(values []int16) SampleValues     { return SampleValues{Int16: nonNil(values)} }
+func Int24Values(values []int32) SampleValues     { return SampleValues{Int24: nonNil(values)} }
+func Float32Values(values []float32) SampleValues { return SampleValues{Float32: nonNil(values)} }
+func Float64Values(values []float64) SampleValues { return SampleValues{Float64: nonNil(values)} }
+func Int64Values(values []int64) SampleValues     { return SampleValues{Int64: nonNil(values)} }
 
 // Values returns the single concrete sample slice for wire adapters.
 func (s SampleValues) Values() any {
