@@ -210,14 +210,27 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 			windowEnd = maxTimeUS
 		}
 		chunkMap := make(map[uint64][]domain.ColumnChunk)
+		ranges := make(map[uint16]domain.IndexRange, len(channels))
 		for _, ch := range channels {
 			rate := ch.SampleRate
 			if rate <= 0 {
 				rate = 512
 			}
-			startIndex := blockseg.FirstSampleAtOrAfterTime(windowStart, rate)
-			endIndex := blockseg.FirstSampleAtOrAfterTime(windowEnd, rate)
-			merged, mergeErr := mergeChannel(files, ch, startIndex, endIndex)
+			ranges[ch.ChannelID] = domain.IndexRange{Start: blockseg.FirstSampleAtOrAfterTime(windowStart, rate), End: blockseg.FirstSampleAtOrAfterTime(windowEnd, rate)}
+		}
+		grouped, readErr := readMergeWindow(files, ranges)
+		if readErr != nil {
+			outputs.failed = true
+			return Result{}, readErr
+		}
+		for _, ch := range channels {
+			rate := ch.SampleRate
+			if rate <= 0 {
+				rate = 512
+			}
+			span := ranges[ch.ChannelID]
+			merged, mergeErr := mergeChannel(grouped[ch.ChannelID], ch, span.Start, span.End)
+			delete(grouped, ch.ChannelID)
 			if mergeErr != nil {
 				outputs.failed = true
 				return Result{}, mergeErr
@@ -481,21 +494,35 @@ func sliceColumnChunk(c domain.ColumnChunk, from, to int) domain.ColumnChunk {
 	return out
 }
 
-func mergeChannel(files []openFile, ch domain.ChannelDef, startIndex, endIndex uint64) ([]domain.ColumnChunk, error) {
-	var chunks []domain.ColumnChunk
+// Visit each input in write sequence order so later chunks still overlay
+// earlier ones. Decode shared blocks once for the entire time window.
+func readMergeWindow(files []openFile, ranges map[uint16]domain.IndexRange) (map[uint16][]domain.ColumnChunk, error) {
+	grouped := make(map[uint16][]domain.ColumnChunk, len(ranges))
 	for _, f := range files {
 		if f.ref.Tombstone {
 			continue
 		}
-		if coverage, ok := f.reader.ChannelIndexRange(ch.ChannelID); !ok || coverage.End <= startIndex {
+		selected := make(map[uint16]domain.IndexRange, len(ranges))
+		for id, span := range ranges {
+			if coverage, ok := f.reader.ChannelIndexRange(id); ok && coverage.End > span.Start && coverage.Start < span.End {
+				selected[id] = span
+			}
+		}
+		if len(selected) == 0 {
 			continue
 		}
-		decoded, err := f.reader.ReadChannelChunksByIndex(ch.ChannelID, startIndex, endIndex)
+		decoded, err := f.reader.ReadChannelsByIndex(selected)
 		if err != nil {
 			return nil, err
 		}
-		chunks = append(chunks, decoded...)
+		for _, c := range decoded {
+			grouped[c.ChannelID] = append(grouped[c.ChannelID], c)
+		}
 	}
+	return grouped, nil
+}
+
+func mergeChannel(chunks []domain.ColumnChunk, ch domain.ChannelDef, startIndex, endIndex uint64) ([]domain.ColumnChunk, error) {
 	switch ch.DataType {
 	case domain.DataTypeADC_RAW_INT16:
 		return mergeSpans[int16](ch, chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples }, func(c *domain.ColumnChunk, v []int16) { c.Samples = v }), nil
