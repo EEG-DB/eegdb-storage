@@ -42,8 +42,10 @@ type Writer struct {
 	columnarBitPlanes             bool
 	sharedHuffmanFrameDurationSec float64
 	sharedHuffmanModels           map[uint16]sharedHuffmanModelEntry
-	sharedHuffmanModelsMu         sync.Mutex
 	sharedHuffmanModelsUsed       map[uint32]bool
+	modelBatch                    []encodedBlock
+	batchBytes                    int
+	writeErr                      error
 }
 
 type lockedAdaptiveSelector struct {
@@ -191,11 +193,12 @@ func (w *Writer) writePhysicalBlock(start int64, duration uint32, chunks []domai
 	return err
 }
 
-func (w *Writer) encodeBlock(windowStartOffsetUS int64, duration uint32, chunks []domain.ColumnChunk) ([]byte, error) {
+func (w *Writer) encodeBlock(windowStartOffsetUS int64, duration uint32, chunks []domain.ColumnChunk) (encodedBlock, error) {
+	var block encodedBlock
 	numChunks := uint32(len(chunks))
-	blockData, hasBundle, err := w.assembleBlockData(windowStartOffsetUS, chunks)
+	blockData, hasBundle, err := w.assembleBlockWithOffers(windowStartOffsetUS, chunks, &block.offers)
 	if err != nil {
-		return nil, fmt.Errorf("assemble block: %w", err)
+		return encodedBlock{}, fmt.Errorf("assemble block: %w", err)
 	}
 	blockHeader := BlockHeader{
 		WindowStartOffsetUS: windowStartOffsetUS,
@@ -205,25 +208,24 @@ func (w *Writer) encodeBlock(windowStartOffsetUS int64, duration uint32, chunks 
 		BlockDataSize:       uint32(len(blockData) - BlockHeaderSize),
 	}
 	if hasBundle {
-		blockHeader.Reserved2 = blockFlagHasBundle
+		blockHeader.Flags = blockFlagHasBundle
 	}
 	blockHeader.serializeInto(blockData[:BlockHeaderSize])
-	var footer [8]byte
+	var footer [BlockFooterSize]byte
 	binary.LittleEndian.PutUint32(footer[:], crc32.ChecksumIEEE(blockData))
 	blockData = append(blockData, footer[:]...)
 
-	return blockData, nil
+	block.data = blockData
+	return block, nil
 }
 
-func (w *Writer) appendBlock(windowStartOffsetUS int64, chunks []domain.ColumnChunk, blockData []byte) error {
+func (w *Writer) appendBlock(windowStartOffsetUS int64, chunks []domain.ColumnChunk, block encodedBlock) error {
+	if err := w.queueModelBlock(block); err != nil {
+		return err
+	}
+	blockData := block.data
 	blockOffset := w.currentOffset
 	numChunks := uint32(len(chunks))
-	// Write block
-	if _, err := w.file.Write(blockData); err != nil {
-		writerLogger.Error("write block failed", "window_start_offset_us", windowStartOffsetUS, "err", err)
-		return fmt.Errorf("write block: %w", err)
-	}
-
 	blockSize := len(blockData)
 	w.currentOffset += int64(blockSize)
 
@@ -299,6 +301,10 @@ func (w *Writer) appendBlock(windowStartOffsetUS int64, chunks []domain.ColumnCh
 }
 
 func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64) ([]byte, []byte, eegcodec.AdaptiveProfile, error) {
+	return w.encodeChunkWithOffer(chunk, windowStartOffsetUS, nil)
+}
+
+func (w *Writer) encodeChunkWithOffer(chunk domain.ColumnChunk, windowStartOffsetUS int64, offer *[]byte) ([]byte, []byte, eegcodec.AdaptiveProfile, error) {
 	codec := w.blockCodec
 	definition := w.channelDefinition(chunk.ChannelID)
 	selector := w.adaptiveSelector
@@ -307,7 +313,7 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 		defer channelSelector.mu.Unlock()
 		selector = channelSelector.selector
 	}
-	compressed, algo, numSamples, uncompressedSize, profile, err := encodeChunkPayloadAdaptive(
+	compressed, algo, numSamples, _, profile, err := encodeChunkPayloadAdaptive(
 		chunk, codec, definition.SampleRate, w.segmentDurationSec, definition.Unit, w.lossyCodec, w.lossyParams, selector, uint64(chunk.ChannelID), definition.ScaleFactor, definition.Offset,
 	)
 	if err != nil {
@@ -334,16 +340,15 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 		}
 		candidateCost := len(candidate)
 		if candidate != nil && candidateAlgo == wire.AlgoSharedHuffmanRef {
-			modelID, idErr := eegcodec.ReferencedSharedHuffmanModelID(candidate)
-			if idErr != nil {
-				return nil, nil, eegcodec.AdaptiveProfile{}, idErr
-			}
-			w.sharedHuffmanModelsMu.Lock()
-			used := w.sharedHuffmanModelsUsed[modelID]
-			w.sharedHuffmanModelsMu.Unlock()
-			if !used {
-				if entry, ok := w.sharedHuffmanModels[chunk.ChannelID]; ok {
-					candidateCost += len(entry.data) + 24
+			entry := w.sharedHuffmanModels[chunk.ChannelID]
+			// Usage changes only after all parallel chunk encoders finish.
+			if !w.sharedHuffmanModelsUsed[entry.id] {
+				candidateCost += modelEntryBytes + len(entry.data)
+				if len(w.sharedHuffmanModelsUsed) == 0 {
+					candidateCost += modelTableBytes
+				}
+				if offer != nil && len(candidate) < len(compressed) && candidateCost >= len(compressed) {
+					*offer = candidate
 				}
 			}
 		}
@@ -365,9 +370,7 @@ func (w *Writer) encodeChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64
 		CompressAlgo:              uint8(algo),
 		NumSamples:                numSamples,
 		CompressedSize:            uint32(len(compressed)),
-		UncompressedSize:          uncompressedSize,
 		SampleStartOffsetInWindow: sampleStartOffsetInWindow,
-		TimestampEncoding:         0, // implicit timestamps
 	}
 
 	return sealChunkHeader(header, compressed), compressed, profile, nil
@@ -405,17 +408,28 @@ func (w *Writer) channelDefinition(channelID uint16) domain.ChannelDef {
 func sealChunkHeader(header ChunkHeader, payload []byte) []byte {
 	data := header.Serialize()
 	checksum := crc32.Update(crc32.ChecksumIEEE(data), crc32.IEEETable, payload)
-	binary.LittleEndian.PutUint16(data[22:], uint16(checksum))
+	binary.LittleEndian.PutUint16(data[chunkCRCOffset:], uint16(checksum))
 	return data
 }
 
 // Close finalizes the SSTable file by writing indexes and footer
-func (w *Writer) Close() error {
+func (w *Writer) Close() (err error) {
 	defer logging.StartTimer(writerLogger, "finalize", "path", w.path)()
 	if w.file == nil {
 		return nil
 	}
 
+	// Closing is terminal even if an index write or sync fails.
+	defer func() {
+		closeErr := w.file.Close()
+		w.file = nil
+		if err == nil {
+			err = closeErr
+		}
+	}()
+	if err := w.flushModelBatch(); err != nil {
+		return err
+	}
 	writerLogger.Debug("finalizing sstable", "path", w.path, "blocks", w.blockCount)
 
 	indexBytes := len(w.blockEntries)*BlockIndexEntrySize + len(w.channelEntries)*ChannelIndexEntrySize
@@ -506,9 +520,7 @@ func (w *Writer) Close() error {
 	}
 
 	writerLogger.Info("sstable finalized", "path", w.path, "blocks", w.blockCount, "channels", len(w.channels), "size", w.currentOffset)
-	file := w.file
-	w.file = nil
-	return file.Close()
+	return nil
 }
 
 // Path returns the file path
@@ -521,7 +533,7 @@ func (w *Writer) BlockCount() int {
 	return w.blockCount
 }
 
-// EstimatedSize returns bytes written so far, excluding final indexes/footer.
+// EstimatedSize includes pending model trials at their baseline size, excluding indexes/footer.
 func (w *Writer) EstimatedSize() int64 {
 	return w.currentOffset
 }

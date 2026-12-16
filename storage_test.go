@@ -17,6 +17,9 @@ func TestOpenCloseAndReopen(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if changed, err := first.ArchiveStudy(t.Context(), "closed"); err != ErrClosed || changed {
+		t.Fatalf("archive after close returned %v, %v", changed, err)
+	}
 	for _, name := range []string{"meta", "wal", "sstables"} {
 		if _, err := os.Stat(filepath.Join(path, name)); err != nil {
 			t.Fatalf("missing %s: %v", name, err)
@@ -58,6 +61,10 @@ func TestReadChannelsByIndex(t *testing.T) {
 			if err = s.Flush(ctx, "mixed"); err != nil {
 				t.Fatal(err)
 			}
+		}
+		changed, err := s.ArchiveStudy(ctx, "mixed")
+		if err != nil || !flush && changed {
+			t.Fatalf("archive flush=%v changed=%v err=%v", flush, changed, err)
 		}
 		got, err := s.ReadChannelsByIndex(ctx, "mixed", map[uint16]IndexRange{0: {Start: 1, End: 3}, 1: {Start: 2, End: 6}})
 		if err != nil {

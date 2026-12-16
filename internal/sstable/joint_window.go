@@ -68,7 +68,7 @@ func (w *Writer) jointBoundary(whole blockInterval) uint64 {
 			}
 		}
 	}
-	if bestBytes < float64(BlockIndexEntrySize+BlockHeaderSize+8+(len(w.channels)+7)/8+len(whole.chunks)*ChunkHeaderSize) {
+	if bestBytes < float64(BlockIndexEntrySize+BlockHeaderSize+BlockFooterSize+(len(w.channels)+7)/8+len(whole.chunks)*ChunkHeaderSize) {
 		return 0
 	}
 	return best

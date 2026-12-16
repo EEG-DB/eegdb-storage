@@ -2,7 +2,10 @@ package ingest
 
 import (
 	"context"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"hash"
 	"math"
 	"os"
 	"path/filepath"
@@ -21,21 +24,21 @@ func (imp *EDFImporter) ImportFromRecord(filePath, studyID string, attrs domain.
 }
 
 func (imp *EDFImporter) ImportFromRecordContext(ctx context.Context, filePath, studyID string, attrs domain.StudyAttrs, fromRecord int, _ string) (*ImportResult, error) {
-	return imp.importRecords(ctx, filePath, studyID, attrs, fromRecord, 0)
+	return imp.importRecords(ctx, filePath, studyID, attrs, fromRecord, 0, nil)
 }
 
 // ImportWithMaxRecords imports at most maxRecords data records (for checkpoint/resume).
 func (imp *EDFImporter) ImportWithMaxRecords(filePath, studyID string, attrs domain.StudyAttrs, maxRecords int) (*ImportResult, error) {
-	return imp.importRecords(context.Background(), filePath, studyID, attrs, 0, maxRecords)
+	return imp.importRecords(context.Background(), filePath, studyID, attrs, 0, maxRecords, nil)
 }
 
-func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID string, attrs domain.StudyAttrs, fromRecord, maxRecords int) (*ImportResult, error) {
+func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID string, attrs domain.StudyAttrs, fromRecord, maxRecords int, sourceHash hash.Hash) (*ImportResult, error) {
 	defer logging.StartTimer(ingestLogger, "import_records", "file_path", filePath, "study_id", studyID, "from_record", fromRecord)()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	reader, hdr, err := openDigitalRecords(ctx, filePath)
+	reader, hdr, err := openDigitalRecords(ctx, filePath, sourceHash)
 	if err != nil {
 		return nil, fmt.Errorf("open edf: %w", err)
 	}
@@ -77,6 +80,11 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	if err != nil {
 		return nil, fmt.Errorf("create sstable writer: %w", err)
 	}
+	// A failed WriteBlock may already have written part of a dynamic window.
+	// Never retry that window in the same file or publish an invalid checkpoint.
+	abortWrite := func(cause error) (*ImportResult, error) {
+		return nil, errors.Join(cause, writer.Close(), os.Remove(outputPath))
+	}
 	if imp.autoWindowDuration {
 		writer.EnableDynamicWindows()
 	}
@@ -84,13 +92,11 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		// Four-second frames amortize SHF1's directory and warmup cost while
 		// keeping bounded range decoding inside the existing storage window.
 		if err := writer.EnableSharedHuffman(4); err != nil {
-			writer.Close()
-			return nil, fmt.Errorf("configure shared Huffman: %w", err)
+			return abortWrite(fmt.Errorf("configure shared Huffman: %w", err))
 		}
 		models, modelErr := trainEDFSharedHuffmanModels(ctx, reader, hdr, fromRecord, endRecord, 32768)
 		if modelErr != nil {
-			writer.Close()
-			return nil, fmt.Errorf("train shared Huffman models: %w", modelErr)
+			return abortWrite(fmt.Errorf("train shared Huffman models: %w", modelErr))
 		}
 
 		for channelID, model := range models {
@@ -99,16 +105,14 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 				dataType = domain.DataTypeADC_RAW_INT24
 			}
 			if err := writer.SetSharedHuffmanModel(channelID, uint8(dataType), model); err != nil {
-				writer.Close()
-				return nil, fmt.Errorf("configure shared Huffman model: %w", err)
+				return abortWrite(fmt.Errorf("configure shared Huffman model: %w", err))
 			}
 		}
 	}
 
 	channels := edfHeaderToChannels(hdr)
 	if err := writer.WriteChannelDirectory(channels); err != nil {
-		writer.Close()
-		return nil, fmt.Errorf("write channel directory: %w", err)
+		return abortWrite(fmt.Errorf("write channel directory: %w", err))
 	}
 
 	durRec := hdr.DataRecordDurSec
@@ -125,12 +129,25 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	}
 
 	bdf := edflib.IsBDF(hdr.FileType)
-	blockBuffers16 := make([][]int16, hdr.NumSignals)
-	blockBuffers24 := make([][]int32, hdr.NumSignals)
+	// Each channel owns one reusable PCM buffer. Cap the initial allocation for
+	// unusually long configured windows. Larger windows can grow as records arrive.
+	initialRecords := min(maxRecordsPerBlock, endRecord-fromRecord)
+	initialRecords = min(initialRecords, max(1, (4<<20)/len(reader.data)))
+	chunks := make([]domain.ColumnChunk, hdr.NumSignals)
+	for i, sig := range hdr.Signals {
+		chunk := &chunks[i]
+		chunk.ChannelID = uint16(i)
+		chunk.DataType = channels[i].DataType
+		chunk.StartIndex = uint64(fromRecord) * uint64(sig.SamplesPerRecord)
+		if bdf {
+			chunk.Samples24 = make([]int32, 0, initialRecords*sig.SamplesPerRecord)
+		} else {
+			chunk.Samples = make([]int16, 0, initialRecords*sig.SamplesPerRecord)
+		}
+	}
 	blockRecordStart := fromRecord
-	lastWrittenRecord := fromRecord
 
-	makeResult := func(lastRec int, completed bool, w *sstable.Writer) *ImportResult {
+	makeResult := func(lastRec int, completed bool) *ImportResult {
 		fullEndIndex := uint64(0)
 		partStartIndex := uint64(0)
 		partEndIndex := uint64(0)
@@ -148,16 +165,12 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		if patientID == "" {
 			patientID = hdr.Patient
 		}
-		numBlocks := 0
-		if w != nil {
-			numBlocks = w.BlockCount()
-		}
 		return &ImportResult{
 			StudyID:             studyID,
 			PatientID:           patientID,
 			NumChannels:         hdr.NumSignals,
 			NumSamples:          int64(fullEndIndex),
-			NumBlocks:           numBlocks,
+			NumBlocks:           writer.BlockCount(),
 			Duration:            time.Duration(float64(lastRec-fromRecord)*durRec) * time.Second,
 			SSTablePath:         outputPath,
 			Channels:            channels,
@@ -175,54 +188,36 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 	}
 
 	flushPendingBlock := func(upToRecord int) error {
-		var chunks []domain.ColumnChunk
-		for sig := 0; sig < hdr.NumSignals; sig++ {
-			startIndex := uint64(blockRecordStart * hdr.Signals[sig].SamplesPerRecord)
-			if bdf {
-				if len(blockBuffers24[sig]) == 0 {
-					continue
-				}
-				chunks = append(chunks, domain.ColumnChunk{
-					ChannelID:  uint16(sig),
-					DataType:   domain.DataTypeADC_RAW_INT24,
-					Samples24:  append([]int32(nil), blockBuffers24[sig]...),
-					StartIndex: startIndex,
-				})
-				continue
-			}
-			if len(blockBuffers16[sig]) == 0 {
-				continue
-			}
-			chunks = append(chunks, domain.ColumnChunk{
-				ChannelID:  uint16(sig),
-				DataType:   domain.DataTypeADC_RAW_INT16,
-				Samples:    append([]int16(nil), blockBuffers16[sig]...),
-				StartIndex: startIndex,
-			})
-		}
-		if len(chunks) == 0 {
+		if upToRecord == blockRecordStart {
 			return nil
 		}
 		windowStartOffsetUS := int64(math.Round(float64(blockRecordStart) * durRec * 1_000_000))
 		if err := writer.WriteBlock(windowStartOffsetUS, chunks); err != nil {
-			return err
+			return fmt.Errorf("write block: %w", err)
 		}
-		lastWrittenRecord = upToRecord
-		for sig := 0; sig < hdr.NumSignals; sig++ {
-			blockBuffers16[sig] = blockBuffers16[sig][:0]
-			blockBuffers24[sig] = blockBuffers24[sig][:0]
+		// WriteBlock waits for all encoders and retains only encoded bytes and
+		// index information. It is safe to reuse the borrowed samples now.
+		for i := range chunks {
+			chunk := &chunks[i]
+			chunk.StartIndex = uint64(upToRecord) * uint64(hdr.Signals[i].SamplesPerRecord)
+			chunk.Samples = chunk.Samples[:0]
+			chunk.Samples24 = chunk.Samples24[:0]
 		}
 		blockRecordStart = upToRecord
 		return nil
 	}
 
 	failPartial := func(rec int, cause error) (*ImportResult, error) {
-		_ = flushPendingBlock(rec)
-		_ = writer.Close()
-		if lastWrittenRecord <= fromRecord {
-			return nil, cause
+		if err := flushPendingBlock(rec); err != nil {
+			return abortWrite(errors.Join(cause, err))
 		}
-		return makeResult(lastWrittenRecord, false, writer), cause
+		if blockRecordStart <= fromRecord {
+			return abortWrite(cause)
+		}
+		if err := writer.Close(); err != nil {
+			return nil, errors.Join(cause, err, os.Remove(outputPath))
+		}
+		return makeResult(blockRecordStart, false), cause
 	}
 
 	for rec := fromRecord; rec < endRecord; rec++ {
@@ -232,66 +227,34 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		if err := reader.read(rec); err != nil {
 			return failPartial(rec, fmt.Errorf("read record %d: %w", rec, err))
 		}
+		if sourceHash != nil {
+			// Include annotation bytes once, excluding all training reads.
+			sourceHash.Write(reader.data)
+		}
 		for sig, sh := range hdr.Signals {
+			chunk := &chunks[sig]
 			if bdf {
-				blockBuffers24[sig] = reader.append24(blockBuffers24[sig], sig, sh.SamplesPerRecord)
+				chunk.Samples24 = reader.append24(chunk.Samples24, sig, sh.SamplesPerRecord)
 			} else {
-				blockBuffers16[sig] = reader.append16(blockBuffers16[sig], sig, sh.SamplesPerRecord)
+				chunk.Samples = reader.append16(chunk.Samples, sig, sh.SamplesPerRecord)
 			}
 		}
 
-		blockRecordCount := (rec - blockRecordStart) + 1
-		isLastRecord := rec == endRecord-1
-		if blockRecordCount < maxRecordsPerBlock && !isLastRecord {
-			continue
-		}
-
-		var chunks []domain.ColumnChunk
-		for sig := 0; sig < hdr.NumSignals; sig++ {
-			startIndex := uint64(blockRecordStart * hdr.Signals[sig].SamplesPerRecord)
-			if bdf {
-				if len(blockBuffers24[sig]) == 0 {
-					continue
-				}
-				chunks = append(chunks, domain.ColumnChunk{
-					ChannelID:  uint16(sig),
-					DataType:   domain.DataTypeADC_RAW_INT24,
-					Samples24:  append([]int32(nil), blockBuffers24[sig]...),
-					StartIndex: startIndex,
-				})
-				continue
+		if rec+1-blockRecordStart >= maxRecordsPerBlock || rec+1 == endRecord {
+			if err := flushPendingBlock(rec + 1); err != nil {
+				return abortWrite(err)
 			}
-			if len(blockBuffers16[sig]) == 0 {
-				continue
-			}
-			chunks = append(chunks, domain.ColumnChunk{
-				ChannelID:  uint16(sig),
-				DataType:   domain.DataTypeADC_RAW_INT16,
-				Samples:    append([]int16(nil), blockBuffers16[sig]...),
-				StartIndex: startIndex,
-			})
 		}
-		if len(chunks) > 0 {
-			windowStartOffsetUS := int64(math.Round(float64(blockRecordStart) * durRec * 1_000_000))
-			if err := writer.WriteBlock(windowStartOffsetUS, chunks); err != nil {
-				return failPartial(rec, fmt.Errorf("write block: %w", err))
-			}
-			lastWrittenRecord = rec + 1
-		}
-		for sig := 0; sig < hdr.NumSignals; sig++ {
-			blockBuffers16[sig] = blockBuffers16[sig][:0]
-			blockBuffers24[sig] = blockBuffers24[sig][:0]
-		}
-		blockRecordStart = rec + 1
 	}
 
 	if err := writer.Close(); err != nil {
-		if lastWrittenRecord > fromRecord {
-			return makeResult(lastWrittenRecord, false, writer), fmt.Errorf("close writer: %w", err)
-		}
-		return nil, fmt.Errorf("close writer: %w", err)
+		return nil, errors.Join(fmt.Errorf("close writer: %w", err), os.Remove(outputPath))
 	}
 
 	completed := endRecord >= numRecords
-	return makeResult(endRecord, completed, writer), nil
+	result := makeResult(endRecord, completed)
+	if sourceHash != nil && completed && fromRecord == 0 && reader.completeSource(endRecord) {
+		result.SourceSHA256 = hex.EncodeToString(sourceHash.Sum(nil))
+	}
+	return result, nil
 }

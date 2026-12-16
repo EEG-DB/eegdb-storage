@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 	"time"
 
@@ -82,6 +83,7 @@ type ImportResult struct {
 	DataRecordDurSec    float64
 	SourceFileFormat    string
 	SourceFormatWarning string
+	SourceSHA256        string // only available for a complete pass over the original file
 	PatientID           string
 	Completed           bool
 	LastRecord          int
@@ -94,7 +96,13 @@ func (imp *EDFImporter) Import(filePath string, studyID string, attrs domain.Stu
 }
 
 func (imp *EDFImporter) ImportContext(ctx context.Context, filePath string, studyID string, attrs domain.StudyAttrs) (*ImportResult, error) {
-	return imp.importRecords(ctx, filePath, studyID, attrs, 0, 0)
+	return imp.importRecords(ctx, filePath, studyID, attrs, 0, 0, nil)
+}
+
+// ImportWithSHA256 computes the source digest during a full import when
+// the caller does not already have it (e.g. from an upload).
+func (imp *EDFImporter) ImportWithSHA256(ctx context.Context, filePath, studyID string, attrs domain.StudyAttrs) (*ImportResult, error) {
+	return imp.importRecords(ctx, filePath, studyID, attrs, 0, 0, sha256.New())
 }
 
 func edfHeaderToChannels(hdr edflib.Header) []domain.ChannelDef {

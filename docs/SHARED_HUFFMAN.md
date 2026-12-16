@@ -15,6 +15,10 @@ options.ImportSharedHuffman = true
 
 This option requires lossless adaptive import compression. The importer trains each channel model on at most 32,768 samples and 256 seconds of data. SHR1 chunks reference the SMD1 model dictionary in SSTable extended metadata; decoding does not depend on preceding chunks. SHF1 provides a self-contained representation when no dictionary is installed. Model cost is included in the size comparison, and unused models are omitted.
 
+对单块省下的字节不足以支付新字典的候选，写入器最多暂存 8 个物理块，编码缓冲容量上限 4 MiB。按通道累计收益，扣除每项 12 字节和模型长度，首次建表还需扣除 12 字节。含多通道联合载荷的块保留已确定的偏移。窗口和样本切片可在写入返回后复用，调用方必须检查 `Close` 返回的错误。
+
+If one chunk cannot pay for its dictionary, the writer can stage up to eight blocks with a 4 MiB encoded buffer budget. Savings must cover the model, its 12-byte entry and the initial 12-byte table cost. Bundled blocks retain their chosen offsets. Callers can reuse samples immediately and must check errors from `Close`.
+
 底层 SSTable writer 可在首次 `WriteBlock` 前调用 `EnableSharedHuffman(seconds)`。调用方控制窗口边界；此方法不会合并连续的 `WriteBlock` 调用。导入选项不控制流式 flush 和 compaction。
 
 The SSTable writer accepts `EnableSharedHuffman(seconds)` before its first `WriteBlock`. The caller controls window boundaries; consecutive writes are not merged by this method. The import option does not control streaming flush or compaction.

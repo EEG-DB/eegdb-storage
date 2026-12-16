@@ -12,7 +12,7 @@ import (
 	"github.com/eegdb/eegdb-storage/internal/domain"
 )
 
-const blockFlagHasBundle uint32 = 1
+const blockFlagHasBundle uint16 = 1
 
 func bundleCodecEnabled(codec eegcodec.BlockCodec) bool {
 	return codec == eegcodec.BlockCodecBalanced || codec == eegcodec.BlockCodecSmallest || codec == eegcodec.BlockCodecFLAC
@@ -23,6 +23,7 @@ type encodedChunkResult struct {
 	data       []byte
 	totalBytes int
 	profile    eegcodec.AdaptiveProfile
+	offer      []byte
 }
 
 type bundleGroupKey struct {
@@ -36,8 +37,14 @@ type bundleGroupKey struct {
 // the cohort matching the first signal. This lets EEG/EOG/status channels with
 // different rates form independent bundles inside the same physical block.
 func (w *Writer) bundleEligibleGroups(chunks []domain.ColumnChunk) [][]int {
-	groups := make(map[bundleGroupKey][]int)
-	order := make([]bundleGroupKey, 0)
+	if len(chunks) < 2 {
+		return nil
+	}
+	// Most EDF windows have one aligned cohort. Keep that cohort in slot
+	// zero and allocate a lookup table only if another sample clock occurs.
+	var first bundleGroupKey
+	var groups [][]int
+	var slots map[bundleGroupKey]int
 	for index, chunk := range chunks {
 		if chunk.DataType != domain.DataTypeADC_RAW_INT16 && chunk.DataType != domain.DataTypeADC_RAW_INT24 {
 			continue
@@ -52,15 +59,28 @@ func (w *Writer) bundleEligibleGroups(chunks []domain.ColumnChunk) [][]int {
 			start:    chunk.StartIndex,
 			rateBits: math.Float64bits(w.sampleRateForChannel(chunk.ChannelID)),
 		}
-		if _, exists := groups[key]; !exists {
-			order = append(order, key)
+		if len(groups) == 0 {
+			first = key
+			groups = append(groups, make([]int, 0, len(chunks)))
 		}
-		groups[key] = append(groups[key], index)
+		slot := 0
+		if key != first {
+			if slots == nil {
+				slots = make(map[bundleGroupKey]int)
+			}
+			slot = slots[key]
+			if slot == 0 {
+				slot = len(groups)
+				slots[key] = slot
+				groups = append(groups, nil)
+			}
+		}
+		groups[slot] = append(groups[slot], index)
 	}
-	out := make([][]int, 0, len(order))
-	for _, key := range order {
-		if len(groups[key]) >= 2 {
-			out = append(out, groups[key])
+	out := groups[:0]
+	for _, group := range groups {
+		if len(group) >= 2 {
+			out = append(out, group)
 		}
 	}
 	return out
@@ -77,6 +97,10 @@ type bundleMemberRef struct {
 }
 
 func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.ColumnChunk) ([]byte, bool, error) {
+	return w.assembleBlockWithOffers(windowStartOffsetUS, chunks, nil)
+}
+
+func (w *Writer) assembleBlockWithOffers(windowStartOffsetUS int64, chunks []domain.ColumnChunk, offers *[]modelOffer) ([]byte, bool, error) {
 	groups := w.planBundleGroups(chunks)
 	var bundles []selectedBundle
 	bundleMembers := make(map[int]bundleMemberRef)
@@ -131,11 +155,13 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		if independent != nil {
 			index = independent[index]
 		}
-		hdr, data, profile, err := w.encodeChunk(chunks[index], windowStartOffsetUS)
+		var offer []byte
+		hdr, data, profile, err := w.encodeChunkWithOffer(chunks[index], windowStartOffsetUS, &offer)
 		if err != nil {
 			return err
 		}
 		separate[index] = encodedChunkResult{
+			offer:      offer,
 			header:     hdr,
 			data:       data,
 			totalBytes: len(hdr) + len(data),
@@ -150,7 +176,7 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		if group.reused {
 			continue
 		}
-		if w.columnarFrameDurationSec > 0 {
+		if w.adaptiveSelector != nil {
 			group = group.withoutDiscreteMembers(separate)
 			if len(group.indices) < 2 {
 				continue
@@ -159,6 +185,12 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		budget := 0
 		for _, index := range group.indices {
 			budget += len(separate[index].data)
+			if separate[index].header[3] == domain.CompressSharedHuffmanRef {
+				entry := w.sharedHuffmanModels[chunks[index].ChannelID]
+				if !w.sharedHuffmanModelsUsed[entry.id] {
+					budget += modelEntryBytes + len(entry.data)
+				}
+			}
 		}
 		if budget <= len(group.indices)*eegcodec.BundleChannelDescSize {
 			continue
@@ -171,7 +203,7 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		}
 		if selected.Used {
 			addBundle(group.indices, selected)
-			if nextHistory != nil {
+			if nextHistory != nil && group.key.channelIDs != "" {
 				if group.retryComparison {
 					prior = bundleObservation{}
 				}
@@ -199,10 +231,10 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 
 	// Reserve room for the block header and footer so the writer can seal this
 	// same buffer without copying the assembled payload.
-	if uint64(nextBundleOffset) > math.MaxUint32-8 {
+	if uint64(nextBundleOffset) > math.MaxUint32-BlockFooterSize {
 		return nil, false, fmt.Errorf("block exceeds wire size limit")
 	}
-	body := make([]byte, BlockHeaderSize+bitmapBytes, nextBundleOffset+8)
+	body := make([]byte, BlockHeaderSize+bitmapBytes, nextBundleOffset+BlockFooterSize)
 	bitmap := body[BlockHeaderSize:]
 	for _, chunk := range chunks {
 		bit := int(chunk.ChannelID)
@@ -221,6 +253,11 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 			body = append(body, hdr...)
 			body = append(body, desc...)
 		} else {
+			// Bundle descriptors contain absolute offsets within the block.
+			// Keep these blocks immutable after layout selection.
+			if len(bundles) == 0 && offers != nil && ec.offer != nil {
+				*offers = append(*offers, modelOffer{start: len(body), end: len(body) + ec.totalBytes, channel: chunks[i].ChannelID, payload: ec.offer})
+			}
 			body = append(body, ec.header...)
 			body = append(body, ec.data...)
 		}
@@ -239,9 +276,7 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 			if err != nil {
 				return nil, false, err
 			}
-			w.sharedHuffmanModelsMu.Lock()
 			w.sharedHuffmanModelsUsed[id] = true
-			w.sharedHuffmanModelsMu.Unlock()
 		}
 	}
 
@@ -281,13 +316,7 @@ func encodeSeparateChunks(count int, encode func(int) error) error {
 
 func (w *Writer) encodeBundleRefChunk(chunk domain.ColumnChunk, windowStartOffsetUS int64, bundleChannelIndex int, bundleOffset uint32, algo wire.Algo) ([]byte, []byte, error) {
 	numSamples := uint32(domain.ColumnChunkCount(chunk))
-	var uncompressed uint32
-	switch chunk.DataType {
-	case domain.DataTypeADC_RAW_INT16:
-		uncompressed = numSamples * 2
-	case domain.DataTypeADC_RAW_INT24:
-		uncompressed = numSamples * 3
-	default:
+	if chunk.DataType != domain.DataTypeADC_RAW_INT16 && chunk.DataType != domain.DataTypeADC_RAW_INT24 {
 		return nil, nil, fmt.Errorf("bundle ref: unsupported data type %d", chunk.DataType)
 	}
 	sampleStartOffsetInWindow, err := w.sampleStartOffsetInWindow(chunk, windowStartOffsetUS)
@@ -304,22 +333,20 @@ func (w *Writer) encodeBundleRefChunk(chunk domain.ColumnChunk, windowStartOffse
 		CompressAlgo:              uint8(algo),
 		NumSamples:                numSamples,
 		CompressedSize:            uint32(len(desc)),
-		UncompressedSize:          uncompressed,
 		SampleStartOffsetInWindow: sampleStartOffsetInWindow,
-		TimestampEncoding:         0,
 	}
 	return sealChunkHeader(header, desc), desc, nil
 }
 
 func blockHasBundle(hdr BlockHeader) bool {
-	return hdr.Reserved2&blockFlagHasBundle != 0
+	return hdr.Flags&blockFlagHasBundle != 0
 }
 
 func extractBlockBundleAt(blockData []byte, hdr BlockHeader, bundleOffset uint32) ([]byte, error) {
 	if !blockHasBundle(hdr) {
 		return nil, nil
 	}
-	footerStart := len(blockData) - 8
+	footerStart := len(blockData) - BlockFooterSize
 	if footerStart < BlockHeaderSize {
 		return nil, fmt.Errorf("bundle: block too short")
 	}

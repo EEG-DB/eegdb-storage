@@ -1,6 +1,7 @@
 package compaction
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -68,6 +69,20 @@ func CompactArchive(study *storage.StudyRecord, outDir string, blockCodec eegcod
 	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, options, 1, 2)
 }
 
+// ArchiveSingle rewrites a single active L0 or L1 file with the L2 policy.
+// The normal merge path keeps its two-input minimum. A larger or equal set
+// of finalized output files is discarded before publication or cold upload.
+func ArchiveSingle(ctx context.Context, study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, options ArchiveOptions) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	src := study.SSTableFiles
+	if len(src) != 1 || src[0].Tombstone || (src[0].Level != 0 && src[0].Level != 1) {
+		return Result{}, nil
+	}
+	return compactInputs(ctx, study, src, outDir, blockCodec, targetFileSize, segmentDurationSec, options, 2)
+}
+
 func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, archive ArchiveOptions, srcLevel, dstLevel int) (Result, error) {
 	var src []domain.SSTableRef
 	for _, ref := range study.SSTableFiles {
@@ -90,6 +105,10 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 	if len(src) > maxCompactionInputs {
 		src = src[:maxCompactionInputs]
 	}
+	return compactInputs(context.Background(), study, src, outDir, blockCodec, targetFileSize, segmentDurationSec, archive, dstLevel)
+}
+
+func compactInputs(ctx context.Context, study *storage.StudyRecord, src []domain.SSTableRef, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, archive ArchiveOptions, dstLevel int) (Result, error) {
 	var maxWriteSequence uint64
 	for _, ref := range src {
 		if ref.MaxWriteSequence > maxWriteSequence {
@@ -205,6 +224,10 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 
 	windowStart := minTimeUS / mergeWindowUS * mergeWindowUS
 	for windowStart < maxTimeUS {
+		if err := ctx.Err(); err != nil {
+			outputs.failed = true
+			return Result{}, err
+		}
 		windowEnd := windowStart + mergeWindowUS
 		if windowEnd < windowStart || windowEnd > maxTimeUS {
 			windowEnd = maxTimeUS
@@ -252,6 +275,10 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 		}
 		sort.Slice(windowStarts, func(i, j int) bool { return windowStarts[i] < windowStarts[j] })
 		for windowIndex, windowStartUS := range windowStarts {
+			if err := ctx.Err(); err != nil {
+				outputs.failed = true
+				return Result{}, err
+			}
 			if outputs.writer == nil && archive.SharedHuffman {
 				if err := outputs.trainWindowModels(chunkMap, windowStarts[windowIndex:]); err != nil {
 					outputs.failed = true
@@ -277,6 +304,23 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 	if err := outputs.finish(); err != nil {
 		outputs.failed = true
 		return Result{}, err
+	}
+
+	// Only ArchiveSingle can reach this point with one input. Compare actual
+	// file sizes, including repeated directories and indexes after splitting.
+	if len(src) == 1 {
+		remaining := files[0].reader.FileInfo().Size()
+		for _, ref := range outputs.refs {
+			if ref.DataSize <= 0 {
+				outputs.failed = true
+				return Result{}, fmt.Errorf("missing archive output size for %s", ref.FilePath)
+			}
+			if ref.DataSize >= remaining {
+				outputs.cleanup()
+				return Result{}, ctx.Err()
+			}
+			remaining -= ref.DataSize
+		}
 	}
 
 	var removed []string

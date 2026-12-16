@@ -207,10 +207,13 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt16Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressNone, domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
-			samples, err = eegcodec.DecodeInt16SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		default:
-			return chunk, fmt.Errorf("unsupported compression for int16: %d", header.CompressAlgo)
+			// Keep supported PCM algorithms in the codec registry.
+			algo := wire.Algo(header.CompressAlgo)
+			if !eegcodec.Supports(wire.DataTypeADC_RAW_INT16, algo) {
+				return chunk, fmt.Errorf("unsupported compression for int16: %d", header.CompressAlgo)
+			}
+			samples, err = eegcodec.DecodeInt16SamplesRange(compressed, algo, n, sampleStart, sampleEnd)
 		}
 		if err != nil {
 			return chunk, err
@@ -223,12 +226,15 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		switch header.CompressAlgo {
 		case domain.CompressDWTLossy, domain.CompressDCTLossy:
 			samples, err = eegcodec.DecodeLossyInt32Range(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
-		case domain.CompressNone, domain.CompressDeltaBitPack, domain.CompressLZ4, domain.CompressZstd, domain.CompressFLAC, domain.CompressWavPack, domain.CompressPredictiveRice, domain.CompressAdaptivePCM, domain.CompressLPCRice, domain.CompressSharedHuffman, domain.CompressColumnar:
-			samples, err = eegcodec.DecodeInt32SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		case domain.CompressFrameBitPack:
 			samples, err = eegcodec.FrameBitPackDecompressInt32Range(compressed, n, sampleStart, sampleEnd)
 		default:
-			return chunk, fmt.Errorf("unsupported compression for int24: %d", header.CompressAlgo)
+			// Keep supported PCM algorithms in the codec registry.
+			algo := wire.Algo(header.CompressAlgo)
+			if !eegcodec.Supports(wire.DataTypeADC_RAW_INT24, algo) {
+				return chunk, fmt.Errorf("unsupported compression for int24: %d", header.CompressAlgo)
+			}
+			samples, err = eegcodec.DecodeInt32SamplesRange(compressed, algo, n, sampleStart, sampleEnd)
 		}
 		if err != nil {
 			return chunk, err

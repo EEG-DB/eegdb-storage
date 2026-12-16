@@ -38,6 +38,67 @@ func (m *Maintenance) CompactStudy(ctx context.Context, studyID string) error {
 	return m.compactStudyAtLevel(ctx, studyID, 1)
 }
 
+// ArchiveStudy attempts lossless L2 encoding when a study has exactly one
+// active L0 or L1 file. It returns true only after publishing a smaller
+// replacement. Pending writes stay in memory until a normal flush.
+func (m *Maintenance) ArchiveStudy(ctx context.Context, studyID string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	studyLock := m.compactionLock(studyID)
+	studyLock.Lock()
+	defer studyLock.Unlock()
+	m.operationMu.RLock()
+	defer m.operationMu.RUnlock()
+
+	manifest, err := m.store.GetSignalManifest(ctx, studyID)
+	if err != nil {
+		return false, err
+	}
+	var input *domain.SSTableRef
+	for i := range manifest.SSTableFiles {
+		ref := &manifest.SSTableFiles[i]
+		if ref.Tombstone {
+			continue
+		}
+		if input != nil || (ref.Level != 0 && ref.Level != 1) {
+			return false, nil
+		}
+		input = ref
+	}
+	if input == nil {
+		return false, nil
+	}
+	path, err := m.ensureSSTableLocal(ctx, *input)
+	if err != nil {
+		return false, err
+	}
+	study := &storage.StudyRecord{
+		Study:        &domain.Study{StudyID: studyID, Channels: manifest.Channels},
+		SSTableFiles: []domain.SSTableRef{*input},
+	}
+	study.SSTableFiles[0].FilePath = path
+	result, err := compaction.ArchiveSingle(ctx, study, filepath.Join(m.dataDir, "sstables"),
+		m.compactL2BlockCodec, m.compactionTargetFileSize, m.segmentDurationSec, m.archiveOptions())
+	if err != nil || len(result.NewRefs) == 0 {
+		return false, err
+	}
+	err = m.publishCompaction(ctx, studyID, result)
+	return err == nil, err
+}
+
+func (m *Maintenance) archiveOptions() compaction.ArchiveOptions {
+	return compaction.ArchiveOptions{
+		WindowDurationMs:         m.compactL2WindowDurationMs,
+		SharedHuffman:            m.compactL2SharedHuffman,
+		HuffmanFrameDurationSec:  m.compactL2HuffmanFrameDurationSec,
+		ModelTrainingDurationSec: m.compactL2ModelTrainingDurationSec,
+		Columnar:                 m.compactL2Columnar,
+		ColumnarBitPlanes:        m.compactL2ColumnarBitPlanes,
+		ColumnarFrameDurationSec: m.compactL2ColumnarFrameDurationSec,
+	}
+}
+
 func (m *Maintenance) compactionLock(studyID string) *sync.Mutex {
 	m.compactionMu.Lock()
 	defer m.compactionMu.Unlock()
@@ -83,23 +144,11 @@ func (m *Maintenance) compactStudyAtLevel(ctx context.Context, studyID string, s
 		}
 		ref.FilePath = path
 	}
-	codec := m.compactBlockCodec
-	if sourceLevel >= 1 {
-		codec = m.compactL2BlockCodec
-	}
 	var result compaction.Result
 	if sourceLevel >= 1 {
-		result, err = compaction.CompactArchive(study, filepath.Join(m.dataDir, "sstables"), codec, m.compactionTargetFileSize, m.segmentDurationSec, compaction.ArchiveOptions{
-			WindowDurationMs:         m.compactL2WindowDurationMs,
-			SharedHuffman:            m.compactL2SharedHuffman,
-			HuffmanFrameDurationSec:  m.compactL2HuffmanFrameDurationSec,
-			ModelTrainingDurationSec: m.compactL2ModelTrainingDurationSec,
-			Columnar:                 m.compactL2Columnar,
-			ColumnarBitPlanes:        m.compactL2ColumnarBitPlanes,
-			ColumnarFrameDurationSec: m.compactL2ColumnarFrameDurationSec,
-		})
+		result, err = compaction.CompactArchive(study, filepath.Join(m.dataDir, "sstables"), m.compactL2BlockCodec, m.compactionTargetFileSize, m.segmentDurationSec, m.archiveOptions())
 	} else {
-		result, err = compaction.CompactStudyL0FilesWithSegmentDuration(study, filepath.Join(m.dataDir, "sstables"), codec, m.compactionTargetFileSize, m.segmentDurationSec)
+		result, err = compaction.CompactStudyL0FilesWithSegmentDuration(study, filepath.Join(m.dataDir, "sstables"), m.compactBlockCodec, m.compactionTargetFileSize, m.segmentDurationSec)
 	}
 	if err != nil {
 		return err
@@ -107,6 +156,10 @@ func (m *Maintenance) compactStudyAtLevel(ctx context.Context, studyID string, s
 	if len(result.NewRefs) == 0 {
 		return nil
 	}
+	return m.publishCompaction(ctx, studyID, result)
+}
+
+func (m *Maintenance) publishCompaction(ctx context.Context, studyID string, result compaction.Result) error {
 	committed := false
 	defer func() {
 		if !committed {
@@ -154,5 +207,3 @@ func (m *Maintenance) cleanupCompactionOutputs(refs []domain.SSTableRef) {
 		}
 	}
 }
-
-// ImportEDFResume continues a paused EDF import job.

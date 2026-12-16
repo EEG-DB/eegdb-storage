@@ -139,7 +139,7 @@ func TestBalancedScreenPreservesJointAndUncertainTrials(t *testing.T) {
 	b := a
 	b.ChannelID = 1
 	parts := []blockInterval{{chunks: []domain.ColumnChunk{a}}, {chunks: []domain.ColumnChunk{a}}}
-	overhead := 2 * (BlockIndexEntrySize + BlockHeaderSize + 8 + 1 + ChunkHeaderSize)
+	overhead := 2 * (BlockIndexEntrySize + BlockHeaderSize + BlockFooterSize + 1 + ChunkHeaderSize)
 	require.True(t, w.screenSplit(parts, overhead+1))
 	require.False(t, w.screenSplit(parts, overhead+2*w.payloadBudget(a, 256)+1))
 	w.localCuts = map[uint16][]uint64{0: {256}}
@@ -147,4 +147,22 @@ func TestBalancedScreenPreservesJointAndUncertainTrials(t *testing.T) {
 	parts[1].chunks = append(parts[1].chunks, b)
 	require.False(t, w.screenSplit(parts, 1))
 	require.Positive(t, w.payloadBudget(domain.ColumnChunk{DataType: domain.DataTypeADC_RAW_INT24, Samples24: make([]int32, 1024)}, 256))
+}
+
+func TestScreenIndependentAlignedChannels(t *testing.T) {
+	w, err := NewWriter(filepath.Join(t.TempDir(), "unrelated.edb"), 4000)
+	require.NoError(t, err)
+	defer w.Close()
+	require.NoError(t, w.WriteChannelDirectory([]domain.ChannelDef{{ChannelID: 0, SampleRate: 256}, {ChannelID: 1, SampleRate: 256}}))
+	rng := rand.New(rand.NewSource(448))
+	a, b := make([]int16, 512), make([]int16, 512)
+	for i := range a {
+		a[i] = int16(rng.Intn(4096))
+		b[i] = int16(rng.Intn(4096))
+	}
+	chunks := []domain.ColumnChunk{{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, Samples: a}, {ChannelID: 1, DataType: domain.DataTypeADC_RAW_INT16, Samples: b}}
+	parts := []blockInterval{{chunks: chunks}, {chunks: chunks}}
+	require.True(t, w.screenSplit(parts, 512))
+	copy(b, a)
+	require.False(t, w.screenSplit(parts, 512))
 }

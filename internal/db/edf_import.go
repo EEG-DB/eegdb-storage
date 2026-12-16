@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,7 +51,11 @@ func (s *Imports) importEDFWithSource(
 	}
 	defer logging.StartTimer(s.logger, "import_edf", "file_path", filePath, "study_id", studyID)()
 	s.logger.Info("importing EDF", "file_path", filePath, "study_id", studyID)
-	result, err := s.importer.ImportContext(ctx, filePath, studyID, attrs)
+	importFile := s.importer.ImportContext
+	if source == nil || source.SHA256 == "" {
+		importFile = s.importer.ImportWithSHA256
+	}
+	result, err := importFile(ctx, filePath, studyID, attrs)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		if result != nil && !result.Completed && result.LastRecord > 0 && result.SSTablePath != "" {
 			persistCtx := context.WithoutCancel(ctx)
@@ -59,6 +64,12 @@ func (s *Imports) importEDFWithSource(
 				return study, &ingest.IncompleteError{Study: study, JobID: jobID, Cause: ctxErr}
 			}
 			return nil, errors.Join(ctxErr, fmt.Errorf("save interrupted import: %w", saveErr))
+		}
+		if result != nil && result.Completed && result.SSTablePath != "" {
+			// Canceled after the last block, before publishing the study.
+			if removeErr := s.sstableFiles.Remove(result.SSTablePath); removeErr != nil {
+				return nil, errors.Join(ctxErr, removeErr)
+			}
 		}
 		return nil, ctxErr
 	}
@@ -72,7 +83,7 @@ func (s *Imports) importEDFWithSource(
 		s.logger.Error("import EDF failed", "file_path", filePath, "err", err)
 		return nil, fmt.Errorf("import edf: %w", err)
 	}
-	sourceMeta := s.sourceFileMetadata(ctx, filePath, source)
+	sourceMeta := s.sourceFileMetadata(ctx, filePath, source, result.SourceSHA256)
 	sourceMeta.Format = result.SourceFileFormat
 	var dataSize int64
 	if size, statErr := s.sstableFiles.Size(result.SSTablePath); statErr == nil {
@@ -105,7 +116,7 @@ func (s *Imports) importEDFWithSource(
 	return study.Study, nil
 }
 
-func (s *Imports) sourceFileMetadata(ctx context.Context, filePath string, source *domain.SourceFileMetadata) *domain.SourceFileMetadata {
+func (s *Imports) sourceFileMetadata(ctx context.Context, filePath string, source *domain.SourceFileMetadata, importedSHA256 string) *domain.SourceFileMetadata {
 	meta := &domain.SourceFileMetadata{}
 	if source != nil {
 		*meta = *source
@@ -123,6 +134,7 @@ func (s *Imports) sourceFileMetadata(ctx context.Context, filePath string, sourc
 		meta.SizeBytes = fi.Size()
 		meta.ModifiedAt = fi.ModTime().UTC()
 	}
+	meta.SHA256 = cmp.Or(meta.SHA256, importedSHA256)
 	if meta.SHA256 == "" {
 		if sum, err := fileSHA256(ctx, filePath); err == nil {
 			meta.SHA256 = sum

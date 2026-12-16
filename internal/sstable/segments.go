@@ -13,8 +13,15 @@ import (
 const segmentedAlgo = 0xfa
 
 func (w *Writer) encodeSegments(c domain.ColumnChunk, d domain.ChannelDef, cuts []uint64, limit int) []byte {
+	// Every split needs at least two 9-byte headers and two non-empty payloads.
+	if limit <= 2*(9+1) {
+		return nil
+	}
 	n := domain.ColumnChunkCount(c)
 	minSamples := max(1, int(d.SampleRate*minimumMs/1000))
+	if n < 2*minSamples {
+		return nil
+	}
 	var out []byte
 	lo := 0
 	for k := 0; k <= len(cuts); k++ {

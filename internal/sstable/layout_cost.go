@@ -53,16 +53,20 @@ func (w *Writer) chooseLayout(whole blockInterval, parts []blockInterval) error 
 	if err != nil {
 		return err
 	}
-	models, err := w.modelDirectory()
-	if err != nil {
-		return err
-	}
-	budget := len(single) + BlockIndexEntrySize + len(models)
+	budget := len(single.data) + BlockIndexEntrySize + w.modelDirectorySize()
 	keepWhole := func() error { return w.appendBlock(whole.start, whole.chunks, single) }
 	if w.screenSplit(parts, budget) {
 		return keepWhole()
 	}
-	encoded := make([][]byte, len(parts))
+	// Reserve all unavoidable framing before trying even the first part.
+	// This bound also holds when multiple channels share a bundle.
+	for _, p := range parts {
+		budget -= w.framingCost(p)
+	}
+	if budget <= trial.modelDirectorySize() {
+		return keepWhole()
+	}
+	encoded := make([]encodedBlock, len(parts))
 	for i, p := range parts {
 		if len(p.chunks) == 0 {
 			continue
@@ -71,15 +75,11 @@ func (w *Writer) chooseLayout(whole blockInterval, parts []blockInterval) error 
 		if err != nil {
 			return keepWhole()
 		}
-		budget -= len(data) + BlockIndexEntrySize
-		if budget <= 0 {
+		budget -= len(data.data) + BlockIndexEntrySize - w.framingCost(p)
+		if budget <= trial.modelDirectorySize() {
 			return keepWhole()
 		}
 		encoded[i] = data
-	}
-	splitModels, err := trial.modelDirectory()
-	if err != nil || len(splitModels) >= budget {
-		return keepWhole()
 	}
 	// Commit the actual winning bytes without running the adaptive codec again.
 	w.adaptiveSelector = trial.adaptiveSelector
@@ -87,11 +87,33 @@ func (w *Writer) chooseLayout(whole blockInterval, parts []blockInterval) error 
 	w.bundleHistory = trial.bundleHistory
 	w.sharedHuffmanModelsUsed = trial.sharedHuffmanModelsUsed
 	for i, data := range encoded {
-		if data != nil {
+		if data.data != nil {
 			if err := w.appendBlock(parts[i].start, parts[i].chunks, data); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func (w *Writer) framingCost(p blockInterval) int {
+	if len(p.chunks) == 0 {
+		return 0
+	}
+	return BlockIndexEntrySize + BlockHeaderSize + BlockFooterSize + (len(w.channels)+7)/8 + len(p.chunks)*ChunkHeaderSize
+}
+
+// Model sizes are known at registration. Avoid sorting, serializing and
+// checksumming the dictionary on every speculative layout.
+func (w *Writer) modelDirectorySize() int {
+	if len(w.sharedHuffmanModelsUsed) == 0 {
+		return 0
+	}
+	size := modelTableBytes
+	for _, entry := range w.sharedHuffmanModels {
+		if w.sharedHuffmanModelsUsed[entry.id] {
+			size += modelEntryBytes + len(entry.data)
+		}
+	}
+	return size
 }

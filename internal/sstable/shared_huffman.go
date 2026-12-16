@@ -11,7 +11,7 @@ import (
 
 // EnableSharedHuffman opts this writer into self-contained shared-model PCM
 // chunks. Call before any WriteBlock. Callers still determine block/chunk
-// boundaries: no samples are buffered across WriteBlock calls. Self-contained
+// boundaries. Only encoded bytes can be staged across calls. Self-contained
 // models require four frames per chunk; dictionary-referenced chunks may contain
 // a single frame.
 func (w *Writer) EnableSharedHuffman(frameDurationSec float64) error {
@@ -75,8 +75,19 @@ func (w *Writer) trySharedHuffman(chunk domain.ColumnChunk) ([]byte, wire.Algo, 
 		}
 		return payload, wire.AlgoSharedHuffmanRef, err
 	}
-	if chunk.DataType == domain.DataTypeADC_RAW_INT16 {
-		return eegcodec.EncodeInt16SharedHuffman(chunk.Samples, options)
+	if count < 4*int(frame) {
+		return nil, 0, nil
 	}
-	return eegcodec.EncodeInt24SharedHuffman(chunk.Samples24, options)
+	// The baseline has already been selected, including any columnar or local cuts.
+	var payload []byte
+	var err error
+	if chunk.DataType == domain.DataTypeADC_RAW_INT16 {
+		payload, _, err = eegcodec.EncodeInt16SamplesPreferred(chunk.Samples, wire.AlgoSharedHuffman, rate, w.sharedHuffmanFrameDurationSec)
+	} else {
+		payload, _, err = eegcodec.EncodeInt32SamplesPreferred(chunk.Samples24, wire.AlgoSharedHuffman, rate, w.sharedHuffmanFrameDurationSec)
+	}
+	if err != nil {
+		return nil, 0, nil
+	}
+	return payload, wire.AlgoSharedHuffman, nil
 }

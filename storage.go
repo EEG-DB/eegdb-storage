@@ -200,6 +200,15 @@ func (s *Store) ImportEDF(ctx context.Context, path string, attrs domain.StudyAt
 	})
 }
 
+// ArchiveStudy tries to losslessly recompress the study's single active L0
+// or L1 file with the L2 policy. A false result with no error means there was
+// no eligible file or no net space saving. This does not flush pending writes.
+func (s *Store) ArchiveStudy(ctx context.Context, studyID string) (bool, error) {
+	return use(s, func(core *db.Database) (bool, error) {
+		return core.Maintenance().ArchiveStudy(ctx, studyID)
+	})
+}
+
 // ExportEDF writes a Study to EDF/BDF using its source file format.
 func (s *Store) ExportEDF(ctx context.Context, studyID, outputPath string) (*ExportResult, error) {
 	return use(s, func(core *db.Database) (*ExportResult, error) {

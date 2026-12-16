@@ -5,7 +5,7 @@ import "github.com/eegdb/eegdb-codec/pkg/wire"
 // Magic numbers
 const (
 	SSTableMagic   = "EEGS"
-	SSTableVersion = 0x01
+	SSTableVersion = 0x02
 	SSTableFileExt = ".edb" // on-disk SSTable filename extension
 )
 

@@ -173,6 +173,7 @@ func NewReader(path string) (*Reader, error) {
 			parseErr = fmt.Errorf("block index truncated")
 			return nil, parseErr
 		}
+		blockOffset := r.header.DataBlocksOffset
 		r.blockEntries = make([]BlockIndexEntry, 0, r.header.NumBlocks)
 		for i := 0; i < int(r.header.NumBlocks); i++ {
 			start := offset + uint64(i*BlockIndexEntrySize)
@@ -186,7 +187,17 @@ func NewReader(path string) (*Reader, error) {
 				parseErr = fmt.Errorf("parse block index %d: %w", i, err)
 				return nil, parseErr
 			}
+			if entry.Size < BlockHeaderSize+BlockFooterSize || blockOffset > offset || uint64(entry.Size) > offset-blockOffset {
+				parseErr = fmt.Errorf("invalid size of block %d", i)
+				return nil, parseErr
+			}
+			entry.Offset = blockOffset
+			blockOffset += uint64(entry.Size)
 			r.blockEntries = append(r.blockEntries, entry)
+		}
+		if blockOffset != offset {
+			parseErr = fmt.Errorf("block sizes do not cover data region")
+			return nil, parseErr
 		}
 		if r.header.Flags&(domain.FileFlagBlockTimeIndex|domain.FileFlagMillisecondIndex) == 0 {
 			r.prepareBlockBounds()
@@ -311,10 +322,10 @@ func (r *Reader) VerifyBlockCRCsContext(ctx context.Context) (int, error) {
 			return i, fmt.Errorf("block %d out of bounds", i)
 		}
 		blockData := r.data[entry.Offset : entry.Offset+uint64(entry.Size)]
-		if len(blockData) < BlockHeaderSize+8 {
+		if len(blockData) < BlockHeaderSize+BlockFooterSize {
 			return i, fmt.Errorf("block %d too small", i)
 		}
-		footerStart := len(blockData) - 8
+		footerStart := len(blockData) - BlockFooterSize
 		blockBody := blockData[0:footerStart]
 		blockCRC := crc32.ChecksumIEEE(blockBody)
 		storedCRC := binary.LittleEndian.Uint32(blockData[footerStart:])
@@ -461,8 +472,8 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 		return nil, fmt.Errorf("block out of bounds: offset=%d size=%d", blockOffset, blockSize)
 	}
 	blockData := r.data[blockOffset : blockOffset+uint64(blockSize)]
-	if len(blockData) < BlockHeaderSize+8 {
-		return nil, fmt.Errorf("block too short: got %d bytes, want at least %d", len(blockData), BlockHeaderSize+8)
+	if len(blockData) < BlockHeaderSize+BlockFooterSize {
+		return nil, fmt.Errorf("block too short: got %d bytes, want at least %d", len(blockData), BlockHeaderSize+BlockFooterSize)
 	}
 
 	var bh BlockHeader
@@ -470,7 +481,7 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 		return nil, fmt.Errorf("parse block header: %w", err)
 	}
 
-	footerStart := len(blockData) - 8
+	footerStart := len(blockData) - BlockFooterSize
 	blockBody := blockData[0:footerStart]
 	blockCRC := crc32.ChecksumIEEE(blockBody)
 	storedCRC := binary.LittleEndian.Uint32(blockData[footerStart:])
@@ -478,6 +489,9 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 		return nil, fmt.Errorf("block CRC mismatch")
 	}
 
+	if uint64(bh.BlockDataSize) != uint64(footerStart-BlockHeaderSize) {
+		return nil, fmt.Errorf("block data size mismatch")
+	}
 	offset := uint32(BlockHeaderSize) + uint32(bh.ChunkBitmapBytes)
 	if offset > uint32(footerStart) {
 		return nil, fmt.Errorf("chunk bitmap truncated")
@@ -516,7 +530,7 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 		}
 		if coverage != nil || ranges != nil || channelID == single {
 			var header [ChunkHeaderSize]byte
-			copy(header[:], blockData[dataOffset:dataOffset+22])
+			copy(header[:], blockData[dataOffset:dataOffset+chunkCRCOffset])
 			compressed := blockData[chunkDataStart:chunkDataEnd]
 			computedCRC := uint16(crc32.Update(crc32.ChecksumIEEE(header[:]), crc32.IEEETable, compressed))
 			if computedCRC != ch.ChunkCRC16 {

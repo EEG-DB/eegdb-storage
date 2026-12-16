@@ -27,10 +27,12 @@ func (w *Writer) screenSplit(parts []blockInterval, budget int) bool {
 			continue
 		}
 		// A scalar estimate cannot price inter-channel prediction.
-		if len(w.bundleEligibleGroups(p.chunks)) != 0 {
-			return false
+		for _, indices := range w.bundleEligibleGroups(p.chunks) {
+			if len(w.localCuts) > 0 || len(appendCorrelatedGroups(nil, p.chunks, indices, false)) != 0 {
+				return false
+			}
 		}
-		budget -= BlockIndexEntrySize + BlockHeaderSize + 8 + (len(w.channels)+7)/8 + len(p.chunks)*ChunkHeaderSize
+		budget -= w.framingCost(p)
 		for _, c := range p.chunks {
 			if len(w.localCuts[c.ChannelID]) > 0 {
 				continue

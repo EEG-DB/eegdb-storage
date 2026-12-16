@@ -268,12 +268,11 @@ func TestDataTypeInt24FrameBitPackCandidate(t *testing.T) {
 	assert.Equal(t, uint32(len(samples)*3), rawSize)
 
 	chunk, err := decodeChunkPayload(ChunkHeader{
-		ChannelID:        0,
-		DataType:         domain.DataTypeADC_RAW_INT24,
-		CompressAlgo:     uint8(algo),
-		NumSamples:       n,
-		CompressedSize:   uint32(len(payload)),
-		UncompressedSize: rawSize,
+		ChannelID:      0,
+		DataType:       domain.DataTypeADC_RAW_INT24,
+		CompressAlgo:   uint8(algo),
+		NumSamples:     n,
+		CompressedSize: uint32(len(payload)),
 	}, payload, 10, 20)
 	require.NoError(t, err)
 	assert.Equal(t, samples[10:20], chunk.Samples24)

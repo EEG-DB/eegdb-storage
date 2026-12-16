@@ -35,7 +35,7 @@ func serializeSharedHuffmanModels(models map[uint16]sharedHuffmanModelEntry) ([]
 		if entry.id == 0 || len(entry.data) == 0 || len(entry.data) > 32*1024 {
 			return nil, fmt.Errorf("invalid shared Huffman model entry")
 		}
-		header := make([]byte, 12)
+		header := make([]byte, modelEntryBytes)
 		binary.LittleEndian.PutUint32(header[0:4], entry.id)
 		binary.LittleEndian.PutUint16(header[4:6], entry.channelID)
 		header[6] = entry.dataType

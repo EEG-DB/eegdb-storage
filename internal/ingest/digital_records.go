@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"hash"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,13 +19,17 @@ import (
 // samples to the declared calibration range. Read the signed PCM separately.
 type digitalRecords struct {
 	file   *os.File
+	info   os.FileInfo
 	offset int64
 	data   []byte
+	batch  []byte
+	first  int
+	count  int
 	starts []int
 	width  int
 }
 
-func openDigitalRecords(ctx context.Context, path string) (*digitalRecords, edflib.Header, error) {
+func openDigitalRecords(ctx context.Context, path string, sourceHash hash.Hash) (*digitalRecords, edflib.Header, error) {
 	var h edflib.Header
 	f, err := os.Open(path)
 	if err != nil {
@@ -35,6 +41,10 @@ func openDigitalRecords(ctx context.Context, path string) (*digitalRecords, edfl
 			f.Close()
 		}
 	}()
+	r := &digitalRecords{file: f, width: 2}
+	if sourceHash != nil {
+		r.info, _ = f.Stat()
+	}
 	fixed := make([]byte, 256)
 	if _, err = io.ReadFull(f, fixed); err != nil {
 		return nil, h, err
@@ -54,7 +64,12 @@ func openDigitalRecords(ctx context.Context, path string) (*digitalRecords, edfl
 	if _, err = io.ReadFull(f, fields); err != nil {
 		return nil, h, err
 	}
-	r := &digitalRecords{file: f, offset: int64(256 + len(fields)), width: 2}
+	if sourceHash != nil {
+		// Hash before normalizing annotation fields for EDFlib.
+		sourceHash.Write(fixed)
+		sourceHash.Write(fields)
+	}
+	r.offset = int64(256 + len(fields))
 	if fixed[0] == 0xff {
 		r.width = 3
 	}
@@ -88,14 +103,20 @@ func openDigitalRecords(ctx context.Context, path string) (*digitalRecords, edfl
 		}
 		size += samples * r.width
 	}
-	if normalize {
+	libraryPath, representable := edfLibraryPath(path)
+	if normalize || !representable {
 		// EDFlib needs a path and scans annotations in the data records.
+		// Also use this private copy when Windows has no lossless path alias.
 		tmp, e := os.CreateTemp("", "eegdb-header-*.edf")
 		if e != nil {
 			return nil, h, e
 		}
 		defer os.Remove(tmp.Name())
 		defer tmp.Close()
+		libraryPath, representable = edfLibraryPath(tmp.Name())
+		if !representable {
+			return nil, h, fmt.Errorf("EDFlib cannot represent the temporary directory path")
+		}
 		if _, e = tmp.Write(fixed); e != nil {
 			return nil, h, e
 		}
@@ -118,9 +139,8 @@ func openDigitalRecords(ctx context.Context, path string) (*digitalRecords, edfl
 		if e = tmp.Close(); e != nil {
 			return nil, h, e
 		}
-		path = tmp.Name()
 	}
-	h, err = edflib.ReadHeader(path, true)
+	h, err = edflib.ReadHeader(libraryPath, true)
 	if err != nil {
 		return nil, h, err
 	}
@@ -132,28 +152,57 @@ func openDigitalRecords(ctx context.Context, path string) (*digitalRecords, edfl
 			return nil, h, fmt.Errorf("EDF sample count mismatch")
 		}
 	}
-	r.data = make([]byte, size)
+	// Amortize ReadAt calls for short records. Bound read-ahead independently
+	// of the storage window and keep a single buffer even for large records.
+	batchRecords := min(max(1, (128<<10)/size), max(1, int(h.DataRecords)))
+	r.batch = make([]byte, batchRecords*size)
+	r.data = r.batch[:size:size]
 	ok = true
 	return r, h, nil
 }
 
 func (r *digitalRecords) read(index int) error {
-	_, e := r.file.ReadAt(r.data, r.offset+int64(index)*int64(len(r.data)))
-	return e
+	size := len(r.data)
+	if index < r.first || index-r.first >= r.count {
+		n, err := r.file.ReadAt(r.batch, r.offset+int64(index)*int64(size))
+		// Only complete records are available for decoding or checkpointing.
+		r.first, r.count = index, n/size
+		if r.count == 0 {
+			return err
+		}
+	}
+	start := (index - r.first) * size
+	r.data = r.batch[start : start+size : start+size]
+	return nil
+}
+
+// An unexpected trailer or a changed source requires the database's whole-file
+// hash fallback. Never report a hash of only a prefix or of mixed file versions.
+func (r *digitalRecords) completeSource(records int) bool {
+	if r.info == nil || r.info.Size() != r.offset+int64(records)*int64(len(r.data)) {
+		return false
+	}
+	info, err := os.Stat(r.file.Name())
+	return err == nil && os.SameFile(r.info, info) && r.info.Size() == info.Size() && r.info.ModTime().Equal(info.ModTime())
 }
 
 func (r *digitalRecords) append16(dst []int16, sig, count int) []int16 {
 	data := r.data[r.starts[sig]:]
+	start := len(dst)
+	dst = slices.Grow(dst, count)[:start+count]
 	for i := 0; i < count; i++ {
-		dst = append(dst, int16(binary.LittleEndian.Uint16(data[2*i:])))
+		dst[start+i] = int16(binary.LittleEndian.Uint16(data[2*i:]))
 	}
 	return dst
 }
+
 func (r *digitalRecords) append24(dst []int32, sig, count int) []int32 {
 	data := r.data[r.starts[sig]:]
+	start := len(dst)
+	dst = slices.Grow(dst, count)[:start+count]
 	for i := 0; i < count; i++ {
 		j := 3 * i
-		dst = append(dst, int32(data[j])|int32(data[j+1])<<8|int32(int8(data[j+2]))<<16)
+		dst[start+i] = int32(data[j]) | int32(data[j+1])<<8 | int32(int8(data[j+2]))<<16
 	}
 	return dst
 }

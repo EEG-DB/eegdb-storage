@@ -323,13 +323,37 @@ func TestCompactArchiveReblocksAndPreservesLatestSamples(t *testing.T) {
 }
 
 func TestCompactArchiveSharedHuffmanRoundTrip(t *testing.T) {
-	root := t.TempDir()
-	channels := []domain.ChannelDef{{ChannelID: 0, SampleRate: 160, DataType: domain.DataTypeADC_RAW_INT16}}
+	// A small alphabet of increments favours the shared residual model
+	// while the walk itself visits many distinct ADC levels.
+	random := rand.New(rand.NewSource(19))
+	values := make([]int16, 10240)
+	for i := 1; i < len(values); i++ {
+		values[i] = values[i-1] + int16((random.Intn(32)*2-31)*17)
+	}
+	reader, chunk, _ := compactSharedHuffmanArchive(t, values)
+	assert.NotZero(t, reader.Header().Flags&domain.FileFlagExtendedMeta)
+	require.Equal(t, domain.CompressSharedHuffmanRef, chunk.CompressAlgo)
+}
+
+func TestCompactArchiveSharedHuffmanKeepsRanked(t *testing.T) {
+	// Only 32 distinct levels. Retain the smaller ranked encoding even
+	// though compaction has trained a shared Huffman model.
 	random := rand.New(rand.NewSource(19))
 	values := make([]int16, 10240)
 	for i := range values {
 		values[i] = int16(random.Intn(32)*397 - 6000)
 	}
+	reader, chunk, payload := compactSharedHuffmanArchive(t, values)
+	assert.Zero(t, reader.Header().Flags&domain.FileFlagExtendedMeta)
+	require.Equal(t, domain.CompressColumnar, chunk.CompressAlgo)
+	require.GreaterOrEqual(t, len(payload), 2)
+	require.Equal(t, []byte{1, 4}, payload[:2]) // Columnar v1, ranked mode.
+}
+
+func compactSharedHuffmanArchive(t *testing.T, values []int16) (*sstable.Reader, sstable.ChunkHeader, []byte) {
+	t.Helper()
+	root := t.TempDir()
+	channels := []domain.ChannelDef{{ChannelID: 0, SampleRate: 160, DataType: domain.DataTypeADC_RAW_INT16}}
 	mid := len(values) / 2
 	first := writeInt16Table(t, root, "first.edb", channels, 0, values[:mid])
 	second := writeInt16Table(t, root, "second.edb", channels, uint64(mid), values[mid:])
@@ -348,11 +372,26 @@ func TestCompactArchiveSharedHuffmanRoundTrip(t *testing.T) {
 	require.Len(t, result.NewRefs, 1)
 	reader, err := sstable.NewReader(result.NewRefs[0].FilePath)
 	require.NoError(t, err)
-	defer reader.Close()
-	assert.NotZero(t, reader.Header().Flags&domain.FileFlagExtendedMeta)
+	t.Cleanup(func() { assert.NoError(t, reader.Close()) })
 	got, err := reader.ReadChannelByIndex(0, uint64(mid-50), uint64(mid+50))
 	require.NoError(t, err)
 	assert.Equal(t, values[mid-50:mid+50], got)
+	all, err := reader.ReadChannel(0)
+	require.NoError(t, err)
+	require.Equal(t, values, all)
+
+	entries := reader.BlockIndexEntries()
+	require.Len(t, entries, 1)
+	data, err := os.ReadFile(result.NewRefs[0].FilePath)
+	require.NoError(t, err)
+	block := data[entries[0].Offset:][:entries[0].Size]
+	var header sstable.BlockHeader
+	require.NoError(t, header.Deserialize(block))
+	require.Equal(t, uint32(1), header.NumChunks)
+	body := block[sstable.BlockHeaderSize+int(header.ChunkBitmapBytes):]
+	var chunk sstable.ChunkHeader
+	require.NoError(t, chunk.Deserialize(body))
+	return reader, chunk, body[sstable.ChunkHeaderSize:][:chunk.CompressedSize]
 }
 
 func TestCompactArchiveIndependentFramesAcrossOutputSplits(t *testing.T) {

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"sync"
@@ -11,6 +12,33 @@ import (
 	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/stretchr/testify/require"
 )
+
+func TestReaderCacheReleasesLargeSSTableForGC(t *testing.T) {
+	db := openTestDBWithGC(t)
+	study := mustCreateStudy(t, db, &domain.Study{Channels: []domain.ChannelDef{
+		{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 4096, Label: "CH0"},
+	}})
+	rng := rand.New(rand.NewPCG(1, 2))
+	data := make([]int16, 160<<10)
+	for i := range data {
+		data[i] = int16(rng.Uint32())
+	}
+	_, err := db.WriteContinuousBatch(t.Context(), study.StudyID, 0, 0, domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: data})
+	require.NoError(t, err)
+	require.NoError(t, db.FlushMemTable(t.Context(), study.StudyID))
+	for i := 0; i < 2; i++ {
+		got, err := db.QueryChannelByIndex(t.Context(), study.StudyID, 0, 4090, 4100)
+		require.NoError(t, err)
+		require.Equal(t, data[4090:4100], got)
+	}
+	require.Len(t, db.readers.idle, 1)
+	require.Greater(t, db.readers.bytes, int64(256<<10))
+	path := db.readers.idle[0].path
+	require.NoError(t, db.DeleteStudy(t.Context(), study.StudyID))
+	require.Empty(t, db.readers.idle)
+	require.NoError(t, db.Maintenance().RunStorageGC(t.Context()))
+	require.NoFileExists(t, path)
+}
 
 func cachedStudy(t *testing.T, db *Database) string {
 	t.Helper()

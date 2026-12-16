@@ -55,6 +55,7 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 	}
 	capMs := uint64(w.header.WindowDurationMs)
 	rates := make([]float64, len(chunks))
+	counts := make([]int, len(chunks))
 	var span uint64
 	for i, c := range chunks {
 		if c.DataType == domain.DataTypeEVENT {
@@ -62,6 +63,7 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 		}
 		rates[i] = w.channelDefinition(c.ChannelID).SampleRate
 		n := domain.ColumnChunkCount(c)
+		counts[i] = n
 		if n == 0 {
 			continue
 		}
@@ -76,7 +78,14 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 	at := func(i int, ms uint64) int {
 		c := chunks[i]
 		idx := blockseg.FirstSampleAtOrAfterTime(uint64(start)+ms*1000, rates[i])
-		return min(domain.ColumnChunkCount(c), int(max(idx, c.StartIndex)-c.StartIndex))
+		return int(min(uint64(counts[i]), max(idx, c.StartIndex)-c.StartIndex))
+	}
+	// Each tile begins where the previous one ended, including across caps.
+	positions := make([]int, len(chunks))
+	if start != 0 {
+		for i := range chunks {
+			positions[i] = at(i, 0)
+		}
 	}
 	prev := make([]eegcodec.SignalTile, len(chunks))
 	w.localCuts = make(map[uint16][]uint64)
@@ -103,9 +112,13 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 		var e eegcodec.WindowEvidence
 		done := true
 		for i, c := range chunks {
-			lo, hi := at(i, t), at(i, end)
-			if hi < domain.ColumnChunkCount(c) {
+			lo, hi := positions[i], at(i, end)
+			positions[i] = hi
+			if hi < counts[i] {
 				done = false
+			}
+			if limit-base <= minimumMs {
+				continue
 			}
 			cur := measure(subChunk(c, lo, hi))
 			if e.Add(prev[i], cur) && t-base >= minimumMs {

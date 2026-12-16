@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"unsafe"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/stretchr/testify/assert"
@@ -137,40 +136,11 @@ func TestSSTableCorruptionDetection(t *testing.T) {
 }
 
 func TestSSTableLayoutSizes(t *testing.T) {
-	// Verify struct sizes match the serialized SSTable layout.
-	header := FileHeader{}
-	assert.Equal(t, 64, header.Size(), "FileHeader must be 64 bytes")
-
-	blockHeader := BlockHeader{}
-	assert.Equal(t, 32, int(unsafeSizeof(blockHeader)), "BlockHeader must be 32 bytes")
-
-	chunkHeader := ChunkHeader{}
-	assert.Equal(t, 24, int(unsafeSizeof(chunkHeader)), "ChunkHeader must be 24 bytes")
-
-	blockIndex := BlockIndexEntry{}
-	assert.Equal(t, 32, int(unsafeSizeof(blockIndex)), "BlockIndexEntry must be 32 bytes")
-
-	channelIndex := ChannelIndexEntry{}
-	assert.Equal(t, 48, int(unsafeSizeof(channelIndex)), "ChannelIndexEntry must be 48 bytes")
-
-	footer := FileFooter{}
-	assert.Equal(t, 32, int(unsafeSizeof(footer)), "FileFooter must be 32 bytes")
-}
-
-func unsafeSizeof(v interface{}) uintptr {
-	switch x := v.(type) {
-	case FileHeader:
-		return unsafe.Sizeof(x)
-	case BlockHeader:
-		return unsafe.Sizeof(x)
-	case ChunkHeader:
-		return unsafe.Sizeof(x)
-	case BlockIndexEntry:
-		return unsafe.Sizeof(x)
-	case ChannelIndexEntry:
-		return unsafe.Sizeof(x)
-	case FileFooter:
-		return unsafe.Sizeof(x)
-	}
-	return 0
+	// Serialized sizes, including packed fields, are independent of Go alignment.
+	assert.Len(t, (&FileHeader{}).Serialize(), 64)
+	assert.Len(t, (&BlockHeader{}).Serialize(), 24)
+	assert.Len(t, (&ChunkHeader{}).Serialize(), 18)
+	assert.Len(t, (&BlockIndexEntry{}).Serialize(), 24)
+	assert.Len(t, (&ChannelIndexEntry{}).Serialize(), 34)
+	assert.Len(t, (&FileFooter{}).Serialize(), 32)
 }
