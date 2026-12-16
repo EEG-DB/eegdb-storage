@@ -326,3 +326,30 @@ func TestWriterReusesStrongBundleAndAuditsAfterSignalChange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []int64{91}, independent)
 }
+
+func TestSmallestAlwaysMeasuresIndependentINT16(t *testing.T) {
+	w, err := NewWriterWithCodec(filepath.Join(t.TempDir(), "smallest.edb"), 1000, eegcodec.BlockCodecSmallest)
+	require.NoError(t, err)
+	defer w.Close()
+	channels := make([]domain.ChannelDef, 8)
+	chunks := make([]domain.ColumnChunk, len(channels))
+	rng := rand.New(rand.NewSource(17))
+	samples := make([]int16, 1024)
+	for i := range samples {
+		samples[i] = int16(rng.Intn(8000))
+	}
+	for i := range chunks {
+		channels[i] = domain.ChannelDef{ChannelID: uint16(i), SampleRate: 1024, DataType: domain.DataTypeADC_RAW_INT16}
+		chunks[i] = domain.ColumnChunk{ChannelID: uint16(i), DataType: domain.DataTypeADC_RAW_INT16, Samples: samples}
+	}
+	require.NoError(t, w.WriteChannelDirectory(channels))
+	key := w.planBundleGroups(chunks)[0].key
+	for i := 0; i < 5; i++ {
+		for c := range chunks {
+			chunks[c].StartIndex = uint64(i * 1024)
+		}
+		require.NoError(t, w.WriteBlock(int64(i)*1000000, chunks))
+		require.Zero(t, w.bundleHistory[key].unchecked)
+	}
+	require.Positive(t, w.bundleHistory[key].reuseBudget())
+}

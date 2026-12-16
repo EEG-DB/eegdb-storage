@@ -93,6 +93,11 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 		nextHistory = make(map[bundleHistoryKey]bundleObservation, len(groups))
 		for i := range groups {
 			group := &groups[i]
+			// An archive candidate can beat a previously dominant bundle.
+			// Measure this block's independent payloads before reusing it.
+			if w.blockCodec == eegcodec.BlockCodecSmallest && group.values16 != nil {
+				continue
+			}
 			prior := w.bundleHistory[group.key]
 			budget := prior.reuseBudget()
 			if budget == 0 {
