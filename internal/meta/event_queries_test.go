@@ -75,3 +75,16 @@ func TestStoreReplaceEventsIsAtomicAndCanClear(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
+
+func TestEventPagesOrderEqualOnsetsAfterFiltering(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	require.NoError(t, s.Create(ctx, makeTestStudy("paged")))
+	for _, code := range []string{"B", "A2", "A3", "A1"} {
+		require.NoError(t, s.AppendEvents(ctx, "paged", []domain.Event{{Type: "marker", Code: code, Onset: 10}}))
+	}
+	page, err := s.QueryEvents(ctx, "paged", domain.QueryEventsFilter{CodePrefix: "A", Offset: 1, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, "A3", page[0].Code)
+}

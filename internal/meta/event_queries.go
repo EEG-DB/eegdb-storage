@@ -47,7 +47,16 @@ func (s *Store) QueryEvents(ctx context.Context, studyID string, filter domain.Q
 		query += ` AND source = ?`
 		args = append(args, filter.Source)
 	}
-	query += ` ORDER BY onset_us`
+	// The row ID breaks ties for simultaneous events across page boundaries.
+	query += ` ORDER BY onset_us, id`
+	if filter.Limit > 0 || filter.Offset > 0 {
+		limit := int64(filter.Limit)
+		if limit == 0 {
+			limit = -1
+		}
+		query += ` LIMIT ? OFFSET ?`
+		args = append(args, limit, filter.Offset)
+	}
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

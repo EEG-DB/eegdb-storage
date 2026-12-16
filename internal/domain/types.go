@@ -257,6 +257,9 @@ type SourceFileMetadata struct {
 
 // QueryEventsFilter filters study events by time/channel/code.
 type QueryEventsFilter struct {
+	// Limit zero returns all matches. Offset counts rows after filtering.
+	Limit      uint32
+	Offset     uint64
 	StartUS    int64
 	EndUS      int64
 	ChannelID  *uint16
