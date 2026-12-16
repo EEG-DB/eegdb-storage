@@ -43,6 +43,10 @@ func mergeIndexed[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint6
 }
 
 func overlayChunks[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint64, values func(domain.ColumnChunk) []T) []domain.SampleSpan[T] {
+	if startIndex >= endIndex {
+		return nil
+	}
+	var runs [][]domain.SampleSpan[T]
 	var spans []domain.SampleSpan[T]
 	for _, chunk := range chunks {
 		chunkValues := values(chunk)
@@ -64,58 +68,57 @@ func overlayChunks[T any](chunks []domain.ColumnChunk, startIndex, endIndex uint
 		if uint64(len(chunkValues)) > endIndex-clippedStart {
 			chunkValues = chunkValues[:int(endIndex-clippedStart)]
 		}
-		spans = overlaySampleSpan(spans, domain.SampleSpan[T]{StartIndex: clippedStart, Values: chunkValues})
+		if n := len(spans); n > 0 && spanEnd(spans[n-1]) > clippedStart {
+			runs = append(runs, spans)
+			spans = nil
+		}
+		spans = append(spans, domain.SampleSpan[T]{StartIndex: clippedStart, Values: chunkValues})
 	}
-	return spans
-}
-
-// overlaySampleSpan applies one newer span over sorted, non-overlapping older
-// spans. Work is proportional to the number of chunk boundaries, not samples.
-func overlaySampleSpan[T any](spans []domain.SampleSpan[T], newer domain.SampleSpan[T]) []domain.SampleSpan[T] {
-	if len(newer.Values) == 0 {
+	if len(runs) == 0 {
 		return spans
 	}
-	newStart := newer.StartIndex
-	newEnd := newStart + uint64(len(newer.Values))
-	if len(spans) == 0 || spans[len(spans)-1].StartIndex+uint64(len(spans[len(spans)-1].Values)) <= newStart {
-		return append(spans, newer)
-	}
-	out := make([]domain.SampleSpan[T], 0, len(spans)+1)
-	inserted := false
-	for _, current := range spans {
-		currentEnd := current.StartIndex + uint64(len(current.Values))
-		switch {
-		case currentEnd <= newStart:
-			out = append(out, current)
-		case newEnd <= current.StartIndex:
-			if !inserted {
-				out = append(out, newer)
-				inserted = true
-			}
-			out = append(out, current)
-		default:
-			if current.StartIndex < newStart {
-				out = append(out, domain.SampleSpan[T]{
-					StartIndex: current.StartIndex,
-					Values:     current.Values[:int(newStart-current.StartIndex)],
-				})
-			}
-			if !inserted {
-				out = append(out, newer)
-				inserted = true
-			}
-			if currentEnd > newEnd {
-				out = append(out, domain.SampleSpan[T]{
-					StartIndex: newEnd,
-					Values:     current.Values[int(newEnd-current.StartIndex):],
-				})
-			}
+	runs = append(runs, spans)
+	// Merge neighboring generations in pairs. Each level processes at most
+	// twice the input boundary count, even for reverse-ordered point writes.
+	for len(runs) > 1 {
+		next := runs[:0]
+		for len(runs) >= 2 {
+			next = append(next, overlayRuns(runs[0], runs[1]))
+			runs = runs[2:]
 		}
+		runs = append(next, runs...)
 	}
-	if !inserted {
-		out = append(out, newer)
+	return runs[0]
+}
+
+func spanEnd[T any](s domain.SampleSpan[T]) uint64 {
+	return s.StartIndex + uint64(len(s.Values))
+}
+
+// Both inputs are sorted, non-overlapping runs. Keep the older fragments
+// outside each newer interval, borrowing sample slices until final assembly.
+func overlayRuns[T any](older, newer []domain.SampleSpan[T]) []domain.SampleSpan[T] {
+	out := make([]domain.SampleSpan[T], 0, len(older)+len(newer))
+	for _, n := range newer {
+		for len(older) > 0 && spanEnd(older[0]) <= n.StartIndex {
+			out = append(out, older[0])
+			older = older[1:]
+		}
+		end := spanEnd(n)
+		for len(older) > 0 && older[0].StartIndex < end {
+			o := older[0]
+			if o.StartIndex < n.StartIndex {
+				out = append(out, domain.SampleSpan[T]{StartIndex: o.StartIndex, Values: o.Values[:n.StartIndex-o.StartIndex]})
+			}
+			if spanEnd(o) > end {
+				older[0] = domain.SampleSpan[T]{StartIndex: end, Values: o.Values[end-o.StartIndex:]}
+				break
+			}
+			older = older[1:]
+		}
+		out = append(out, n)
 	}
-	return out
+	return append(out, older...)
 }
 
 func coalesceSampleSpans[T any](spans []domain.SampleSpan[T]) []domain.SampleSpan[T] {
