@@ -146,7 +146,7 @@ func (w *WAL) appendBatch(study string, ch uint16, start uint64, indices []uint6
 
 // A checkpoint may fall inside a frame. Validate the entire frame before
 // slicing off the checkpointed prefix. Scans need only the last sequence.
-func decodeBatch(buf []byte, checkpoint uint64, visit func(walBatch)) (uint64, error) {
+func decodeBatch(buf []byte, studyID string, checkpoint uint64, visit func(walBatch)) (uint64, error) {
 	le := binary.LittleEndian
 	size := len(buf)
 	if size < batchHeader+4 || string(buf[4:8]) != "WB01" {
@@ -171,6 +171,9 @@ func decodeBatch(buf []byte, checkpoint uint64, visit func(walBatch)) (uint64, e
 	}
 	if size != batchHeader+idLen+stride*count+4 {
 		return 0, fmt.Errorf("invalid WAL batch size")
+	}
+	if string(buf[batchHeader:batchHeader+idLen]) != studyID {
+		return 0, fmt.Errorf("WAL study mismatch: expected %q", studyID)
 	}
 	last := first + uint64(count-1)
 	if visit == nil || last <= checkpoint {

@@ -110,3 +110,40 @@ func TestBatchWALFrameBoundaryDoesNotReplaceEarlierRun(t *testing.T) {
 	require.NoError(t, mm.Recover("a", nil))
 	require.Equal(t, []int16{1, 3}, mm.GetMemTable("a").ReadTypedInt16Range(0, batchLimit, batchLimit+2))
 }
+
+func TestWALRejectsForeignStudy(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		dir := t.TempDir()
+		w, err := NewWAL(dir)
+		require.NoError(t, err)
+		if batch {
+			err = w.WriteBatch("source", 0, []uint64{1}, []int16{2})
+		} else {
+			err = w.Write("source", 0, 1, 2)
+		}
+		require.NoError(t, err)
+		require.NoError(t, w.Close())
+		require.NoError(t, os.Rename(filepath.Join(dir, "source"), filepath.Join(dir, "target")))
+		w, err = NewWAL(dir)
+		require.NoError(t, err)
+		_, err = w.Recover("target")
+		require.ErrorContains(t, err, "study mismatch")
+		require.NoError(t, w.Close())
+	}
+}
+
+func TestWALExistingMixedCaseDirectory(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWAL(dir)
+	require.NoError(t, err)
+	require.NoError(t, w.Write("Study", 0, 0, 11))
+	require.NoError(t, w.Close())
+	require.NoError(t, os.Rename(filepath.Join(dir, walDirectoryName("Study")), filepath.Join(dir, "Study")))
+	w, err = NewWAL(dir)
+	require.NoError(t, err)
+	defer w.Close()
+	records, err := w.Recover("Study")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.Equal(t, int16(11), records[0].Value)
+}

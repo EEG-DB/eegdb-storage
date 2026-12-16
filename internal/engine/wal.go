@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -45,12 +46,46 @@ type WAL struct {
 	lastSeq  map[string]uint64   // studyID -> last assigned record sequence
 }
 
+// Only portable lower-case names can be used directly. The reserved prefix
+// keeps derived directory names disjoint from literal study IDs.
+func walDirectoryName(id string) string {
+	if filepath.IsLocal(id) && !strings.HasSuffix(id, ".") && strings.IndexFunc(id, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.')
+	}) == -1 {
+		return id
+	}
+	return fmt.Sprintf("~%x", sha256.Sum256([]byte(id)))
+}
+
 // NewWAL creates a new WAL manager
 func NewWAL(basePath string) (*WAL, error) {
 	walLogger.Debug("creating WAL", "base_path", basePath)
 	if err := os.MkdirAll(basePath, 0755); err != nil {
 		walLogger.Error("create wal dir failed", "base_path", basePath, "err", err)
 		return nil, fmt.Errorf("create wal dir: %w", err)
+	}
+	// Use the stored spelling, never a case-insensitive path lookup, when
+	// moving existing mixed-case directories into the new namespace.
+	entries, err := os.ReadDir(basePath)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || (len(name) == 65 && strings.HasPrefix(name, "~")) {
+			continue
+		}
+		key := walDirectoryName(name)
+		if key == name {
+			continue
+		}
+		dest := filepath.Join(basePath, key)
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			return nil, fmt.Errorf("ambiguous WAL directories for %q", name)
+		}
+		if err := os.Rename(filepath.Join(basePath, name), dest); err != nil {
+			return nil, err
+		}
 	}
 	walLogger.Info("WAL initialized", "base_path", basePath)
 	return &WAL{
@@ -178,7 +213,7 @@ func (w *WAL) Recover(studyID string) ([]WALRecord, error) {
 }
 
 func (w *WAL) recoverBatches(studyID string, visit func(walBatch)) error {
-	dir := filepath.Join(w.basePath, studyID)
+	dir := filepath.Join(w.basePath, walDirectoryName(studyID))
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil
@@ -192,7 +227,7 @@ func (w *WAL) recoverBatches(studyID string, visit func(walBatch)) error {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
-		if _, err := scanWAL(path, checkpoint, visit); err != nil {
+		if _, err := scanWAL(path, studyID, checkpoint, visit); err != nil {
 			return fmt.Errorf("read wal file %s: %w", path, err)
 		}
 	}
@@ -231,7 +266,7 @@ func (w *WAL) RemoveStudy(studyID string) error {
 	}
 	delete(w.lastSeq, studyID)
 
-	studyDir := filepath.Join(w.basePath, studyID)
+	studyDir := filepath.Join(w.basePath, walDirectoryName(studyID))
 	if err := os.RemoveAll(studyDir); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove wal dir: %w", err)
 	}
@@ -239,7 +274,7 @@ func (w *WAL) RemoveStudy(studyID string) error {
 }
 
 func (w *WAL) openWalFile(studyID string) (*walFile, error) {
-	studyDir := filepath.Join(w.basePath, studyID)
+	studyDir := filepath.Join(w.basePath, walDirectoryName(studyID))
 	if err := os.MkdirAll(studyDir, 0755); err != nil {
 		return nil, fmt.Errorf("create study wal dir: %w", err)
 	}
@@ -275,7 +310,7 @@ func (w *WAL) openWalFile(studyID string) (*walFile, error) {
 
 // Checkpoint and sequence discovery validate the same framing and checksums
 // as recovery, but only recovery needs to retain records and copy study IDs.
-func scanWAL(path string, checkpoint uint64, visit func(walBatch)) (uint64, error) {
+func scanWAL(path, studyID string, checkpoint uint64, visit func(walBatch)) (uint64, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, err
@@ -336,7 +371,7 @@ func scanWAL(path string, checkpoint uint64, visit func(walBatch)) (uint64, erro
 		}
 
 		if batch {
-			last, err := decodeBatch(data, checkpoint, accept)
+			last, err := decodeBatch(data, studyID, checkpoint, accept)
 			if err != nil {
 				return 0, err
 			}
@@ -350,12 +385,15 @@ func scanWAL(path string, checkpoint uint64, visit func(walBatch)) (uint64, erro
 		if expectMore {
 			return 0, fmt.Errorf("missing WAL batch continuation")
 		}
-		rec, err := decodeWALRecord(data, visit != nil)
+		rec, err := decodeWALRecord(data, true)
 		if err != nil {
 			// Skip corrupted record but continue
 			continue
 		}
 
+		if rec.StudyID != studyID {
+			return 0, fmt.Errorf("WAL study mismatch: got %q, expected %q", rec.StudyID, studyID)
+		}
 		highest = max(highest, rec.Sequence)
 		if visit != nil && rec.Sequence > checkpoint {
 			visit(singleBatch(rec))
@@ -598,7 +636,7 @@ func (w *WAL) CheckpointUpTo(studyID string, sequence uint64) error {
 func (w *WAL) checkpointUpToLocked(studyID string, sequence uint64) error {
 	defer logging.StartTimer(walLogger, "checkpoint", "study_id", studyID, "sequence", sequence)()
 	walLogger.Info("checkpointing WAL", "study_id", studyID, "sequence", sequence)
-	studyDir := filepath.Join(w.basePath, studyID)
+	studyDir := filepath.Join(w.basePath, walDirectoryName(studyID))
 	if err := os.MkdirAll(studyDir, 0755); err != nil {
 		return fmt.Errorf("create study wal dir: %w", err)
 	}
@@ -627,7 +665,7 @@ func (w *WAL) checkpointUpToLocked(studyID string, sequence uint64) error {
 			continue
 		}
 		path := filepath.Join(studyDir, entry.Name())
-		highest, err := scanWAL(path, 0, nil)
+		highest, err := scanWAL(path, studyID, 0, nil)
 		if err != nil {
 			return fmt.Errorf("read wal file %s: %w", path, err)
 		}
@@ -650,7 +688,7 @@ func (w *WAL) checkpointUpToLocked(studyID string, sequence uint64) error {
 }
 
 func (w *WAL) maxSequenceLocked(studyID string) (uint64, error) {
-	studyDir := filepath.Join(w.basePath, studyID)
+	studyDir := filepath.Join(w.basePath, walDirectoryName(studyID))
 	entries, err := os.ReadDir(studyDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -665,7 +703,7 @@ func (w *WAL) maxSequenceLocked(studyID string) (uint64, error) {
 			continue
 		}
 		path := filepath.Join(studyDir, entry.Name())
-		highest, err := scanWAL(path, 0, nil)
+		highest, err := scanWAL(path, studyID, 0, nil)
 		if err != nil {
 			return 0, fmt.Errorf("read wal file %s: %w", path, err)
 		}
