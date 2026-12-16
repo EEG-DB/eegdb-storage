@@ -88,13 +88,10 @@ func TestReplaceQualityScanRollsBackAnnotationsAndEventsTogether(t *testing.T) {
 		Type: domain.QualityTypeFlatline, Severity: domain.QualitySeverityBad,
 		StartIndex: 1, EndIndex: 5,
 	}
-	oldEvent := domain.Event{
-		Type: domain.EventTypeArtifact, Source: domain.EventSourceFromQuality, Code: "old",
-		Attributes: map[string]string{"algorithm": algorithm, "algorithm_version": version},
-	}
+	oldAnnotation.StartTimeUS, oldAnnotation.EndTimeUS = 1000, 5000
 	require.NoError(t, store.ReplaceQualityScan(
 		context.Background(), study.StudyID, algorithm, version,
-		[]domain.QualityAnnotation{oldAnnotation}, []domain.Event{oldEvent},
+		[]domain.QualityAnnotation{oldAnnotation},
 	))
 
 	invalidAnnotation := oldAnnotation
@@ -103,7 +100,6 @@ func TestReplaceQualityScanRollsBackAnnotationsAndEventsTogether(t *testing.T) {
 	err := store.ReplaceQualityScan(
 		context.Background(), study.StudyID, algorithm, version,
 		[]domain.QualityAnnotation{invalidAnnotation},
-		[]domain.Event{{Type: domain.EventTypeArtifact, Source: domain.EventSourceFromQuality, Code: "new"}},
 	)
 	require.Error(t, err)
 
@@ -114,5 +110,5 @@ func TestReplaceQualityScanRollsBackAnnotationsAndEventsTogether(t *testing.T) {
 	events, err := store.QueryEvents(context.Background(), study.StudyID, domain.QueryEventsFilter{Source: domain.EventSourceFromQuality})
 	require.NoError(t, err)
 	require.Len(t, events, 1)
-	assert.Equal(t, "old", events[0].Code)
+	assert.Equal(t, oldAnnotation.Type, events[0].Code)
 }

@@ -29,7 +29,7 @@ func (s *Store) AddQualityAnnotation(ctx context.Context, annotation domain.Qual
 		if err != nil {
 			return err
 		}
-		return rebuildQualitySummariesTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
+		return refreshQualityTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
 	})
 	if err != nil {
 		return domain.QualityAnnotation{}, err
@@ -71,7 +71,7 @@ func (s *Store) UpdateQualityAnnotation(ctx context.Context, annotation domain.Q
 		if count == 0 {
 			return errdefs.NotFound("quality annotation", fmt.Sprint(annotation.ID))
 		}
-		return rebuildQualitySummariesTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
+		return refreshQualityTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
 	})
 	return annotation, err
 }
@@ -92,36 +92,7 @@ func (s *Store) DeleteQualityAnnotation(ctx context.Context, studyID string, ann
 		if count == 0 {
 			return errdefs.NotFound("quality annotation", fmt.Sprint(annotationID))
 		}
-		return rebuildQualitySummariesTx(ctx, tx, studyID, "", "")
-	})
-}
-
-// ReplaceAutoQualityAnnotations replaces automatic detector output for a study
-// and algorithm version. Manual and imported annotations are preserved.
-func (s *Store) ReplaceAutoQualityAnnotations(ctx context.Context, studyID, algorithm, version string, annotations []domain.QualityAnnotation) error {
-	if studyID == "" {
-		return fmt.Errorf("study ID is required")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.db.Update(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM quality_annotations WHERE study_id = ? AND source = ? AND algorithm = ? AND algorithm_version = ?`,
-			studyID, domain.QualitySourceAuto, algorithm, version,
-		); err != nil {
-			return fmt.Errorf("delete previous quality annotations: %w", err)
-		}
-		for _, annotation := range annotations {
-			annotation.StudyID = studyID
-			annotation.Source = domain.QualitySourceAuto
-			annotation.Algorithm = algorithm
-			annotation.AlgorithmVersion = version
-			if _, err := insertQualityAnnotationTx(ctx, tx, annotation); err != nil {
-				return err
-			}
-		}
-		return rebuildQualitySummariesTx(ctx, tx, studyID, algorithm, version)
+		return refreshQualityTx(ctx, tx, studyID, "", "")
 	})
 }
 

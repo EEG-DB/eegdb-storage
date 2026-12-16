@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strconv"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/eegdb/eegdb-storage/internal/quality"
@@ -32,25 +31,13 @@ func (s *Quality) UpdateQualityAnnotation(ctx context.Context, annotation domain
 	if err != nil {
 		return domain.QualityAnnotation{}, err
 	}
-	return stored, s.syncAutoQualityEvents(ctx, annotation.StudyID)
+	return stored, nil
 }
 
 func (s *Quality) DeleteQualityAnnotation(ctx context.Context, studyID string, annotationID int64) error {
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
-	if err := s.store.DeleteQualityAnnotation(ctx, studyID, annotationID); err != nil {
-		return err
-	}
-	return s.syncAutoQualityEvents(ctx, studyID)
-}
-
-func (s *Quality) syncAutoQualityEvents(ctx context.Context, studyID string) error {
-	annotations, err := s.store.QueryQualityAnnotations(ctx, domain.QueryQualityFilter{StudyID: studyID, Source: domain.QualitySourceAuto})
-	if err != nil {
-		return err
-	}
-	events := mergeArtifactEvents(qualityAnnotationsToArtifactEvents(annotations), int64(100*1000))
-	return s.store.ReplaceEventsBySource(ctx, studyID, domain.EventSourceFromQuality, events)
+	return s.store.DeleteQualityAnnotation(ctx, studyID, annotationID)
 }
 
 // QueryQualityAnnotations returns quality annotations for a study/range.
@@ -155,7 +142,7 @@ func (s *Quality) QualityScore(ctx context.Context, filter domain.QueryQualityFi
 //   - normalize and validate detector options
 //   - read every supported channel as separate contiguous intervals
 //   - quality.DetectInt16Channel creates quality annotations
-//   - ReplaceAutoQualityAnnotations replaces only this algorithm/version output
+//   - ReplaceQualityScan replaces only this algorithm/version output
 //   - mirrored artifact events are merged and written through event versioning
 //
 // The raw EEG samples are never modified. Quality state is stored as metadata
@@ -200,12 +187,6 @@ func (s *Quality) ScanQuality(ctx context.Context, studyID string, opts quality.
 	if err := ctx.Err(); err != nil {
 		return domain.QualityScanReport{}, err
 	}
-	artifactEvents := mergeArtifactEvents(qualityAnnotationsToArtifactEvents(annotations), int64(100*1000))
-	if !study.RecordStartTime.IsZero() {
-		for i := range artifactEvents {
-			artifactEvents[i].Onset += study.RecordStartTime.UnixMicro()
-		}
-	}
 	s.transferTokens.Delete(studyID)
 	if err := s.store.ReplaceQualityScan(
 		ctx,
@@ -213,7 +194,6 @@ func (s *Quality) ScanQuality(ctx context.Context, studyID string, opts quality.
 		quality.BasicDetectorAlgorithm,
 		quality.BasicDetectorVersion,
 		annotations,
-		artifactEvents,
 	); err != nil {
 		return domain.QualityScanReport{}, err
 	}
@@ -330,95 +310,4 @@ func clampRatio(v float64) float64 {
 		return 1
 	}
 	return v
-}
-
-func qualityAnnotationsToArtifactEvents(annotations []domain.QualityAnnotation) []domain.Event {
-	events := make([]domain.Event, 0, len(annotations))
-	for _, annotation := range annotations {
-		if annotation.StartTimeUS == 0 && annotation.EndTimeUS == 0 {
-			continue
-		}
-		duration := annotation.EndTimeUS - annotation.StartTimeUS
-		if duration <= 0 {
-			continue
-		}
-		channelID := uint16(0xFFFF)
-		if annotation.ChannelID != nil {
-			channelID = *annotation.ChannelID
-		}
-		attrs := map[string]string{
-			"quality_type":      annotation.Type,
-			"quality_severity":  annotation.Severity,
-			"algorithm":         annotation.Algorithm,
-			"algorithm_version": annotation.AlgorithmVersion,
-			"start_index":       strconv.FormatUint(annotation.StartIndex, 10),
-			"end_index":         strconv.FormatUint(annotation.EndIndex, 10),
-		}
-		if annotation.ID > 0 {
-			attrs["quality_annotation_id"] = strconv.FormatInt(annotation.ID, 10)
-		}
-		events = append(events, domain.Event{
-			EventID:     fmt.Sprintf("quality:%s:%s:%d:%d:%d", annotation.Algorithm, annotation.Type, channelID, annotation.StartIndex, annotation.EndIndex),
-			Type:        domain.EventTypeArtifact,
-			Onset:       annotation.StartTimeUS,
-			Duration:    duration,
-			ChannelID:   channelID,
-			Code:        annotation.Type,
-			Description: annotation.Severity,
-			Source:      domain.EventSourceFromQuality,
-			Confidence:  annotation.Confidence,
-			Attributes:  attrs,
-		})
-	}
-	return events
-}
-
-func mergeArtifactEvents(events []domain.Event, maxGapUS int64) []domain.Event {
-	if len(events) < 2 {
-		return events
-	}
-	sort.Slice(events, func(i, j int) bool {
-		if events[i].ChannelID == events[j].ChannelID {
-			if events[i].Code == events[j].Code {
-				return events[i].Onset < events[j].Onset
-			}
-			return events[i].Code < events[j].Code
-		}
-		return events[i].ChannelID < events[j].ChannelID
-	})
-	out := make([]domain.Event, 0, len(events))
-	for _, event := range events {
-		if len(out) == 0 {
-			out = append(out, event)
-			continue
-		}
-		last := &out[len(out)-1]
-		if last.ChannelID == event.ChannelID && last.Code == event.Code && last.Source == event.Source && event.Onset <= last.EndUS()+maxGapUS {
-			end := event.EndUS()
-			if end > last.EndUS() {
-				last.Duration = end - last.Onset
-			}
-			if event.Confidence > last.Confidence {
-				last.Confidence = event.Confidence
-			}
-			last.Attributes["merged_count"] = strconv.Itoa(atoiDefault(last.Attributes["merged_count"], 1) + 1)
-			continue
-		}
-		out = append(out, event)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Onset < out[j].Onset
-	})
-	return out
-}
-
-func atoiDefault(value string, fallback int) int {
-	if value == "" {
-		return fallback
-	}
-	n, err := strconv.Atoi(value)
-	if err != nil {
-		return fallback
-	}
-	return n
 }
