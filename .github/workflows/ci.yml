@@ -18,8 +18,10 @@ env:
 
 jobs:
   go:
-    name: Go tests
+    name: Go tests (pinned modules)
     runs-on: ubuntu-latest
+    env:
+      GOWORK: "off"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -36,6 +38,27 @@ jobs:
         run: |
           go test ./test/bench -run '^$' -bench '^BenchmarkStorage' -benchtime=1x -cpu=1
           python3 -m unittest discover -s scripts -p 'test_benchmark.py'
+
+  workspace:
+    name: Compaction against codec main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: storage
+      - uses: actions/checkout@v4
+        with:
+          repository: EEG-DB/eegdb-codec
+          path: codec
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: storage/go.mod
+          cache-dependency-path: storage/go.sum
+      - run: |
+          go work init ./storage ./codec
+          cd storage
+          go test ./internal/engine/compaction ./internal/sstable/...
 
   bindings-linux:
     name: C, Python and C# bindings (Linux)
