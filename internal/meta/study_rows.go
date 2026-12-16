@@ -417,10 +417,17 @@ func loadStudyEvents(ctx context.Context, q studyExecutor, studyID string) ([]do
 }
 
 func loadStudySSTableFiles(ctx context.Context, q studyExecutor, studyID string) ([]domain.SSTableRef, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT file_path, shard_id, start_index, end_index, num_blocks,
-		       data_size, level, remote_key, max_write_sequence, created_at, tombstone
-		FROM study_sstable_files WHERE study_id = ? ORDER BY max_write_sequence, created_at, file_path`, studyID)
+	return loadSSTableRefs(ctx, q, studyID, false)
+}
+
+func loadSSTableRefs(ctx context.Context, q studyExecutor, studyID string, activeOnly bool) ([]domain.SSTableRef, error) {
+	query := `SELECT file_path, shard_id, start_index, end_index, num_blocks,
+ data_size, level, remote_key, max_write_sequence, created_at, tombstone
+ FROM study_sstable_files WHERE study_id = ?`
+	if activeOnly {
+		query += " AND tombstone = 0"
+	}
+	rows, err := q.QueryContext(ctx, query+" ORDER BY max_write_sequence, created_at, file_path", studyID)
 	if err != nil {
 		return nil, err
 	}

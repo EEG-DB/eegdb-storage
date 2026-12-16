@@ -140,3 +140,21 @@ func TestSignalReadCacheBoundsAndInvalidation(t *testing.T) {
 	}
 	require.Len(t, store.signalRefs, maxSignalStudies)
 }
+
+func TestSignalReadRefsCacheOnlyLiveFiles(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const id = "retired"
+	require.NoError(t, store.Create(ctx, makeTestStudy(id)))
+	for i := 0; i <= maxSignalFilesPerStudy; i++ {
+		require.NoError(t, store.AddSSTableRef(ctx, id, domain.SSTableRef{FilePath: fmt.Sprintf("f%d", i), Tombstone: i > 0}))
+	}
+	refs, _, err := store.SignalReadRefs(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, refs, 1)
+	require.Equal(t, "f0", refs[0].FilePath)
+	require.Contains(t, store.signalRefs, id)
+	manifest, err := store.GetSignalManifest(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, manifest.SSTableFiles, maxSignalFilesPerStudy+1)
+}

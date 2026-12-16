@@ -87,7 +87,7 @@ func (s *Store) SignalReadRefs(ctx context.Context, studyID string) ([]domain.SS
 	if err != nil {
 		return nil, false, projectionNotFound(err, "study", studyID)
 	}
-	refs, err := loadStudySSTableFiles(ctx, s.db, studyID)
+	refs, err := loadSSTableRefs(ctx, s.db, studyID, true)
 	if err == nil && len(refs) <= maxSignalFilesPerStudy {
 		if s.signalRefs == nil {
 			s.signalRefs = make(map[string]signalReadEntry)
