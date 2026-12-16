@@ -446,12 +446,13 @@ func (r *Reader) readBlockChannelChunk(blockOffset uint64, blockSize uint32, cha
 	return &chunks[0], nil
 }
 
-type graphRange struct {
+type riceRange struct {
+	algo   uint8
 	offset uint32
 	kind   uint8
 	lo, hi int
 }
-type graphRequest struct{ indices, slots []int }
+type riceRequest struct{ indices, slots []int }
 
 // A batch checks each block once. Only descriptors for identical local
 // sample intervals may share reconstruction, even within a single bundle.
@@ -486,7 +487,7 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 		return nil, nil
 	}
 	var chunks []domain.ColumnChunk
-	var groups map[graphRange]*graphRequest
+	var groups map[riceRange]*riceRequest
 	for i := uint32(0); i < bh.NumChunks; i++ {
 		if offset+ChunkHeaderSize > uint32(footerStart) {
 			return nil, fmt.Errorf("chunk header truncated")
@@ -558,14 +559,14 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 				if parseErr != nil {
 					return nil, fmt.Errorf("parse bundle reference: %w", parseErr)
 				}
-				if ranges != nil && ch.CompressAlgo == domain.CompressGraphRice {
+				if ranges != nil && (ch.CompressAlgo == domain.CompressGraphRice || ch.CompressAlgo == domain.CompressMultiChannelRice) {
 					if groups == nil {
-						groups = make(map[graphRange]*graphRequest)
+						groups = make(map[riceRange]*riceRequest)
 					}
-					key := graphRange{desc.BundleDataOffset, ch.DataType, sampleStart, sampleEnd}
+					key := riceRange{ch.CompressAlgo, desc.BundleDataOffset, ch.DataType, sampleStart, sampleEnd}
 					g := groups[key]
 					if g == nil {
-						g = &graphRequest{}
+						g = &riceRequest{}
 						groups[key] = g
 					}
 					g.indices = append(g.indices, int(desc.ChannelIndex))
@@ -610,7 +611,11 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 		}
 		switch key.kind {
 		case domain.DataTypeADC_RAW_INT16:
-			v, err := eegcodec.DecodeGraphRiceInt16Channels(data, g.indices, key.lo, key.hi)
+			decode := eegcodec.DecodeGraphRiceInt16Channels
+			if key.algo == domain.CompressMultiChannelRice {
+				decode = eegcodec.DecodeMCRiceInt16Channels
+			}
+			v, err := decode(data, g.indices, key.lo, key.hi)
 			if err != nil {
 				return nil, err
 			}
@@ -618,7 +623,11 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 				chunks[slot].Samples = v[j]
 			}
 		case domain.DataTypeADC_RAW_INT24:
-			v, err := eegcodec.DecodeGraphRiceInt24Channels(data, g.indices, key.lo, key.hi)
+			decode := eegcodec.DecodeGraphRiceInt24Channels
+			if key.algo == domain.CompressMultiChannelRice {
+				decode = eegcodec.DecodeMCRiceInt24Channels
+			}
+			v, err := decode(data, g.indices, key.lo, key.hi)
 			if err != nil {
 				return nil, err
 			}
@@ -626,7 +635,7 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 				chunks[slot].Samples24 = v[j]
 			}
 		default:
-			return nil, fmt.Errorf("graph rice: unsupported data type %d", key.kind)
+			return nil, fmt.Errorf("rice bundle: unsupported data type %d", key.kind)
 		}
 	}
 	return chunks, nil

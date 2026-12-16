@@ -268,11 +268,11 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		chunk.Float64 = samples
 
 	case domain.DataTypeINT64:
-		samples, err := decodeInt64Payload(header.CompressAlgo, compressed, n)
+		samples, err := eegcodec.DecodeInt64SamplesRange(compressed, wire.Algo(header.CompressAlgo), n, sampleStart, sampleEnd)
 		if err != nil {
 			return chunk, err
 		}
-		chunk.Int64 = samples[sampleStart:sampleEnd]
+		chunk.Int64 = samples
 
 	case domain.DataTypeEVENT:
 		events, err := eegcodec.DecodeEvents(compressed, wire.Algo(header.CompressAlgo), n)
@@ -440,27 +440,4 @@ func encodeInt64Raw(samples []int64) []byte {
 		binary.LittleEndian.PutUint64(out[i*8:], uint64(v))
 	}
 	return out
-}
-
-func decodeInt64Raw(data []byte, n int) ([]int64, error) {
-	want := n * 8
-	if len(data) != want {
-		return nil, fmt.Errorf("int64 raw size mismatch: expected %d, got %d", want, len(data))
-	}
-	out := make([]int64, n)
-	for i := 0; i < n; i++ {
-		out[i] = int64(binary.LittleEndian.Uint64(data[i*8:]))
-	}
-	return out, nil
-}
-
-func decodeInt64Payload(algo uint8, compressed []byte, n int) ([]int64, error) {
-	switch algo {
-	case domain.CompressNone:
-		return decodeInt64Raw(compressed, n)
-	case domain.CompressDeltaOfDeltaS8b, domain.CompressLZ4, domain.CompressZstd:
-		return eegcodec.DecodeInt64Samples(compressed, wire.Algo(algo), n)
-	default:
-		return nil, fmt.Errorf("unsupported compression for int64: %d", algo)
-	}
 }
