@@ -20,6 +20,9 @@ func (db *Database) recoverAllStudies() error {
 	}
 	dbLog.Info("recovering WAL", "study_count", len(studies))
 	for _, study := range studies {
+		if err := db.wal.EnsureCheckpoint(study.StudyID, study.MaxWriteSequence); err != nil {
+			return fmt.Errorf("restore checkpoint for study %s: %w", study.StudyID, err)
+		}
 		if len(study.Channels) > 0 {
 			db.memtables.SetStudyChannels(study.StudyID, study.Channels)
 		}

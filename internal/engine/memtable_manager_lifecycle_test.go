@@ -69,7 +69,8 @@ func TestCheckpointRemovesWALFiles(t *testing.T) {
 		assert.NotEqual(t, ".wal", filepath.Ext(entry.Name()))
 	}
 
-	cp := readCheckpoint(studyWALDir)
+	cp, err := readCheckpoint(studyWALDir)
+	require.NoError(t, err)
 	assert.Greater(t, cp, uint64(0))
 
 	wal2, err := NewWAL(walDir)

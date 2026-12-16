@@ -172,8 +172,9 @@ func projectionNotFound(err error, entity, id string) error {
 
 // RecoveryStudy contains only metadata required to rebuild in-memory state.
 type RecoveryStudy struct {
-	StudyID  string
-	Channels []domain.ChannelDef
+	MaxWriteSequence uint64
+	StudyID          string
+	Channels         []domain.ChannelDef
 }
 
 // StorageStats is an aggregate projection over SSTable references.
@@ -216,7 +217,8 @@ func (s *Store) ListRecoveryStudies(ctx context.Context) ([]RecoveryStudy, error
 	defer s.mu.RUnlock()
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT study_id
+		SELECT study_id, (SELECT COALESCE(MAX(f.max_write_sequence), 0)
+			FROM study_sstable_files f WHERE f.study_id = studies.study_id)
 		FROM studies
 		WHERE deletion_state = ?
 		ORDER BY created_at, study_id`, DeletionActive)
@@ -227,12 +229,13 @@ func (s *Store) ListRecoveryStudies(ctx context.Context) ([]RecoveryStudy, error
 	index := make(map[string]int)
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var seq uint64
+		if err := rows.Scan(&id, &seq); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		index[id] = len(studies)
-		studies = append(studies, RecoveryStudy{StudyID: id})
+		studies = append(studies, RecoveryStudy{StudyID: id, MaxWriteSequence: seq})
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

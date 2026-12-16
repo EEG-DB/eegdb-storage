@@ -221,7 +221,10 @@ func (w *WAL) recoverBatches(studyID string, visit func(walBatch)) error {
 	if err != nil {
 		return err
 	}
-	checkpoint := readCheckpoint(dir)
+	checkpoint, err := readCheckpoint(dir)
+	if err != nil {
+		return err
+	}
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".wal" {
 			continue
@@ -640,7 +643,10 @@ func (w *WAL) checkpointUpToLocked(studyID string, sequence uint64) error {
 	if err := os.MkdirAll(studyDir, 0755); err != nil {
 		return fmt.Errorf("create study wal dir: %w", err)
 	}
-	current := readCheckpoint(studyDir)
+	current, err := readCheckpoint(studyDir)
+	if err != nil {
+		return err
+	}
 	if sequence < current {
 		return fmt.Errorf("checkpoint sequence moved backwards: current %d, requested %d", current, sequence)
 	}
@@ -692,12 +698,15 @@ func (w *WAL) maxSequenceLocked(studyID string) (uint64, error) {
 	entries, err := os.ReadDir(studyDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return readCheckpoint(studyDir), nil
+			return readCheckpoint(studyDir)
 		}
 		return 0, err
 	}
 
-	maxSeq := readCheckpoint(studyDir)
+	maxSeq, err := readCheckpoint(studyDir)
+	if err != nil {
+		return 0, err
+	}
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".wal" {
 			continue
@@ -716,12 +725,38 @@ func checkpointPath(studyDir string) string {
 	return filepath.Join(studyDir, "checkpoint")
 }
 
-func readCheckpoint(studyDir string) uint64 {
-	data, err := os.ReadFile(checkpointPath(studyDir))
-	if err != nil || len(data) < 8 {
-		return 0
+// EnsureCheckpoint restores the lower bound from already published SSTables
+// before replay, without removing WAL files that may contain newer writes.
+func (w *WAL) EnsureCheckpoint(studyID string, published uint64) error {
+	if published == 0 {
+		return nil
 	}
-	return binary.LittleEndian.Uint64(data[:8])
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	dir := filepath.Join(w.basePath, walDirectoryName(studyID))
+	current, err := readCheckpoint(dir)
+	if err != nil || current >= published {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	return writeCheckpoint(dir, published)
+}
+
+func readCheckpoint(studyDir string) (uint64, error) {
+	path := checkpointPath(studyDir)
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if len(data) != 8 {
+		return 0, fmt.Errorf("invalid WAL checkpoint %s: expected 8 bytes, got %d", path, len(data))
+	}
+	return binary.LittleEndian.Uint64(data), nil
 }
 
 func writeCheckpoint(studyDir string, seq uint64) error {
