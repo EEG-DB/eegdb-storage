@@ -83,6 +83,10 @@ func updateStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) 
 	if err := updateStudyBaseTx(ctx, tx, study.Study); err != nil {
 		return err
 	}
+	// Only storage mutations may advance or replace the published signal bounds.
+	if _, err := tx.ExecContext(ctx, "UPDATE studies SET start_index=?, end_index=?, num_samples=? WHERE study_id=?", study.StartIndex, study.EndIndex, study.NumSamples, study.StudyID); err != nil {
+		return fmt.Errorf("update study bounds: %w", err)
+	}
 	if err := replaceStudyAttrsTx(ctx, tx, study.StudyID, study.Attributes.ToMap()); err != nil {
 		return err
 	}
@@ -103,9 +107,6 @@ func updateStudyBaseTx(ctx context.Context, tx *sql.Tx, study *domain.Study) err
 		`UPDATE studies SET
 			name = ?,
 			updated_at = ?,
-			start_index = ?,
-			end_index = ?,
-			num_samples = ?,
 			subject_id = ?,
 			patient_id = ?,
 			data_record_dur_sec = ?,
@@ -115,9 +116,6 @@ func updateStudyBaseTx(ctx context.Context, tx *sql.Tx, study *domain.Study) err
 		WHERE study_id = ?`,
 		study.Name,
 		time.Now().UTC().Format(time.RFC3339Nano),
-		study.StartIndex,
-		study.EndIndex,
-		study.NumSamples,
 		study.SubjectID,
 		study.PatientID,
 		study.DataRecordDurSec,

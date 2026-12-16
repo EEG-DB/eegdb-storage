@@ -81,3 +81,23 @@ func TestConcurrentEventAppendsDoNotLoseEvents(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, events, writers)
 }
+
+func TestStaleStudyUpdatePreservesPublishedBounds(t *testing.T) {
+	ctx := context.Background()
+	d := openTestDB(t)
+	st := createWALStudy(t, d, "study")
+	id := st.StudyID
+	_, err := d.WriteContinuousBatch(ctx, id, 0, 0, domain.SampleBatch{DataType: 1, Int16: []int16{7, 8, 9}})
+	require.NoError(t, err)
+	require.NoError(t, d.FlushMemTable(ctx, id))
+	got, err := d.GetStudyMetadata(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), got.EndIndex)
+	st.Name = "new name"
+	require.NoError(t, d.UpdateStudy(ctx, st))
+	got, err = d.GetStudyMetadata(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, st.Name, got.Name)
+	require.Equal(t, uint64(3), got.EndIndex)
+	require.Equal(t, int64(3), got.NumSamples)
+}

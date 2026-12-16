@@ -141,20 +141,10 @@ func (db *Database) UpdateStudyMetadata(ctx context.Context, studyID string, upd
 	db.opMu.RLock()
 	defer db.opMu.RUnlock()
 	db.transferTokens.Delete(studyID)
-	study, err := db.store.Get(ctx, studyID)
-	if err != nil {
+	if err := db.store.PatchCatalog(ctx, studyID, update); err != nil {
 		return nil, err
 	}
-	if update.Name != nil {
-		study.Name = *update.Name
-	}
-	if update.Attributes != nil {
-		study.Attributes = *update.Attributes
-	}
-	if err := db.store.UpdateCatalog(ctx, study.Study); err != nil {
-		return nil, err
-	}
-	return study.Metadata(), nil
+	return db.store.GetStudyMetadata(ctx, studyID)
 }
 
 // DeleteStudy logically deletes a study and schedules physical cleanup.

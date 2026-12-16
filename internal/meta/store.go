@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/eegdb/eegdb-storage/internal/domain"
 	"github.com/eegdb/eegdb-storage/internal/errdefs"
@@ -204,6 +205,29 @@ func (s *Store) UpdateCatalog(ctx context.Context, study *domain.Study) error {
 			return err
 		}
 		return replaceStudySourceFileTx(ctx, tx, study.StudyID, study.SourceFile, storedPath)
+	})
+}
+
+// PatchCatalog changes only the supplied fields under a single write lock.
+func (s *Store) PatchCatalog(ctx context.Context, id string, patch domain.StudyMetadataUpdate) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.db.Update(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE studies SET name=COALESCE(?, name), updated_at=? WHERE study_id=? AND deletion_state=?", patch.Name, time.Now().UTC().Format(time.RFC3339Nano), id, DeletionActive)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errdefs.NotFound("study", id)
+		}
+		if patch.Attributes != nil {
+			return replaceStudyAttrsTx(ctx, tx, id, patch.Attributes.ToMap())
+		}
+		return nil
 	})
 }
 
