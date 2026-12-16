@@ -66,6 +66,10 @@ func Open(opts Options) (result *Database, err error) {
 	defer logging.StartTimer(dbLog, "open", "data_dir", opts.DataDir)()
 
 	applyOptionsDefaults(&opts)
+	opts.DataDir, err = filepath.Abs(opts.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve data directory: %w", err)
+	}
 	if opts.MemTableCount < 2 {
 		return nil, fmt.Errorf("memtable count must be at least 2")
 	}

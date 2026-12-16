@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/eegdb/eegdb-storage/internal/ingest"
+	"github.com/eegdb/eegdb-storage/internal/meta"
 )
 
 const backupManifestName = "manifest.json"
@@ -105,13 +109,81 @@ func RestoreBackup(ctx context.Context, backupDir, destDataDir string) (*BackupM
 		return nil, err
 	}
 	srcData := filepath.Join(backupDir, "data")
-	if err := copyRestoreTree(ctx, srcData, destDataDir); err != nil {
+	// Keep the original catalog inaccessible to Open until all references are local.
+	destDataDir, err = filepath.Abs(destDataDir)
+	if err != nil {
+		return nil, err
+	}
+	stage, err := os.MkdirTemp(destDataDir, ".restore-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stage)
+	if err := copyRestoreTree(ctx, srcData, stage); err != nil {
+		return nil, err
+	}
+	if err := relocateBackup(ctx, stage, manifest.SourceDataDir, destDataDir); err != nil {
+		return nil, fmt.Errorf("relocate backup: %w", err)
+	}
+	entries, err := os.ReadDir(stage)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.Name() == "meta" {
+			continue
+		}
+		if err := os.Rename(filepath.Join(stage, entry.Name()), filepath.Join(destDataDir, entry.Name())); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.Rename(filepath.Join(stage, "meta"), filepath.Join(destDataDir, "meta")); err != nil {
 		return nil, err
 	}
 	if err := verifyRestoredDataDir(ctx, destDataDir); err != nil {
 		return nil, err
 	}
 	return manifest, nil
+}
+
+func relocateBackup(ctx context.Context, stage, source, dest string) error {
+	if _, err := os.Stat(filepath.Join(stage, "meta", "meta.db")); err != nil {
+		return err
+	}
+	local := func(path string) (string, error) {
+		if path == "" {
+			return "", nil
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil || !filepath.IsLocal(rel) || rel == "." {
+			return "", fmt.Errorf("path outside source database: %q", path)
+		}
+		return filepath.Join(dest, rel), nil
+	}
+	jobs, err := ingest.ListImportJobs(stage)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		job.SSTablePath, err = local(job.SSTablePath)
+		if err != nil {
+			return err
+		}
+		if path, e := local(job.FilePath); e == nil {
+			job.FilePath = path
+		} else {
+			// An external import input is never owned by the restored database.
+			job.RemoveSourceOnComplete = false
+		}
+		if err := ingest.SaveImportJob(stage, job); err != nil {
+			return err
+		}
+	}
+	store, err := meta.NewStore(filepath.Join(stage, "meta"))
+	if err != nil {
+		return err
+	}
+	return errors.Join(store.RelocateFiles(ctx, local), store.Close())
 }
 
 // ReadBackupManifest reads backup metadata.
