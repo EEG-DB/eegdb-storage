@@ -22,25 +22,7 @@ func (s *Store) FindStudies(ctx context.Context, attrs map[string]string) ([]str
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	query, args := buildFindStudiesQuery(attrs)
-	if modality, ok := attrs["acquisition_modality"]; ok {
-		remaining := make(map[string]string, len(attrs)-1)
-		for key, value := range attrs {
-			if key != "acquisition_modality" {
-				remaining[key] = value
-			}
-		}
-		const filter = `SELECT a.study_id FROM study_acquisition a
-			WHERE EXISTS (
-				SELECT 1 FROM json_each(a.metadata, '$.modalities') WHERE value = ?
-			)`
-		query, args = filter, []any{modality}
-		if len(remaining) != 0 {
-			attrQuery, attrArgs := buildFindStudiesQuery(remaining)
-			query = filter + " INTERSECT " + attrQuery
-			args = append(args, attrArgs...)
-		}
-	}
+	query, args := buildStudyFilter(attrs)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		indexLog.Error("find studies failed", "err", err)
@@ -139,4 +121,27 @@ func ValidateAttrKey(key string) error {
 		return errdefs.InvalidArgument("attribute key cannot contain '='")
 	}
 	return nil
+}
+
+func buildStudyFilter(attrs map[string]string) (string, []any) {
+	query, args := buildFindStudiesQuery(attrs)
+	if modality, ok := attrs["acquisition_modality"]; ok {
+		remaining := make(map[string]string, len(attrs)-1)
+		for key, value := range attrs {
+			if key != "acquisition_modality" {
+				remaining[key] = value
+			}
+		}
+		const filter = `SELECT a.study_id FROM study_acquisition a
+			WHERE EXISTS (
+				SELECT 1 FROM json_each(a.metadata, '$.modalities') WHERE value = ?
+			)`
+		query, args = filter, []any{modality}
+		if len(remaining) != 0 {
+			attrQuery, attrArgs := buildFindStudiesQuery(remaining)
+			query = filter + " INTERSECT " + attrQuery
+			args = append(args, attrArgs...)
+		}
+	}
+	return query, args
 }

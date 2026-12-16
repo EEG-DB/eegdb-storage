@@ -239,15 +239,15 @@ func (db *Database) FindStudies(ctx context.Context, attrs map[string]string) ([
 
 // FindStudyMetadata finds public study projections by attributes.
 func (db *Database) FindStudyMetadata(ctx context.Context, attrs map[string]string) ([]*domain.StudyMetadata, error) {
-	studies, err := db.FindStudies(ctx, attrs)
-	if err != nil {
-		return nil, err
+	if len(attrs) == 0 {
+		return []*domain.StudyMetadata{}, ctx.Err()
 	}
-	result := make([]*domain.StudyMetadata, 0, len(studies))
-	for _, study := range studies {
-		result = append(result, study.Metadata())
-	}
-	return result, nil
+	return db.store.ListStudyMetadata(ctx, attrs)
+}
+
+// ListStudyMetadata returns the active catalog in ListStudies order.
+func (db *Database) ListStudyMetadata(ctx context.Context) ([]*domain.StudyMetadata, error) {
+	return db.store.ListStudyMetadata(ctx, nil)
 }
 
 // ListStudies returns all study IDs.

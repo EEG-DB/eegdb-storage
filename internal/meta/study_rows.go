@@ -214,7 +214,24 @@ func loadStudyWithState(ctx context.Context, q studyExecutor, studyID string, ac
 	return study, nil
 }
 
+const studyBaseSelect = `
+		SELECT study_id, name, created_at, start_index, end_index, num_samples,
+		       subject_id, patient_id, data_record_dur_sec, record_start_time,
+		       source_file_format, source_format_warning
+		FROM studies`
+
+type studyScanner interface{ Scan(...any) error }
+
 func loadStudyBase(ctx context.Context, q studyExecutor, studyID string, activeOnly bool) (*storage.StudyRecord, error) {
+	query := studyBaseSelect + " WHERE study_id = ?"
+	if activeOnly {
+		query += " AND deletion_state = 'active'"
+	}
+	return scanStudyBase(q.QueryRowContext(ctx, query, studyID))
+}
+
+func scanStudyBase(row studyScanner) (*storage.StudyRecord, error) {
+	var studyID string
 	var (
 		name                string
 		createdAt           string
@@ -228,15 +245,7 @@ func loadStudyBase(ctx context.Context, q studyExecutor, studyID string, activeO
 		sourceFileFormat    string
 		sourceFormatWarning string
 	)
-	query := `
-		SELECT name, created_at, start_index, end_index, num_samples,
-		       subject_id, patient_id, data_record_dur_sec, record_start_time,
-		       source_file_format, source_format_warning
-		FROM studies WHERE study_id = ?`
-	if activeOnly {
-		query += ` AND deletion_state = 'active'`
-	}
-	err := q.QueryRowContext(ctx, query, studyID).Scan(
+	err := row.Scan(&studyID,
 		&name, &createdAt, &startIndex, &endIndex, &numSamples,
 		&subjectID, &patientID, &dataRecordDurSec, &recordStartTime,
 		&sourceFileFormat, &sourceFormatWarning,
@@ -268,7 +277,16 @@ func loadStudySourceFile(ctx context.Context, q studyExecutor, studyID string) (
 	return source, err
 }
 
+const studySourceSelect = `
+		SELECT study_id, original_name, source_uri, stored_path, format, sha256,
+		       size_bytes, modified_at, imported_at, imported_by, software_version
+		FROM study_source_files`
+
 func loadStudySourceFileRecord(ctx context.Context, q studyExecutor, studyID string) (*domain.SourceFileMetadata, string, error) {
+	return scanStudySource(q.QueryRowContext(ctx, studySourceSelect+" WHERE study_id = ?", studyID), &studyID)
+}
+
+func scanStudySource(row studyScanner, id *string) (*domain.SourceFileMetadata, string, error) {
 	var (
 		originalName    string
 		sourceURI       string
@@ -281,10 +299,7 @@ func loadStudySourceFileRecord(ctx context.Context, q studyExecutor, studyID str
 		importedBy      string
 		softwareVersion string
 	)
-	err := q.QueryRowContext(ctx, `
-		SELECT original_name, source_uri, stored_path, format, sha256,
-		       size_bytes, modified_at, imported_at, imported_by, software_version
-		FROM study_source_files WHERE study_id = ?`, studyID).Scan(
+	err := row.Scan(id,
 		&originalName, &sourceURI, &storedPath, &format, &sha256,
 		&sizeBytes, &modifiedAt, &importedAt, &importedBy, &softwareVersion,
 	)
@@ -319,71 +334,78 @@ func loadStudyAttrs(ctx context.Context, q studyExecutor, studyID string) (domai
 	defer rows.Close()
 
 	var attrs domain.StudyAttrs
-	custom := map[string]string{}
 	for rows.Next() {
 		var key, value string
 		if err := rows.Scan(&key, &value); err != nil {
 			return domain.StudyAttrs{}, err
 		}
-		switch key {
-		case "lab":
-			attrs.Lab = value
-		case "pi":
-			attrs.PrincipalInvestigator = value
-		case "device_type":
-			attrs.DeviceType = value
-		case "device_serial":
-			attrs.DeviceSerial = value
-		case "sampling_rate":
-			attrs.SamplingRate = value
-		case "paradigm":
-			attrs.Paradigm = value
-		case "population":
-			attrs.Population = value
-		case "condition":
-			attrs.Condition = value
-		case "session":
-			attrs.Session = value
-		case "ethics_approval":
-			attrs.EthicsApproval = value
-		default:
-			custom[key] = value
-		}
+		setStudyAttr(&attrs, key, value)
 	}
-	if err := rows.Err(); err != nil {
-		return domain.StudyAttrs{}, err
-	}
-	if len(custom) > 0 {
-		attrs.Custom = custom
-	}
-	return attrs, nil
+	return attrs, rows.Err()
 }
 
-func loadStudyChannels(ctx context.Context, q studyExecutor, studyID string) ([]domain.ChannelDef, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT label, type, unit, channel_id, data_type, sample_rate,
+func setStudyAttr(attrs *domain.StudyAttrs, key, value string) {
+	switch key {
+	case "lab":
+		attrs.Lab = value
+	case "pi":
+		attrs.PrincipalInvestigator = value
+	case "device_type":
+		attrs.DeviceType = value
+	case "device_serial":
+		attrs.DeviceSerial = value
+	case "sampling_rate":
+		attrs.SamplingRate = value
+	case "paradigm":
+		attrs.Paradigm = value
+	case "population":
+		attrs.Population = value
+	case "condition":
+		attrs.Condition = value
+	case "session":
+		attrs.Session = value
+	case "ethics_approval":
+		attrs.EthicsApproval = value
+	default:
+		if attrs.Custom == nil {
+			attrs.Custom = make(map[string]string)
+		}
+		attrs.Custom[key] = value
+	}
+}
+
+const studyChannelSelect = `
+		SELECT study_id, label, type, unit, channel_id, data_type, sample_rate,
 		       samples_per_record, physical_min, physical_max, digital_min,
 		       digital_max, scale_factor, offset, transducer, prefilter
-		FROM study_channels WHERE study_id = ? ORDER BY channel_id, id`, studyID)
+		FROM study_channels`
+
+func loadStudyChannels(ctx context.Context, q studyExecutor, studyID string) ([]domain.ChannelDef, error) {
+	rows, err := q.QueryContext(ctx, studyChannelSelect+" WHERE study_id = ? ORDER BY channel_id, id", studyID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
 	var channels []domain.ChannelDef
 	for rows.Next() {
-		var ch domain.ChannelDef
-		if err := rows.Scan(
-			&ch.Label, &ch.Type, &ch.Unit, &ch.ChannelID, &ch.DataType,
-			&ch.SampleRate, &ch.SamplesPerRecord, &ch.PhysicalMin, &ch.PhysicalMax,
-			&ch.DigitalMin, &ch.DigitalMax, &ch.ScaleFactor, &ch.Offset,
-			&ch.Transducer, &ch.Prefilter,
-		); err != nil {
+		ch, err := scanStudyChannel(rows, &studyID)
+		if err != nil {
 			return nil, err
 		}
 		channels = append(channels, ch)
 	}
 	return channels, rows.Err()
+}
+
+func scanStudyChannel(row studyScanner, id *string) (domain.ChannelDef, error) {
+	var ch domain.ChannelDef
+	err := row.Scan(id,
+		&ch.Label, &ch.Type, &ch.Unit, &ch.ChannelID, &ch.DataType,
+		&ch.SampleRate, &ch.SamplesPerRecord, &ch.PhysicalMin, &ch.PhysicalMax,
+		&ch.DigitalMin, &ch.DigitalMax, &ch.ScaleFactor, &ch.Offset,
+		&ch.Transducer, &ch.Prefilter,
+	)
+	return ch, err
 }
 
 func loadStudyEvents(ctx context.Context, q studyExecutor, studyID string) ([]domain.Event, error) {

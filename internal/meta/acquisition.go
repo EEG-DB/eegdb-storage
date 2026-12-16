@@ -31,6 +31,10 @@ func loadStudyAcquisition(ctx context.Context, q studyExecutor, id string) (*dom
 	if err != nil {
 		return nil, err
 	}
+	return decodeAcquisition(data)
+}
+
+func decodeAcquisition(data string) (*domain.AcquisitionMetadata, error) {
 	var metadata domain.AcquisitionMetadata
 	if err := json.Unmarshal([]byte(data), &metadata); err != nil {
 		return nil, fmt.Errorf("decode acquisition metadata: %w", err)
