@@ -43,7 +43,7 @@ func TestGetMemTableWithWrite(t *testing.T) {
 	mt.Write(0, 1000000, 100)
 	mt.Write(0, 1000001, 101)
 
-	assert.Equal(t, int64(28), mt.Size())
+	assert.Equal(t, int64(cap(mt.records[0]))*memTableRecordBytes, mt.Size())
 }
 
 func TestCheckpointRemovesWALFiles(t *testing.T) {

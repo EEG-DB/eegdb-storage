@@ -7,6 +7,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"unsafe"
 
 	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
 	"github.com/eegdb/eegdb-storage/internal/domain"
@@ -25,6 +26,8 @@ type MemTableRecord struct {
 	Value       int16
 	writeOrder  uint64
 }
+
+const memTableRecordBytes = int64(unsafe.Sizeof(MemTableRecord{}))
 
 // MemTable holds in-memory data before flushing to SSTable
 type MemTable struct {
@@ -75,8 +78,9 @@ func (mt *MemTable) writeAtLocked(channelID uint16, sampleIndex uint64, value in
 		writeOrder:  mt.writeOrder,
 	}
 
-	mt.records[channelID] = append(mt.records[channelID], rec)
-	mt.size += 14 // approx size: 2 + 8 + 4 = 14 bytes (was 12 with int64 timestamp)
+	records := mt.records[channelID]
+	mt.records[channelID] = append(records, rec)
+	mt.size += int64(cap(mt.records[channelID])-cap(records)) * memTableRecordBytes
 
 	if !mt.hasData || sampleIndex < mt.minIndex {
 		mt.minIndex = sampleIndex
@@ -96,6 +100,12 @@ func (mt *MemTable) WriteBatch(channelID uint16, sampleIndices []uint64, values 
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
 
+	if len(sampleIndices) == 0 {
+		return nil
+	}
+	records := mt.records[channelID]
+	grown := slices.Grow(records, len(values))
+	mt.size += int64(cap(grown)-cap(records)) * memTableRecordBytes
 	for i := range sampleIndices {
 		mt.writeOrder++
 		rec := MemTableRecord{
@@ -104,8 +114,7 @@ func (mt *MemTable) WriteBatch(channelID uint16, sampleIndices []uint64, values 
 			Value:       values[i],
 			writeOrder:  mt.writeOrder,
 		}
-		mt.records[channelID] = append(mt.records[channelID], rec)
-		mt.size += 14
+		grown = append(grown, rec)
 
 		if !mt.hasData || sampleIndices[i] < mt.minIndex {
 			mt.minIndex = sampleIndices[i]
@@ -116,12 +125,10 @@ func (mt *MemTable) WriteBatch(channelID uint16, sampleIndices []uint64, values 
 		mt.hasData = true
 	}
 
-	// Update nextIndex
-	if len(sampleIndices) > 0 {
-		lastIdx := sampleIndices[len(sampleIndices)-1]
-		if lastIdx+1 > mt.nextIndex[channelID] {
-			mt.nextIndex[channelID] = lastIdx + 1
-		}
+	mt.records[channelID] = grown
+	lastIdx := sampleIndices[len(sampleIndices)-1]
+	if lastIdx+1 > mt.nextIndex[channelID] {
+		mt.nextIndex[channelID] = lastIdx + 1
 	}
 
 	return nil

@@ -136,7 +136,7 @@ func TestMemTableSizeTracking(t *testing.T) {
 	assert.False(t, mt.IsFull())
 
 	mt.Write(0, 1000, 1)
-	assert.Equal(t, int64(14), mt.Size()) // 14 bytes per record
+	assert.Equal(t, memTableRecordBytes, mt.Size())
 	assert.False(t, mt.IsFull())
 
 	// Fill up
@@ -144,6 +144,15 @@ func TestMemTableSizeTracking(t *testing.T) {
 		mt.Write(0, uint64(2000+i), int16(i))
 	}
 	assert.True(t, mt.IsFull())
+}
+
+func TestMemTableBatchAccountsForRetainedCapacity(t *testing.T) {
+	mt := NewMemTable("sizes", 1024)
+	mt.Write(1, 0, 10)
+	for i := 0; i < 20; i++ {
+		assert.NoError(t, mt.WriteBatch(0, []uint64{0, 1, 2}, []int16{1, 2, 3}))
+		assert.Equal(t, int64(cap(mt.records[0])+cap(mt.records[1]))*memTableRecordBytes, mt.Size())
+	}
 }
 
 func TestMemTableTimeRange(t *testing.T) {
@@ -163,7 +172,7 @@ func TestMemTableClear(t *testing.T) {
 
 	mt.Write(0, 1000, 1)
 	mt.Write(0, 2000, 2)
-	assert.Equal(t, int64(28), mt.Size())
+	assert.Equal(t, int64(cap(mt.records[0]))*memTableRecordBytes, mt.Size())
 
 	mt.Clear()
 	assert.Equal(t, int64(0), mt.Size())
