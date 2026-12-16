@@ -19,7 +19,8 @@ import (
 )
 
 var ctx = context.Background()
-var window = flag.String("flush-window", "1s", "storage window for writes and reads: 1s, 10s, 30s or auto")
+var compactCodec = flag.String("compact-codec", "", "L1 compression policy (defaults to the write codec)")
+var window = flag.String("flush-window", "1s", "storage window for writes and reads: 1s, 10s, 30s, 60s or auto")
 
 type recording struct {
 	name     string
@@ -121,6 +122,8 @@ func options(path string, mode codec.BlockCodec) storage.Options {
 		o.WindowDurationMs = 10000
 	case "30s":
 		o.WindowDurationMs = 30000
+	case "60s":
+		o.WindowDurationMs = 60000
 	case "auto":
 		o.WindowDurationMs = 30000
 		o.FlushAutoWindowDuration = true
@@ -429,7 +432,7 @@ func BenchmarkStorageCompaction(b *testing.B) {
 			modes(b, func(b *testing.B, mode codec.BlockCodec) {
 				b.StopTimer()
 				root := b.TempDir()
-				var live, size int64
+				var inputBytes, live, size int64
 				var before, after int
 				b.SetBytes(r.raw)
 				b.ReportAllocs()
@@ -437,13 +440,20 @@ func BenchmarkStorageCompaction(b *testing.B) {
 				b.StopTimer()
 				for i := 0; i < b.N; i++ {
 					path := filepath.Join(root, "db")
-					d := open(b, path, mode)
+					opts := options(path, mode)
+					if *compactCodec != "" {
+						l1, err := codec.ParseBlockCodec(*compactCodec)
+						check(b, err)
+						opts.CompactBlockCodec = l1
+					}
+					d, err := storage.OpenDatabase(opts)
+					check(b, err)
 					s := create(b, d, r)
 					for chunk := 0; chunk < 8; chunk++ {
 						write(b, d, s, r, chunk, 8)
 						check(b, d.FlushMemTable(ctx, s.StudyID))
 					}
-					_, before = liveSize(b, d, s)
+					inputBytes, before = liveSize(b, d, s)
 					if before < 2 {
 						b.Fatal("compaction requires multiple input files")
 					}
@@ -466,6 +476,8 @@ func BenchmarkStorageCompaction(b *testing.B) {
 					check(b, os.RemoveAll(path))
 				}
 				report(b, r.raw, live, size)
+				b.ReportMetric(float64(inputBytes), "input-edb-B")
+				b.ReportMetric(float64(live)/float64(inputBytes), "output/input")
 				b.ReportMetric(float64(before), "input-files")
 				b.ReportMetric(float64(after), "output-files")
 			})
