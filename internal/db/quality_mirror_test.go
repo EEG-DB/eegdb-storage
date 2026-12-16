@@ -2,11 +2,13 @@ package db
 
 import (
 	"context"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/quality"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/eegdb/eegdb-storage/internal/quality"
+	edffixture "github.com/eegdb/eegdb-storage/internal/testfixture/edf"
+	"github.com/stretchr/testify/require"
 )
 
 func TestQualityReviewPreservesRecordingOrigin(t *testing.T) {
@@ -28,19 +30,46 @@ func TestQualityReviewPreservesRecordingOrigin(t *testing.T) {
 		token, err := d.TransferToken(ctx, id)
 		require.NoError(t, err)
 		require.NotEmpty(t, events)
-		for _, e := range events {
-			t.Logf("event %s @ %d", e.Code, e.Onset)
-		}
 		return token, events[0].Onset
 	}
-	_, tsBefore := show()
+	before, tsBefore := show()
 	annotations, err := d.Quality().QueryQualityAnnotations(ctx, domain.QueryQualityFilter{StudyID: id})
 	require.NoError(t, err)
 	a := annotations[0]
 	a.ReviewNote = "review"
 	_, err = d.Quality().UpdateQualityAnnotation(ctx, a)
 	require.NoError(t, err)
-	_, tsAfter := show()
+	after, tsAfter := show()
+	require.NotEqual(t, before, after)
+	require.NoError(t, d.Quality().DeleteQualityAnnotation(ctx, id, a.ID))
+	deleted, err := d.TransferToken(ctx, id)
+	require.NoError(t, err)
+	require.NotEqual(t, after, deleted)
 	require.Equal(t, origin.UnixMicro()+4_000_000, tsBefore)
 	require.Equal(t, tsBefore, tsAfter)
+}
+
+func TestTransferTokenTracksResume(t *testing.T) {
+	dir := t.TempDir()
+	p, err := edffixture.CreateEDFFileForTest(dir, 2, 10, 10)
+	require.NoError(t, err)
+	d := openTestDB(t)
+	ctx := context.Background()
+	st, job, err := d.Imports().ImportEDFPartial(ctx, p, domain.StudyAttrs{}, 4)
+	require.NoError(t, err)
+	show := func(count int) string {
+		token, err := d.TransferToken(ctx, st.StudyID)
+		require.NoError(t, err)
+		data, err := d.QueryChannelByIndex(ctx, st.StudyID, 0, 0, 100)
+		require.NoError(t, err)
+		require.Len(t, data, count)
+		return token
+	}
+	before := show(40)
+	_, err = d.Imports().ImportEDFResume(ctx, job)
+	require.NoError(t, err)
+	after := show(100)
+	if before == after {
+		t.Errorf("resume changed sample count with unchanged transfer token")
+	}
 }

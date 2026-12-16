@@ -40,16 +40,17 @@ func (db *Database) Quality() *Quality {
 
 // Imports owns file ingestion and resumable import jobs.
 type Imports struct {
-	dataDir      string
-	store        *meta.Store
-	memtables    *engine.MemTableManager
-	importer     *ingest.EDFImporter
-	sstableFiles sstable.FileStore
-	logger       *slog.Logger
-	operationMu  *sync.RWMutex
-	jobMu        sync.Mutex
-	createStudy  func(context.Context, *storage.StudyRecord) error
-	deleteStudy  func(context.Context, string) error
+	transferTokens *sync.Map
+	dataDir        string
+	store          *meta.Store
+	memtables      *engine.MemTableManager
+	importer       *ingest.EDFImporter
+	sstableFiles   sstable.FileStore
+	logger         *slog.Logger
+	operationMu    *sync.RWMutex
+	jobMu          sync.Mutex
+	createStudy    func(context.Context, *storage.StudyRecord) error
+	deleteStudy    func(context.Context, string) error
 }
 
 // Imports returns the ingestion service associated with this Database.

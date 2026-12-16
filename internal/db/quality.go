@@ -21,6 +21,7 @@ func (s *Quality) AddQualityAnnotation(ctx context.Context, annotation domain.Qu
 	if err != nil {
 		return domain.QualityAnnotation{}, err
 	}
+	s.transferTokens.Delete(annotation.StudyID)
 	return stored, nil
 }
 
@@ -31,13 +32,18 @@ func (s *Quality) UpdateQualityAnnotation(ctx context.Context, annotation domain
 	if err != nil {
 		return domain.QualityAnnotation{}, err
 	}
+	s.transferTokens.Delete(annotation.StudyID)
 	return stored, nil
 }
 
 func (s *Quality) DeleteQualityAnnotation(ctx context.Context, studyID string, annotationID int64) error {
 	s.operationMu.RLock()
 	defer s.operationMu.RUnlock()
-	return s.store.DeleteQualityAnnotation(ctx, studyID, annotationID)
+	if err := s.store.DeleteQualityAnnotation(ctx, studyID, annotationID); err != nil {
+		return err
+	}
+	s.transferTokens.Delete(studyID)
+	return nil
 }
 
 // QueryQualityAnnotations returns quality annotations for a study/range.

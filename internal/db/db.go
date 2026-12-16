@@ -152,15 +152,16 @@ func Open(opts Options) (result *Database, err error) {
 		transferTokens: &db.transferTokens, querySpans: db.QueryChannelSpansByIndex,
 	}
 	db.imports = &Imports{
-		dataDir:      db.dataDir,
-		store:        store,
-		memtables:    db.memtables,
-		importer:     db.edfImporter,
-		sstableFiles: db.sstableFiles,
-		logger:       db.logger,
-		operationMu:  &db.opMu,
-		createStudy:  db.createStudy,
-		deleteStudy:  db.DeleteStudy,
+		transferTokens: &db.transferTokens,
+		dataDir:        db.dataDir,
+		store:          store,
+		memtables:      db.memtables,
+		importer:       db.edfImporter,
+		sstableFiles:   db.sstableFiles,
+		logger:         db.logger,
+		operationMu:    &db.opMu,
+		createStudy:    db.createStudy,
+		deleteStudy:    db.DeleteStudy,
 	}
 	db.maintenance = &Maintenance{
 		dataDir:                           db.dataDir,

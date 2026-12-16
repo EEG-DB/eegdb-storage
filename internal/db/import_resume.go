@@ -118,6 +118,7 @@ func (s *Imports) ImportEDFResume(ctx context.Context, jobID string) (*domain.St
 	if err := s.store.PublishImportProgress(ctx, job.StudyID, ref, result.Events, endIndex, result.NumSamples); err != nil {
 		return nil, err
 	}
+	s.transferTokens.Delete(job.StudyID)
 	study, err := s.store.Get(ctx, job.StudyID)
 	if err != nil {
 		return nil, err
