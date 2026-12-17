@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/eegdb/go-edflib"
 )
 

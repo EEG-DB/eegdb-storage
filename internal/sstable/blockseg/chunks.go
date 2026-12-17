@@ -3,7 +3,7 @@ package blockseg
 import (
 	"sort"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // GroupByUniqueChannel partitions chunks so one physical block contains at

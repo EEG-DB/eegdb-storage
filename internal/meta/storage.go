@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 )
 
 // PublishSSTable atomically attaches an SSTable and advances the study high-water marks.

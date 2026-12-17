@@ -15,8 +15,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/logging"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
 )
 
 var walLogger = logging.L("wal")

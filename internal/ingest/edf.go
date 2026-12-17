@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/logging"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/eegdb/go-edflib"
 )
 

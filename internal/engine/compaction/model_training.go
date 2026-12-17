@@ -3,7 +3,7 @@ package compaction
 import (
 	"math"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // Collect a bounded prefix across physical windows before opening the file.

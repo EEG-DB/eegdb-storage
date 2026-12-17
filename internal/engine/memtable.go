@@ -9,11 +9,11 @@ import (
 	"time"
 	"unsafe"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/logging"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
-	"github.com/eegdb/eegdb-storage/internal/sstable/blockseg"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable/blockseg"
 )
 
 var memtableLogger = logging.L("memtable")

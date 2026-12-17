@@ -1,8 +1,8 @@
 package sstable
 
 import (
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // This is a screening estimate, not a lower bound. Leave a 15% allowance

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/query"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/query"
 )
 
 // ChannelSignalSnapshot contains one channel's samples with gaps preserved.

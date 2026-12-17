@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 func (db *Database) openSSTableReader(ctx context.Context, ref domain.SSTableRef) (channelChunkReader, error) {

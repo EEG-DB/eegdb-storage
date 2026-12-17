@@ -7,11 +7,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
-	"github.com/eegdb/eegdb-storage/internal/idgen"
-	"github.com/eegdb/eegdb-storage/internal/ingest"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/idgen"
+	"github.com/EEG-DB/eegdb-storage/internal/ingest"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 )
 
 // ImportJobStatus exposes resumable import progress without revealing local file paths.

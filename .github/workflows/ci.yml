@@ -164,7 +164,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Reject server imports from storage
         run: |
-          if rg -n 'github\.com/eegdb/eegdb(/|\")' --glob '*.go' --glob 'go.mod' .; then
+          if rg -n 'github\.com/EEG-DB/eeg-db(/|\")' --glob '*.go' --glob 'go.mod' .; then
             echo "eegdb-storage must not import the EEGDB server module" >&2
             exit 1
           fi

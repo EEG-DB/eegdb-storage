@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 )
 
 type studyExecutor interface {

@@ -3,8 +3,8 @@ package db
 import (
 	"context"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/query"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/query"
 )
 
 // QueryChannelSpansByIndex reads int16 samples while preserving gaps as

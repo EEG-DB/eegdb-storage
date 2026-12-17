@@ -9,14 +9,14 @@ import (
 	"path/filepath"
 	"sync"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/coldstorage"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/engine"
-	"github.com/eegdb/eegdb-storage/internal/ingest"
-	"github.com/eegdb/eegdb-storage/internal/logging"
-	"github.com/eegdb/eegdb-storage/internal/meta"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/coldstorage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/engine"
+	"github.com/EEG-DB/eegdb-storage/internal/ingest"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 )
 
 var dbLog = logging.L("db")

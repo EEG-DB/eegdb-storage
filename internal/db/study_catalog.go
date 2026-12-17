@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
-	"github.com/eegdb/eegdb-storage/internal/idgen"
-	"github.com/eegdb/eegdb-storage/internal/logging"
-	"github.com/eegdb/eegdb-storage/internal/meta"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/idgen"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 )
 
 // CreateStudy creates a study, assigning an ID when one is not supplied.

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 )
 
 // ChunkIterator walks a channel in fixed-size overlapping windows for ML training.

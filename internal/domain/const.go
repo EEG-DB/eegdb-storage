@@ -1,6 +1,6 @@
 package domain
 
-import "github.com/eegdb/eegdb-codec/pkg/wire"
+import "github.com/EEG-DB/eegdb-codec/pkg/wire"
 
 // Magic numbers
 const (

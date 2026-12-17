@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/eegdb/eegdb-storage/internal/audit"
+	"github.com/EEG-DB/eegdb-storage/internal/audit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -37,7 +37,7 @@ else
   CGO_ENABLED=1 go build -buildmode=c-shared \
     -o "$NATIVE_DIR/$LIB_NAME" ./bindings/native
 fi
-CODEC_DIR="$(go list -m -f '{{.Dir}}' github.com/eegdb/eegdb-codec)"
+CODEC_DIR="$(go list -m -f '{{.Dir}}' github.com/EEG-DB/eegdb-codec)"
 cp "$CODEC_DIR/internal/codec/format/wavpack/license.txt" "$PACKAGE_DIR/WAVPACK-LICENSE"
 edflib_dir="$(go list -m -f '{{.Dir}}' github.com/eegdb/go-edflib)"
 cp "$edflib_dir/LICENSE" "$PACKAGE_DIR/GO-EDFLIB-LICENSE"

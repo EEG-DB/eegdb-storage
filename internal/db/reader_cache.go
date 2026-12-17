@@ -4,7 +4,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/eegdb/eegdb-storage/internal/sstable"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 )
 
 const (

@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/storage"
-	edffixture "github.com/eegdb/eegdb-storage/internal/testfixture/edf"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
+	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/eegdb/go-edflib"
 	"github.com/stretchr/testify/require"
 )

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // High-bit length separates WB01 from scalar frames. Little endian:

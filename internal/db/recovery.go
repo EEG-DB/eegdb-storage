@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 )
 
 // recoverAllStudies recovers WAL data for all existing studies.

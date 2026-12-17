@@ -1,3 +1,5 @@
+github.com/EEG-DB/eegdb-codec v0.1.1-0.20261217134642-8519465763d0 h1:TGua8ZGYDRvHfNwQawwvcpM6V3M33/YoXP+PLrO2rwY=
+github.com/EEG-DB/eegdb-codec v0.1.1-0.20261217134642-8519465763d0/go.mod h1:+AnVgPTgK14qvQeC4kpvtIDLvJK9wBh0zhaFqmp4ubk=
 github.com/aws/aws-sdk-go-v2 v1.42.0 h1:XvXMJTkFQtpBKIWZnmr9ZEOc2InWM2yldjXEJ/bymhA=
 github.com/aws/aws-sdk-go-v2 v1.42.0/go.mod h1:27+ACypSLljLAEKsCYOmrjKh83vuTRkuAe9Uv/3A4bg=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.13 h1:p1BBrg/Hhp6uK7zpejeI8QFXHJeC/mynzi04Sl03k9g=
@@ -40,8 +42,6 @@ github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
-github.com/eegdb/eegdb-codec v0.1.1-0.20261216142523-108fcf10ac83 h1:CN90tsJHSmfbk2jVW5UnTZoOvtsmgBbCi/avJ3yrZZw=
-github.com/eegdb/eegdb-codec v0.1.1-0.20261216142523-108fcf10ac83/go.mod h1:ddJ3mpGwz+HMfmdVNwd6n3SXZ3MRl/IVvovNcRmopMk=
 github.com/eegdb/go-edflib v0.1.0 h1:KucJzAwMgD1bvvGiDZPwp9WYcseRFmelf0PFtlE7FG0=
 github.com/eegdb/go-edflib v0.1.0/go.mod h1:KwkHteT/+sccYf7pWBrt7YuKCS+xIeUCom+L0KOAJT0=
 github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e h1:ijClszYn+mADRFY17kjQEVQ1XRhq2/JR1M3sGqeJoxs=

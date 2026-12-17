@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	sqliteinfra "github.com/eegdb/eegdb-storage/internal/sqlite"
+	sqliteinfra "github.com/EEG-DB/eegdb-storage/internal/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

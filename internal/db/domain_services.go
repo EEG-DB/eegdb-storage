@@ -5,12 +5,12 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/engine"
-	"github.com/eegdb/eegdb-storage/internal/ingest"
-	"github.com/eegdb/eegdb-storage/internal/meta"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/engine"
+	"github.com/EEG-DB/eegdb-storage/internal/ingest"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 )
 
 // Events owns event persistence and derived trial queries.

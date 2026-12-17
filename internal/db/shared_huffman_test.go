@@ -3,7 +3,7 @@ package db
 import (
 	"testing"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/stretchr/testify/require"
 )
 

@@ -11,11 +11,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/eegdb/eegdb-codec/pkg/codec"
-	storage "github.com/eegdb/eegdb-storage"
-	"github.com/eegdb/eegdb-storage/internal/logging"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
-	fixture "github.com/eegdb/eegdb-storage/internal/testfixture/edf"
+	"github.com/EEG-DB/eegdb-codec/pkg/codec"
+	storage "github.com/EEG-DB/eegdb-storage"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
+	fixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 )
 
 var ctx = context.Background()

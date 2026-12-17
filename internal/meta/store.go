@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
-	"github.com/eegdb/eegdb-storage/internal/logging"
-	sqliteinfra "github.com/eegdb/eegdb-storage/internal/sqlite"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
+	sqliteinfra "github.com/EEG-DB/eegdb-storage/internal/sqlite"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 )
 
 var storeLog = logging.L("meta.store")

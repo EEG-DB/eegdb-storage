@@ -14,7 +14,7 @@ Go 1.25 and a C compiler with CGO support are required. Run the following comman
 
 ```bash
 go mod init example.com/eegdb-storage-demo
-go get github.com/eegdb/eegdb-storage
+go get github.com/EEG-DB/eegdb-storage
 ```
 
 把以下代码保存为 `main.go`，再运行 `CGO_ENABLED=1 go run .`。示例使用一个临时数据库目录，关闭并重新打开后应输出 `[1 2 3]`。
@@ -29,7 +29,7 @@ import (
     "log"
     "os"
 
-    storage "github.com/eegdb/eegdb-storage"
+    storage "github.com/EEG-DB/eegdb-storage"
 )
 
 func main() {

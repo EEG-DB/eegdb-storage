@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/eegdb/go-edflib"
 )
 

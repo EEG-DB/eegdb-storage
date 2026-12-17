@@ -3,7 +3,7 @@ package db
 import (
 	"context"
 
-	"github.com/eegdb/eegdb-storage/internal/coldstorage"
+	"github.com/EEG-DB/eegdb-storage/internal/coldstorage"
 )
 
 // ColdStorageOptions configures optional cold tier offload.

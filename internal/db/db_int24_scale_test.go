@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/stretchr/testify/require"
 )
 

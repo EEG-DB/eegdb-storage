@@ -16,9 +16,9 @@ import (
 	"sync"
 	"unsafe"
 
-	storage "github.com/eegdb/eegdb-storage"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/ingest"
+	storage "github.com/EEG-DB/eegdb-storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/ingest"
 )
 
 var handles = struct {

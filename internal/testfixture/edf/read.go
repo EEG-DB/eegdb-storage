@@ -3,7 +3,7 @@ package edffixture
 import (
 	"encoding/binary"
 	"fmt"
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"math"
 	"os"
 	"strconv"

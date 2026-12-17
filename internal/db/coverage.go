@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // SignalCoverage returns the union of all visible sample intervals, including

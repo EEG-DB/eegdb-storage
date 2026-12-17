@@ -3,7 +3,7 @@
 package storage
 
 import (
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // StudyRecord combines a domain study with database-local storage state.

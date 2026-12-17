@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/ingest"
-	"github.com/eegdb/eegdb-storage/internal/meta"
+	"github.com/EEG-DB/eegdb-storage/internal/ingest"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
 )
 
 const backupManifestName = "manifest.json"

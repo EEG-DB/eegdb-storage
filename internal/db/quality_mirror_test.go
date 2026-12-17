@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/quality"
-	edffixture "github.com/eegdb/eegdb-storage/internal/testfixture/edf"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/quality"
+	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/stretchr/testify/require"
 )
 

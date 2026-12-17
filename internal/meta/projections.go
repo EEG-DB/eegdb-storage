@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 )
 
 // SignalManifest is the storage projection needed by channel readers. It

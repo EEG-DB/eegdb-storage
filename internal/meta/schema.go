@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	sqliteinfra "github.com/eegdb/eegdb-storage/internal/sqlite"
+	sqliteinfra "github.com/EEG-DB/eegdb-storage/internal/sqlite"
 )
 
 const schemaVersion = 2

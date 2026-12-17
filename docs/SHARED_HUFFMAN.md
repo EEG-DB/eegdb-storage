@@ -23,9 +23,9 @@ If one chunk cannot pay for its dictionary, the writer can stage up to eight blo
 
 The SSTable writer accepts `EnableSharedHuffman(seconds)` before its first `WriteBlock`. The caller controls window boundaries; consecutive writes are not merged by this method. The import option does not control streaming flush or compaction.
 
-格式说明见 [codec 的共享 Huffman 文档](https://github.com/eegdb/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md)。运行存储验证：
+格式说明见 [codec 的共享 Huffman 文档](https://github.com/EEG-DB/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md)。运行存储验证：
 
-See the [codec format specification](https://github.com/eegdb/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md). Run storage validation with:
+See the [codec format specification](https://github.com/EEG-DB/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md). Run storage validation with:
 
 ```bash
 go test ./internal/sstable ./internal/ingest ./internal/db -run SharedHuffman

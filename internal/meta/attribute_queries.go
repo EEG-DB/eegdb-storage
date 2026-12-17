@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
-	"github.com/eegdb/eegdb-storage/internal/logging"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/logging"
 )
 
 var indexLog = logging.L("meta.index")

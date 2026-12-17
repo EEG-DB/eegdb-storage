@@ -2,7 +2,7 @@ package db
 
 import (
 	"context"
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"

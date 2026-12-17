@@ -6,8 +6,8 @@ import (
 	"hash/crc32"
 	"sort"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-codec/pkg/wire"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-codec/pkg/wire"
 )
 
 type sharedHuffmanModelEntry struct {

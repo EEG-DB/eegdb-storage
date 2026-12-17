@@ -9,9 +9,9 @@ import (
 	"os"
 	"sort"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 	"github.com/eegdb/go-edflib"
 )
 

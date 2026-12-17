@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/audit"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/engine"
-	"github.com/eegdb/eegdb-storage/internal/meta"
-	"github.com/eegdb/eegdb-storage/internal/sstable"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/audit"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/engine"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 )
 
 // Maintenance owns administrative operations that inspect or rewrite database

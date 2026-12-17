@@ -1,6 +1,6 @@
 package query
 
-import "github.com/eegdb/eegdb-storage/internal/domain"
+import "github.com/EEG-DB/eegdb-storage/internal/domain"
 
 // MergeChunkSpans overlays chunks oldest-to-newest and returns clipped,
 // contiguous runs. A later value at the same sample index wins.

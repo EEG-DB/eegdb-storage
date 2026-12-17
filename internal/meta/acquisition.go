@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 func insertStudyAcquisition(ctx context.Context, tx *sql.Tx, study *domain.Study) error {

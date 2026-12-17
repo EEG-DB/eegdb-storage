@@ -6,8 +6,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/quality"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/quality"
 )
 
 // AddQualityAnnotation stores a manual/imported quality annotation.

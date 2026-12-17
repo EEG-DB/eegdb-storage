@@ -3,9 +3,9 @@ package db
 import (
 	"time"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/audit"
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/audit"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // Options configures the database.

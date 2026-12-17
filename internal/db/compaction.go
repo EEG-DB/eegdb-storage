@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/engine/compaction"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/engine/compaction"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 )
 
 // CompactStudy merges eligible SSTables for one study.

@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	edffixture "github.com/eegdb/eegdb-storage/internal/testfixture/edf"
+	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 )
 
 func main() {

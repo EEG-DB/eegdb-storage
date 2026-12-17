@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/maintenance"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/maintenance"
 	"github.com/stretchr/testify/require"
 )
 

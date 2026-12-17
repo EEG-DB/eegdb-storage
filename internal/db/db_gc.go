@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/sstable"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 )
 
 func (db *Database) startBackgroundGC(interval time.Duration) {

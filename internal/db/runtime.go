@@ -3,10 +3,10 @@ package db
 import (
 	"context"
 
-	"github.com/eegdb/eegdb-storage/internal/audit"
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/engine"
-	"github.com/eegdb/eegdb-storage/internal/meta"
+	"github.com/EEG-DB/eegdb-storage/internal/audit"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/engine"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
 )
 
 // Runtime exposes process-facing database capabilities without adding

@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/eegdb/eegdb-storage/internal/ingest"
-	"github.com/eegdb/eegdb-storage/internal/storage"
+	"github.com/EEG-DB/eegdb-storage/internal/ingest"
+	"github.com/EEG-DB/eegdb-storage/internal/storage"
 )
 
 // ExportEDF flushes pending samples and writes a streaming EDF/BDF export.

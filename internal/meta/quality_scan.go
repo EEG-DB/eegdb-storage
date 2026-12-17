@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // ReplaceQualityScan atomically replaces detector annotations, their rollups,

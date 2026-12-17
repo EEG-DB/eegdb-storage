@@ -41,9 +41,9 @@ Language bindings are located under `bindings/`:
 - `bindings/python`提供`eegdb_storage`包并装入一个在现时被捆绑在wheel中的本地库.<br>`bindings/python` provides the `eegdb_storage` package and loads a native library bundled in a wheel when present.
 - `bindings/dotnet`提供`Eegdb.Storage`管理包装.<br>`bindings/dotnet` provides the `Eegdb.Storage` managed wrapper.
 
-此模块中的代码不能导入 `github.com/eegdb/eegdb`. 服务器专用记录和持久性必须保留在服务器仓库中 。
+此模块中的代码不能导入 `github.com/EEG-DB/eeg-db`. 服务器专用记录和持久性必须保留在服务器仓库中 。
 
-Code in this module must not import `github.com/eegdb/eegdb`. Server-specific records and persistence must remain in the server repository.
+Code in this module must not import `github.com/EEG-DB/eeg-db`. Server-specific records and persistence must remain in the server repository.
 
 <a id="1-仓库内分层"></a>
 

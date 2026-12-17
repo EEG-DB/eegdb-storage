@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/quality"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/quality"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

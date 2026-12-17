@@ -7,7 +7,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 const (

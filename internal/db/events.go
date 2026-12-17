@@ -3,8 +3,8 @@ package db
 import (
 	"context"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
-	"github.com/eegdb/eegdb-storage/internal/errdefs"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 )
 
 func (s *Events) AppendEvents(ctx context.Context, studyID string, events []domain.Event) error {

@@ -3,7 +3,7 @@ package query
 import (
 	"encoding/json"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 // SampleValues is the typed union returned by signal queries.

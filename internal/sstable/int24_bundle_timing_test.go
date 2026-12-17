@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	eegcodec "github.com/eegdb/eegdb-codec/pkg/codec"
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 func TestInt24WriteBlock67chWithGraphRice(t *testing.T) {

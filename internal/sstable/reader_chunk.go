@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/eegdb/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
 func (r *Reader) readAllChunks(channelID uint16) ([]domain.ColumnChunk, error) {
