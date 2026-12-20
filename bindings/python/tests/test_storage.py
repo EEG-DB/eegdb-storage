@@ -11,7 +11,7 @@ from eegdb_storage import EDBFile, Storage
 class StorageTest(unittest.TestCase):
     def test_public_api_surface_is_accounted_for(self):
         expected_storage = {
-            "close", "create_study", "export_edf",
+            "close", "create_study",
             "update_study", "delete_study", "get_study", "signal_coverage", "transfer_token", "list_studies",
             "create_annotation_set", "list_annotation_sets", "update_annotation_set",
             "delete_annotation_set", "add_annotation", "batch_add_annotations",
@@ -187,41 +187,6 @@ class StorageTest(unittest.TestCase):
             with Storage(path) as store:
                 store.delete_study("public-api")
                 self.assertEqual(store.list_studies(), [])
-
-    def test_bdf_export_and_cancel(self):
-        with tempfile.TemporaryDirectory() as path:
-            export_path = Path(path) / "roundtrip.bdf"
-            progress = []
-            with Storage(Path(path) / "source") as store:
-                study = {
-                    "study_id": "bdf-test",
-                    "record_start_time": "2025-01-01T00:00:00Z",
-                    "source_file": {"format": "bdf"},
-                    "data_record_dur_sec": 1,
-                    "channels": [
-                        {
-                            "channel_id": 0,
-                            "label": "C3",
-                            "data_type": 2,
-                            "sample_rate": 32,
-                            "samples_per_record": 32,
-                            "physical_min": -100,
-                            "physical_max": 100,
-                            "digital_min": -8388608,
-                            "digital_max": 8388607
-                        }
-                    ]
-                }
-                store.create_study(study)
-                store.write_int24(study["study_id"], 0, 0, list(range(32)))
-                store.export_edf(study["study_id"], export_path, progress_callback=progress.append)
-                self.assertTrue(export_path.is_file())
-                self.assertTrue(progress)
-                cancelled = threading.Event()
-                cancelled.set()
-                with self.assertRaises(InterruptedError):
-                    store.export_edf(study["study_id"], Path(path) / "cancelled.bdf", cancel_event=cancelled)
-
 
 if __name__ == "__main__":
     unittest.main()

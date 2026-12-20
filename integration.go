@@ -6,16 +6,13 @@ import (
 	"time"
 
 	coreaudit "github.com/EEG-DB/eegdb-storage/internal/audit"
-	"github.com/EEG-DB/eegdb-storage/internal/coldstorage"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 	"github.com/EEG-DB/eegdb-storage/internal/idgen"
-	"github.com/EEG-DB/eegdb-storage/internal/ingest"
 	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/EEG-DB/eegdb-storage/internal/maintenance"
 	"github.com/EEG-DB/eegdb-storage/internal/quality"
 	"github.com/EEG-DB/eegdb-storage/internal/query"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
-	"github.com/eegdb/go-edflib"
 )
 
 // Advanced storage types used by applications that compose server services.
@@ -26,9 +23,7 @@ type (
 	FrequencyBand         = query.Band
 	IntegrityCheckOptions = maintenance.CheckOptions
 	IntegrityCheckIssue   = maintenance.CheckIssue
-	EDFExporter           = ingest.EDFExporter
 	SSTableReader         = sstable.Reader
-	S3Config              = coldstorage.S3Config
 	AuditAction           = coreaudit.Action
 	AuditEvent            = coreaudit.Event
 	AuditRecord           = coreaudit.Record
@@ -61,7 +56,6 @@ const (
 	AuditActionQueryQualityScore  = coreaudit.ActionQueryQualityScore
 	AuditActionQueryQualityScores = coreaudit.ActionQueryQualityScores
 	AuditActionExportArrow        = coreaudit.ActionExportArrow
-	AuditActionExportEDF          = coreaudit.ActionExportEDF
 	AuditActionAddQuality         = coreaudit.ActionAddQuality
 	AuditActionUpdateQuality      = coreaudit.ActionUpdateQuality
 	AuditActionDeleteQuality      = coreaudit.ActionDeleteQuality
@@ -96,20 +90,6 @@ func DownsampleInt16(samples []int16, factor int, method string) ([]int16, error
 	return query.DownsampleInt16(samples, factor, method)
 }
 func DefaultQualityDetectorOptions() QualityDetectorOptions { return quality.DefaultDetectorOptions() }
-func NewEDFExporter() *EDFExporter                          { return ingest.NewEDFExporter() }
-func RequireSourceFileType(study *Study) (edflib.FileType, error) {
-	return ingest.RequireSourceFileType(study)
-}
-func ExportFileExtension(fileType edflib.FileType) string {
-	return ingest.ExportFileExtension(fileType)
-}
-func ExportFileExtensionForStudy(study *Study) (string, error) {
-	fileType, err := ingest.RequireSourceFileType(study)
-	if err != nil {
-		return "", err
-	}
-	return ingest.ExportFileExtension(fileType), nil
-}
 func OpenSSTableReader(path string) (*SSTableReader, error) { return sstable.NewReader(path) }
 func InitStudyIDGenerator(nodeID int64) error               { return idgen.InitIDGenerator(nodeID) }
 

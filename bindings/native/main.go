@@ -18,7 +18,6 @@ import (
 
 	storage "github.com/EEG-DB/eegdb-storage"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/EEG-DB/eegdb-storage/internal/ingest"
 )
 
 var handles = struct {
@@ -32,23 +31,6 @@ var edbHandles = struct {
 	next    uint64
 	readers map[uint64]*storage.EDBReader
 }{readers: make(map[uint64]*storage.EDBReader)}
-
-type exportJob struct {
-	mu              sync.Mutex
-	owner           uint64
-	cancel          context.CancelFunc
-	done            chan struct{}
-	result          *storage.ExportResult
-	err             error
-	progress        ingest.ExportProgress
-	cancelRequested bool
-}
-
-var exports = struct {
-	sync.Mutex
-	next uint64
-	jobs map[uint64]*exportJob
-}{jobs: make(map[uint64]*exportJob)}
 
 type integrityJob struct {
 	owner  uint64
@@ -275,7 +257,6 @@ func eegdb_storage_close(id C.uint64_t, errOut **C.char) C.int {
 	if s == nil {
 		return fail(errOut, errors.New("invalid storage handle"))
 	}
-	cancelExportsForStore(uint64(id))
 	cancelIntegrityChecksForStore(uint64(id))
 	cancelQualityScansForStore(uint64(id))
 	cancelSignalSnapshotsForStore(uint64(id))
@@ -302,183 +283,6 @@ func eegdb_storage_create_study_json(id C.uint64_t, payload *C.char, errOut **C.
 		return fail(errOut, err)
 	}
 	return 0
-}
-
-//export eegdb_storage_export_edf
-func eegdb_storage_export_edf(id C.uint64_t, studyID *C.char, outputPath *C.char, out **C.char, errOut **C.char) C.int {
-	if out != nil {
-		*out = nil
-	}
-	if studyID == nil || outputPath == nil || out == nil {
-		return fail(errOut, errors.New("study ID, output path, and result output are required"))
-	}
-	s, err := lookup(id)
-	if err != nil {
-		return fail(errOut, err)
-	}
-	result, err := s.ExportEDF(context.Background(), C.GoString(studyID), C.GoString(outputPath))
-	if err != nil {
-		return fail(errOut, err)
-	}
-	return jsonResult(out, errOut, result)
-}
-
-//export eegdb_storage_export_edf_start
-func eegdb_storage_export_edf_start(id C.uint64_t, studyID *C.char, outputPath *C.char, outJobID *C.uint64_t, errOut **C.char) C.int {
-	if outJobID != nil {
-		*outJobID = 0
-	}
-	if studyID == nil || outputPath == nil || outJobID == nil {
-		return fail(errOut, errors.New("study ID, output path, and export job output are required"))
-	}
-	studyIDValue := C.GoString(studyID)
-	outputPathValue := C.GoString(outputPath)
-	handles.Lock()
-	s := handles.stores[uint64(id)]
-	if s == nil {
-		handles.Unlock()
-		return fail(errOut, errors.New("invalid storage handle"))
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &exportJob{owner: uint64(id), cancel: cancel, done: make(chan struct{})}
-	exports.Lock()
-	exports.next++
-	jobID := exports.next
-	exports.jobs[jobID] = job
-	exports.Unlock()
-	handles.Unlock()
-	*outJobID = C.uint64_t(jobID)
-	ctx = ingest.WithExportProgress(ctx, func(progress ingest.ExportProgress) {
-		job.mu.Lock()
-		job.progress = progress
-		job.mu.Unlock()
-	})
-	go func() {
-		job.result, job.err = s.ExportEDF(ctx, studyIDValue, outputPathValue)
-		close(job.done)
-	}()
-	return 0
-}
-
-//export eegdb_storage_export_edf_status
-func eegdb_storage_export_edf_status(id C.uint64_t, exportID C.uint64_t, out **C.char, errOut **C.char) C.int {
-	if out != nil {
-		*out = nil
-	}
-	if out == nil {
-		return fail(errOut, errors.New("status output is required"))
-	}
-	exports.Lock()
-	job := exports.jobs[uint64(exportID)]
-	if job == nil || job.owner != uint64(id) {
-		exports.Unlock()
-		return fail(errOut, errors.New("invalid export job"))
-	}
-	exports.Unlock()
-	job.mu.Lock()
-	status := struct {
-		JobID           uint64 `json:"job_id"`
-		Stage           string `json:"stage"`
-		Completed       uint64 `json:"completed"`
-		Total           uint64 `json:"total"`
-		Done            bool   `json:"done"`
-		CancelRequested bool   `json:"cancel_requested"`
-		Error           string `json:"error,omitempty"`
-	}{JobID: uint64(exportID), Stage: job.progress.Stage, Completed: job.progress.Completed,
-		Total: job.progress.Total, CancelRequested: job.cancelRequested}
-	job.mu.Unlock()
-	select {
-	case <-job.done:
-		status.Done = true
-		if job.err != nil {
-			status.Error = job.err.Error()
-			if errors.Is(job.err, context.Canceled) {
-				status.Stage = "cancelled"
-			} else {
-				status.Stage = "failed"
-			}
-		} else {
-			status.Stage = "completed"
-		}
-	default:
-	}
-	return jsonResult(out, errOut, status)
-}
-
-//export eegdb_storage_export_edf_poll
-func eegdb_storage_export_edf_poll(id C.uint64_t, exportID C.uint64_t, out **C.char, done *C.int, errOut **C.char) C.int {
-	if out != nil {
-		*out = nil
-	}
-	if done != nil {
-		*done = 0
-	}
-	if out == nil || done == nil {
-		return fail(errOut, errors.New("result and completion outputs are required"))
-	}
-	exports.Lock()
-	job := exports.jobs[uint64(exportID)]
-	if job == nil || job.owner != uint64(id) {
-		exports.Unlock()
-		return fail(errOut, errors.New("invalid export job"))
-	}
-	exports.Unlock()
-	select {
-	case <-job.done:
-		*done = 1
-		exports.Lock()
-		if exports.jobs[uint64(exportID)] == job {
-			delete(exports.jobs, uint64(exportID))
-		}
-		exports.Unlock()
-		if job.err != nil {
-			return fail(errOut, job.err)
-		}
-		return jsonResult(out, errOut, job.result)
-	default:
-		return 0
-	}
-}
-
-//export eegdb_storage_cancel_edf_export
-func eegdb_storage_cancel_edf_export(id C.uint64_t, exportID C.uint64_t, errOut **C.char) C.int {
-	exports.Lock()
-	job := exports.jobs[uint64(exportID)]
-	if job == nil || job.owner != uint64(id) {
-		exports.Unlock()
-		return fail(errOut, errors.New("invalid export job"))
-	}
-	cancel := job.cancel
-	job.mu.Lock()
-	job.cancelRequested = true
-	job.mu.Unlock()
-	exports.Unlock()
-	cancel()
-	return 0
-}
-
-func cancelExportsForStore(owner uint64) {
-	exports.Lock()
-	var jobs []*exportJob
-	for _, job := range exports.jobs {
-		if job.owner == owner {
-			jobs = append(jobs, job)
-		}
-	}
-	exports.Unlock()
-	for _, job := range jobs {
-		job.cancel()
-	}
-	for _, job := range jobs {
-		<-job.done
-	}
-	exports.Lock()
-	for id, job := range exports.jobs {
-		if job.owner == owner {
-			delete(exports.jobs, id)
-		}
-	}
-	exports.Unlock()
 }
 
 func cancelIntegrityChecksForStore(owner uint64) {

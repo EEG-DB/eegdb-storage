@@ -2,12 +2,9 @@ package db
 
 import (
 	"context"
-	"math"
-	"path/filepath"
 	"testing"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/EEG-DB/eegdb-storage/internal/ingest"
 	"github.com/EEG-DB/eegdb-storage/internal/storage"
 	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/eegdb/go-edflib"
@@ -243,7 +240,7 @@ func uploadFixture(db *Database, ctx context.Context, path string, attrs domain.
 		ch.PhysicalMax = sig.PhysicalMax
 		ch.SamplesPerRecord = sig.SamplesPerRecord
 	}
-	study := &domain.Study{Attributes: attrs, Channels: data.Channels, SourceFile: &domain.SourceFileMetadata{Format: ingest.FileTypeName(hdr.FileType)}, DataRecordDurSec: hdr.DataRecordDurSec, RecordStartTime: hdr.StartTime}
+	study := &domain.Study{Attributes: attrs, Channels: data.Channels, SourceFile: &domain.SourceFileMetadata{Format: map[edflib.FileType]string{edflib.FileTypeEDF: "edf", edflib.FileTypeEDFPlus: "edfplus", edflib.FileTypeBDF: "bdf", edflib.FileTypeBDFPlus: "bdfplus"}[hdr.FileType]}, DataRecordDurSec: hdr.DataRecordDurSec, RecordStartTime: hdr.StartTime}
 	if err := db.CreateStudy(ctx, study); err != nil {
 		return nil, err
 	}
@@ -263,7 +260,7 @@ func TestDBUploadEDF(t *testing.T) {
 
 	study, err := uploadFixture(db, context.Background(), edfPath, domain.StudyAttrs{
 		Lab:        "import_lab",
-		DeviceType: "EDF",
+		DeviceType: "edf",
 	})
 
 	require.NoError(t, err)
@@ -444,49 +441,4 @@ func TestDBUploadBDFThenQueryInt24(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sub, 200)
 	assert.Equal(t, all[:200], sub)
-}
-
-// TestDBBDFTestdataUploadGetExportRoundtrip simulates the full API path:
-// upload testdata/sample.bdf → store in SQLite → load back → export → verify amplitude.
-func TestDBBDFTestdataUploadGetExportRoundtrip(t *testing.T) {
-	db := openTestDB(t)
-
-	bdfPath, err := edffixture.CreateSampleBDF(t.TempDir())
-	require.NoError(t, err)
-
-	// 1. Upload through the normal batch API
-	study, err := uploadFixture(db, context.Background(), bdfPath, domain.StudyAttrs{Lab: "bdf_api_test"})
-	require.NoError(t, err)
-	require.NotEmpty(t, study.Channels)
-
-	// 2. Load back from store (same as the export adapter)
-	got, err := db.GetStudyRecord(context.Background(), study.StudyID)
-	require.NoError(t, err)
-
-	// Verify DataType survived JSON encode→decode round-trip
-	require.EqualValues(t, domain.DataTypeADC_RAW_INT24, got.Channels[0].DataType,
-		"DataType must be INT24 after store round-trip")
-	require.Equal(t, study.SourceFile, got.SourceFile)
-
-	// 3. Export
-	exportPath := filepath.Join(t.TempDir(), "out.bdf")
-	exp := ingest.NewEDFExporter()
-	_, err = exp.Export(got, exportPath)
-	require.NoError(t, err)
-
-	// 4. Re-read exported file and check peak amplitude
-	r, err := edflib.OpenRead(exportPath, false)
-	require.NoError(t, err)
-	defer r.Close()
-	phys, err := r.ReadPhysical(0, 2000)
-	require.NoError(t, err)
-
-	var peak float64
-	for _, v := range phys {
-		if a := math.Abs(v); a > peak {
-			peak = a
-		}
-	}
-	require.InDelta(t, 100.0, peak, 5.0,
-		"exported BDF peak should be ~100 µV (got %.2f)", peak)
 }

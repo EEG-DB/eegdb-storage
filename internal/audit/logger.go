@@ -63,7 +63,6 @@ const (
 	ActionQueryQualityScore  Action = "query_quality_score"
 	ActionQueryQualityScores Action = "query_quality_scores"
 	ActionExportArrow        Action = "export_arrow"
-	ActionExportEDF          Action = "export_edf"
 	ActionAddQuality         Action = "quality_annotation_add"
 	ActionUpdateQuality      Action = "quality_annotation_update"
 	ActionDeleteQuality      Action = "quality_annotation_delete"

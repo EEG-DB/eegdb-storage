@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	edf "github.com/EEG-DB/eegdb-storage/internal/ingest"
+	edf "github.com/EEG-DB/eegdb-storage/test/bench/internal/edf"
 	"github.com/eegdb/go-edflib"
 )
 

@@ -19,7 +19,7 @@ The build writes these files to `dist/c/`:
 - `eegdb_storage.h`: C SDK declarations.
 - `libeegdb-storage-c`和`libeegdb-storage`:包装和原生库,有`.so`在Linux上或`.dylib`在macOS上.<br>`libeegdb-storage-c` and `libeegdb-storage`: wrapper and native library, with `.so` on Linux or `.dylib` on macOS.
 - `libeegdb-storage.h`:生成了低层 ABI 头文件.<br>`libeegdb-storage.h`: generated low-level ABI header.
-- 项目许可、商业授权说明、版权声明以及 WavPack 和 EDFlib 的第三方许可文本。<br>Project license, commercial licensing information, notices, and third-party licenses for WavPack and EDFlib.
+- 项目许可、商业授权说明、版权声明以及 WavPack 的第三方许可文本。<br>Project license, commercial licensing information, notices, and third-party licenses for WavPack.
 
 在 Linux 上构建并运行示例 :
 
@@ -37,9 +37,9 @@ dist/c/example ./recording-db
 
 Calls return `EEGDB_STORAGE_OK` (`0`) on success and `EEGDB_STORAGE_ERROR` (`-1`) on failure. Pass a `char **error` to receive an allocated error message. Release every non-null error, JSON result, or read buffer with `eegdb_storage_client_free`. Read ranges use `[start, end)` semantics; int24 values are passed as signed `int32_t` values and must fit `[-8388608, 8388607]`.
 
-封装覆盖 Study 的创建、更新、删除和查找，EDF/BDF 导出任务，事件访问，带类型的采样读写，一致多通道快照，质量分析，完整性检查及只读 `.edb` 读取器。需要低层 ABI 的调用方仍可使用生成的 `libeegdb-storage.h`。
+封装覆盖 Study 的创建、更新、删除和查找，事件访问，带类型的采样读写，一致多通道快照，质量分析，完整性检查及只读 `.edb` 读取器。需要低层 ABI 的调用方仍可使用生成的 `libeegdb-storage.h`。
 
-The wrapper covers study create/update/delete and lookup, EDF/BDF export jobs, event access, typed sample reads and writes, stable multi-channel snapshots, quality analysis, integrity-check jobs, and read-only `.edb` readers. The generated `libeegdb-storage.h` remains available for callers that need the lower-level ABI directly.
+The wrapper covers study create/update/delete and lookup, event access, typed sample reads and writes, stable multi-channel snapshots, quality analysis, integrity-check jobs, and read-only `.edb` readers. The generated `libeegdb-storage.h` remains available for callers that need the lower-level ABI directly.
 
 轮询函数在任务仍运行时返回 `0`，此时 `done` 为零且结果为空；结果就绪时返回 `0` 且 `done` 非零；任务失败时返回 `-1`。取消为异步请求，释放相关应用状态前应轮询至任务结束。关闭或释放客户端、EDB 读取器时，应确保没有其他调用正在使用相同句柄。
 

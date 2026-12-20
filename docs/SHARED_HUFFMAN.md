@@ -27,5 +27,5 @@ The SSTable writer accepts `EnableSharedHuffman(seconds)` before its first `Writ
 See the [codec format specification](https://github.com/EEG-DB/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md). Run storage validation with:
 
 ```bash
-go test ./internal/sstable ./internal/ingest ./internal/db -run SharedHuffman
+go test ./internal/sstable ./test/bench/internal/ingest ./internal/db -run SharedHuffman
 ```

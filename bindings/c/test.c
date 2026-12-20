@@ -110,24 +110,6 @@ static int wait_integrity(eegdb_storage_client *client, uint64_t job) {
   return fail("integrity timeout", NULL);
 }
 
-static int wait_export(eegdb_storage_client *client, uint64_t job) {
-  for (int i = 0; i < 5000; ++i) {
-    char *json = NULL, *error = NULL;
-    int done = 0;
-    if (eegdb_storage_client_export_edf_poll(
-            client, job, &json, &done, &error) != EEGDB_STORAGE_OK)
-      return fail("poll export", error);
-    if (done) {
-      int bad = json == NULL || strstr(json, "output_path") == NULL;
-      eegdb_storage_client_free(json);
-      return bad ? fail("export result", NULL) : 0;
-    }
-    eegdb_storage_client_free(json);
-    pause_poll();
-  }
-  return fail("export timeout", NULL);
-}
-
 static int find_edb(const char *database, char *path, size_t size) {
   char directory_path[4096];
   (void)snprintf(directory_path, sizeof(directory_path), "%s/sstables",
@@ -188,37 +170,6 @@ static int test_edb_reader(const char *database) {
   eegdb_storage_client_free(i64);
   CHECK(eegdb_edb_reader_close(&reader, &error), "close EDB");
   CHECK(eegdb_edb_reader_close(&reader, &error), "idempotent EDB close");
-  return 0;
-}
-
-static int test_bdf_export(eegdb_storage_client *client, const char *database) {
-  char *json = NULL, *error = NULL;
-  char sync_path[4096], async_path[4096];
-  uint64_t job = 0;
-  const char *study_id = "bdf-test";
-  const char *study = "{\"study_id\":\"bdf-test\",\"record_start_time\":\"2025-01-01T00:00:00Z\",\"source_file_format\":\"bdfplus\",\"data_record_dur_sec\":1,\"channels\":[{\"channel_id\":0,\"label\":\"C3\",\"data_type\":2,\"sample_rate\":32,\"samples_per_record\":32,\"physical_min\":-100,\"physical_max\":100,\"digital_min\":-8388608,\"digital_max\":8388607}]}";
-  int32_t values[32] = {1, -2, 3};
-  int status;
-  CHECK(eegdb_storage_client_create_study_json(client, study, &error), "create BDF study");
-  CHECK(eegdb_storage_client_write_int24(client, study_id, 0, 0, values, 32, &error), "write BDF samples");
-
-  (void)snprintf(sync_path, sizeof(sync_path), "%s/c-sync.bdf", database);
-  (void)snprintf(async_path, sizeof(async_path), "%s/c-async.bdf", database);
-  CHECK(eegdb_storage_client_export_edf(client, study_id, sync_path, &json,
-                                         &error),
-        "sync export");
-  eegdb_storage_client_free(json);
-  CHECK(eegdb_storage_client_export_edf_start(client, study_id, async_path,
-                                               &job, &error),
-        "start export");
-  CHECK(eegdb_storage_client_export_edf_status_json(client, job, &json, &error),
-        "export status");
-  if (json == NULL) return fail("export status JSON", NULL);
-  eegdb_storage_client_free(json);
-  if (wait_export(client, job) != 0) return 1;
-
-  status = eegdb_storage_client_cancel_edf_export(client, UINT64_MAX, &error);
-  if (expect_error(status, &error, "cancel missing export") != 0) return 1;
   return 0;
 }
 
@@ -422,7 +373,7 @@ int main(int argc, char **argv) {
   if (expect_error(status, &error, "cancel missing integrity") != 0) return 1;
 
 
-  if (test_edb_reader(argv[1]) != 0 || test_bdf_export(client, argv[1]) != 0)
+  if (test_edb_reader(argv[1]) != 0)
     return 1;
   CHECK(eegdb_storage_client_delete_study(client, "c-api", &error),
         "delete study");

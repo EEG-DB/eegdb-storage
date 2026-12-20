@@ -34,7 +34,4 @@ func TestCanceledContextStopsLongOperationsBeforeWork(t *testing.T) {
 
 	err = database.Maintenance().CompactStudy(ctx, "missing")
 	require.ErrorIs(t, err, context.Canceled)
-
-	_, err = database.ExportEDF(ctx, "missing", "missing.edf")
-	require.ErrorIs(t, err, context.Canceled)
 }

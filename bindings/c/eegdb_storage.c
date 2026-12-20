@@ -132,63 +132,6 @@ int eegdb_storage_client_list_studies_json(eegdb_storage_client *client,
   return eegdb_storage_list_studies_json(client->handle, json, error);
 }
 
-int eegdb_storage_client_export_edf(eegdb_storage_client *client,
-                                    const char *study_id,
-                                    const char *output_path,
-                                    char **result_json, char **error) {
-  if (result_json != NULL) *result_json = NULL;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (study_id == NULL || output_path == NULL || result_json == NULL)
-    return invalid_argument(error,
-                            "study ID, output path, and result output are required");
-  return eegdb_storage_export_edf(client->handle, (char *)study_id,
-                                  (char *)output_path, result_json, error);
-}
-
-int eegdb_storage_client_export_edf_start(eegdb_storage_client *client,
-                                          const char *study_id,
-                                          const char *output_path,
-                                          uint64_t *job_id, char **error) {
-  if (job_id != NULL) *job_id = 0;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (study_id == NULL || output_path == NULL || job_id == NULL)
-    return invalid_argument(error, "study ID, output path, and job output are required");
-  return eegdb_storage_export_edf_start(client->handle, (char *)study_id,
-                                         (char *)output_path, job_id, error);
-}
-
-int eegdb_storage_client_export_edf_status_json(eegdb_storage_client *client,
-                                                uint64_t job_id, char **json,
-                                                char **error) {
-  if (json != NULL) *json = NULL;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (json == NULL) return invalid_argument(error, "JSON output is required");
-  return eegdb_storage_export_edf_status(client->handle, job_id, json, error);
-}
-
-int eegdb_storage_client_export_edf_poll(eegdb_storage_client *client,
-                                         uint64_t job_id, char **result_json,
-                                         int *done, char **error) {
-  if (result_json != NULL) *result_json = NULL;
-  if (done != NULL) *done = 0;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (result_json == NULL || done == NULL)
-    return invalid_argument(error, "result and completion outputs are required");
-  return eegdb_storage_export_edf_poll(client->handle, job_id, result_json,
-                                        done, error);
-}
-
-int eegdb_storage_client_cancel_edf_export(eegdb_storage_client *client,
-                                           uint64_t job_id, char **error) {
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  return eegdb_storage_cancel_edf_export(client->handle, job_id, error);
-}
-
 int eegdb_storage_client_append_events_json(eegdb_storage_client *client,
                                             const char *study_id,
                                             const char *events_json,

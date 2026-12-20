@@ -11,7 +11,6 @@ import (
 
 	"github.com/EEG-DB/eegdb-storage/internal/db"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/EEG-DB/eegdb-storage/internal/ingest"
 	"github.com/EEG-DB/eegdb-storage/internal/maintenance"
 	"github.com/EEG-DB/eegdb-storage/internal/quality"
 )
@@ -39,7 +38,6 @@ type QueryEventsFilter = domain.QueryEventsFilter
 type RuntimeStats = domain.RuntimeStats
 type StorageStats = domain.StorageStats
 type MemTableStats = domain.MemTableStats
-type ExportResult = ingest.ExportResult
 type IntegrityCheckResult = maintenance.CheckResult
 type QualityAnnotation = domain.QualityAnnotation
 type QualityFilter = domain.QueryQualityFilter
@@ -198,13 +196,6 @@ func (s *Store) CreateStudy(ctx context.Context, study *Study) error {
 func (s *Store) ArchiveStudy(ctx context.Context, studyID string) (bool, error) {
 	return use(s, func(core *db.Database) (bool, error) {
 		return core.Maintenance().ArchiveStudy(ctx, studyID)
-	})
-}
-
-// ExportEDF writes a Study to EDF/BDF using its source file format.
-func (s *Store) ExportEDF(ctx context.Context, studyID, outputPath string) (*ExportResult, error) {
-	return use(s, func(core *db.Database) (*ExportResult, error) {
-		return core.ExportEDF(ctx, studyID, outputPath)
 	})
 }
 

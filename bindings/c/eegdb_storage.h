@@ -39,23 +39,6 @@ int eegdb_storage_client_get_study_json(eegdb_storage_client *client,
 int eegdb_storage_client_list_studies_json(eegdb_storage_client *client,
                                            char **json, char **error);
 
-int eegdb_storage_client_export_edf(eegdb_storage_client *client,
-                                    const char *study_id,
-                                    const char *output_path,
-                                    char **result_json, char **error);
-int eegdb_storage_client_export_edf_start(eegdb_storage_client *client,
-                                          const char *study_id,
-                                          const char *output_path,
-                                          uint64_t *job_id, char **error);
-int eegdb_storage_client_export_edf_status_json(eegdb_storage_client *client,
-                                                uint64_t job_id, char **json,
-                                                char **error);
-int eegdb_storage_client_export_edf_poll(eegdb_storage_client *client,
-                                         uint64_t job_id, char **result_json,
-                                         int *done, char **error);
-int eegdb_storage_client_cancel_edf_export(eegdb_storage_client *client,
-                                           uint64_t job_id, char **error);
-
 int eegdb_storage_client_append_events_json(eegdb_storage_client *client,
                                             const char *study_id,
                                             const char *events_json,

@@ -211,7 +211,7 @@ type SSTableRef struct {
 	NumBlocks  int        `json:"num_blocks"`
 	DataSize   int64      `json:"data_size"`
 	Level      int        `json:"level"`                // 0=L0 flush, 1=L1 compact, ...
-	RemoteKey  string     `json:"remote_key,omitempty"` // cold tier object key (S3/local cold dir)
+	RemoteKey  string     `json:"remote_key,omitempty"` // cold tier object key (local cold dir)
 	// MaxWriteSequence is the highest logical WAL write sequence represented by
 	// this file. Compaction carries the maximum of its inputs forward; it must
 	// never be replaced with the output file's wall-clock creation time.

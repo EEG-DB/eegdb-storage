@@ -16,7 +16,7 @@ type Backend interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// LocalBackend copies files to a directory (dev/test without S3).
+// LocalBackend copies files to a directory.
 type LocalBackend struct {
 	Root string
 }

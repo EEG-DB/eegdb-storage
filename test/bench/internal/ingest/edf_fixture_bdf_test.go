@@ -9,7 +9,7 @@ import (
 
 	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	edf "github.com/EEG-DB/eegdb-storage/internal/ingest"
+	edf "github.com/EEG-DB/eegdb-storage/test/bench/internal/edf"
 	"github.com/EEG-DB/eegdb-storage/internal/storage"
 	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/eegdb/go-edflib"

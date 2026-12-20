@@ -1,18 +1,15 @@
 package db
 
 import (
-	"context"
-
 	"github.com/EEG-DB/eegdb-storage/internal/coldstorage"
 )
 
 // ColdStorageOptions configures optional cold tier offload.
 type ColdStorageOptions struct {
 	Enabled      bool
-	Provider     string // local | s3
+	Provider     string // local
 	LocalDir     string
 	OffloadLevel int
-	S3           coldstorage.S3Config
 }
 
 func (db *Database) initColdStorage(opts ColdStorageOptions) error {
@@ -23,7 +20,7 @@ func (db *Database) initColdStorage(opts ColdStorageOptions) error {
 		opts.OffloadLevel = 2
 	}
 	db.opts.ColdOffloadLevel = opts.OffloadLevel
-	store, err := coldstorage.OpenBackend(context.Background(), opts.Provider, opts.LocalDir, opts.S3)
+	store, err := coldstorage.OpenBackend(opts.Provider, opts.LocalDir)
 	if err != nil {
 		return err
 	}

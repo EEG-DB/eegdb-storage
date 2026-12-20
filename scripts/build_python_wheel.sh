@@ -39,7 +39,4 @@ else
 fi
 CODEC_DIR="$(go list -m -f '{{.Dir}}' github.com/EEG-DB/eegdb-codec)"
 cp "$CODEC_DIR/internal/codec/format/wavpack/license.txt" "$PACKAGE_DIR/WAVPACK-LICENSE"
-edflib_dir="$(go list -m -f '{{.Dir}}' github.com/eegdb/go-edflib)"
-cp "$edflib_dir/LICENSE" "$PACKAGE_DIR/GO-EDFLIB-LICENSE"
-sed -n '1,/^[[:space:]]*\*\//p' "$edflib_dir/edflib/edflib.h" > "$PACKAGE_DIR/EDFLIB-LICENSE"
 python3 -m pip wheel --no-deps --wheel-dir "$OUTPUT_DIR" "$PACKAGE_DIR"
