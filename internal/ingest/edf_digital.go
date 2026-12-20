@@ -31,14 +31,6 @@ func physicalToDigital32(physical, physMin, physMax float64, digMin, digMax int)
 	return int32(math.Round(d))
 }
 
-func physicalToDigital(physical, physMin, physMax float64, digMin, digMax int) int16 {
-	return int16(physicalToDigital32(physical, physMin, physMax, digMin, digMax))
-}
-
-func physicalToStorageInt16(physical, physMin, physMax float64) int16 {
-	return physicalToDigital(physical, physMin, physMax, storageDigitalMin, storageDigitalMax)
-}
-
 func storageInt16ToPhysical(sample int16, physMin, physMax float64) float64 {
 	return digitalToPhysical(float64(sample), storageDigitalMin, storageDigitalMax, physMin, physMax)
 }
@@ -46,9 +38,4 @@ func storageInt16ToPhysical(sample int16, physMin, physMax float64) float64 {
 func storageInt16ToBDFDigital(sample int16, physMin, physMax float64, digMin, digMax int) int32 {
 	physical := storageInt16ToPhysical(sample, physMin, physMax)
 	return physicalToDigital32(physical, physMin, physMax, digMin, digMax)
-}
-
-func bdfDigitalToStorageInt16(digital int32, sigPhysMin, sigPhysMax float64, digMin, digMax int) int16 {
-	physical := digitalToPhysical(float64(digital), digMin, digMax, sigPhysMin, sigPhysMax)
-	return physicalToStorageInt16(physical, sigPhysMin, sigPhysMax)
 }

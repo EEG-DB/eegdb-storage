@@ -25,9 +25,9 @@ For a single active L0 or L1 file, call `db.Maintenance().ArchiveStudy(ctx, stud
 
 ## 动态存储窗口 / Dynamic storage windows
 
-实时刷盘用 `FlushAutoWindowDuration` 和 `WindowDurationMs`，EDF/BDF 导入用 `ImportAutoWindowDuration` 和 `ImportWindowDurationMs`。自动模式把时长当作上限。实时默认关闭、上限 1 秒。要观察多秒块，可开启并设为 30000 毫秒。导入默认开启、上限 10 秒。合并时只要有一个输入使用动态窗口，输出就在目标层的时长上限内重新分析。
+所有样本刷盘统一使用 `FlushAutoWindowDuration` 和 `WindowDurationMs`。自动模式把时长当作上限。实时默认关闭、上限 1 秒。要观察多秒块，可开启并设为 30000 毫秒。合并时只要有一个输入使用动态窗口，输出就在目标层的时长上限内重新分析。
 
-Realtime flushes use `FlushAutoWindowDuration` and `WindowDurationMs`. EDF/BDF imports use `ImportAutoWindowDuration` and `ImportWindowDurationMs`. In automatic mode the duration caps each block. Realtime defaults to off with a one-second cap. Enable it with a 30000 ms cap to allow longer blocks. Import defaults to on with a ten-second cap. Compaction replans under the output cap if any input uses dynamic windows.
+All sample flushes use `FlushAutoWindowDuration` and `WindowDurationMs`. In automatic mode the duration caps each block. Realtime defaults to off with a one-second cap. Enable it with a 30000 ms cap to allow longer blocks. Compaction replans under the output cap if any input uses dynamic windows.
 
 数值通道按统一时间轴每 250 毫秒统计一次。相邻时间片各至少 8 点才投票。平均绝对差值变化超过 5 倍，或边界跳变超过两侧较大平均绝对差值的 16 倍，记为变化。至少三分之一有效通道变化，或累计估值达到 256 KiB，建议切块。通常两侧至少留 1 秒，刷盘、记录批次、缺口、时长上限和尾块可缩短窗口。预估大小是软目标。单通道可在块内独立尝试无损分段，计入每段 9 字节头后更小才采用。
 

@@ -33,13 +33,13 @@ cc -std=c11 -Wall -Wextra -Werror \
 dist/c/example ./recording-db
 ```
 
-调用成功返回 `EEGDB_STORAGE_OK`（`0`），失败返回 `EEGDB_STORAGE_ERROR`（`-1`）。EDF 导入还可能返回 `EEGDB_STORAGE_IMPORT_INCOMPLETE`（`1`），部分结果包含可恢复任务 ID，可用 `eegdb_storage_client_resume_edf_import` 继续或显式取消。通过 `char **error` 接收分配的错误消息。每个非空错误、JSON 结果和读取缓冲区都用 `eegdb_storage_client_free` 释放。读取区间为 `[start, end)`，INT24 使用有符号 `int32_t` 传递，数值须在 `[-8388608, 8388607]` 内。
+调用成功返回 `EEGDB_STORAGE_OK`（`0`），失败返回 `EEGDB_STORAGE_ERROR`（`-1`）。通过 `char **error` 接收分配的错误消息。每个非空错误、JSON 结果和读取缓冲区都用 `eegdb_storage_client_free` 释放。读取区间为 `[start, end)`，INT24 使用有符号 `int32_t` 传递，数值须在 `[-8388608, 8388607]` 内。
 
-Calls return `EEGDB_STORAGE_OK` (`0`) on success and `EEGDB_STORAGE_ERROR` (`-1`) on failure. EDF import can also return `EEGDB_STORAGE_IMPORT_INCOMPLETE` (`1`) with a partial result containing a resume job ID; continue it with `eegdb_storage_client_resume_edf_import`, or cancel it explicitly. Pass a `char **error` to receive an allocated error message. Release every non-null error, JSON result, or read buffer with `eegdb_storage_client_free`. Read ranges use `[start, end)` semantics; int24 values are passed as signed `int32_t` values and must fit `[-8388608, 8388607]`.
+Calls return `EEGDB_STORAGE_OK` (`0`) on success and `EEGDB_STORAGE_ERROR` (`-1`) on failure. Pass a `char **error` to receive an allocated error message. Release every non-null error, JSON result, or read buffer with `eegdb_storage_client_free`. Read ranges use `[start, end)` semantics; int24 values are passed as signed `int32_t` values and must fit `[-8388608, 8388607]`.
 
-封装覆盖 Study 的创建、更新、删除和查找，EDF 导入、恢复、取消及导出任务，事件访问，带类型的采样读写，一致多通道快照，质量分析，完整性检查及只读 `.edb` 读取器。需要低层 ABI 的调用方仍可使用生成的 `libeegdb-storage.h`。
+封装覆盖 Study 的创建、更新、删除和查找，EDF/BDF 导出任务，事件访问，带类型的采样读写，一致多通道快照，质量分析，完整性检查及只读 `.edb` 读取器。需要低层 ABI 的调用方仍可使用生成的 `libeegdb-storage.h`。
 
-The wrapper covers study create/update/delete and lookup, EDF import/resume/ cancel and export jobs, event access, typed sample reads and writes, stable multi-channel snapshots, quality analysis, integrity-check jobs, and read-only `.edb` readers. The generated `libeegdb-storage.h` remains available for callers that need the lower-level ABI directly.
+The wrapper covers study create/update/delete and lookup, EDF/BDF export jobs, event access, typed sample reads and writes, stable multi-channel snapshots, quality analysis, integrity-check jobs, and read-only `.edb` readers. The generated `libeegdb-storage.h` remains available for callers that need the lower-level ABI directly.
 
 轮询函数在任务仍运行时返回 `0`，此时 `done` 为零且结果为空；结果就绪时返回 `0` 且 `done` 非零；任务失败时返回 `-1`。取消为异步请求，释放相关应用状态前应轮询至任务结束。关闭或释放客户端、EDB 读取器时，应确保没有其他调用正在使用相同句柄。
 
@@ -68,9 +68,9 @@ find_package(eegdb-storage-c CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE eegdb::storage-c)
 ```
 
-用 `./scripts/test_c_sdk.sh` 运行 C SDK 冒烟及集成检查。未设置 `EEGDB_REAL_EDF` 时，脚本生成合成测试数据；设置后使用指定录音。检查覆盖无效句柄、同一存活客户端的并发调用、空半开区间、带类型的读写往返、重复关闭、直接读取 `.edb`、CMake 安装和 `pkg-config` 消费端。
+用 `./scripts/test_c_sdk.sh` 运行 C SDK 冒烟及集成检查。测试通过批量写入构建 BDF 导出数据。检查覆盖无效句柄、同一存活客户端的并发调用、空半开区间、带类型的读写往返、重复关闭、直接读取 `.edb`、CMake 安装和 `pkg-config` 消费端。
 
-Run the C SDK smoke and integration checks with `./scripts/test_c_sdk.sh`. It generates a synthetic fixture unless `EEGDB_REAL_EDF` points to an existing recording. The checks cover invalid-handle errors, concurrent calls on a live client, empty half-open reads, typed write/read roundtrips, repeated close, direct `.edb` reads, CMake installation, and `pkg-config` consumption.
+Run the C SDK smoke and integration checks with `./scripts/test_c_sdk.sh`. The test writes batches to prepare a BDF export. The checks cover invalid-handle errors, concurrent calls on a live client, empty half-open reads, typed write/read roundtrips, repeated close, direct `.edb` reads, CMake installation, and `pkg-config` consumption.
 
 运行时将两个共享库放在同一目录。macOS 使用 `-Wl,-rpath,@loader_path`，对应 Linux 示例中的 `$ORIGIN` 选项。
 

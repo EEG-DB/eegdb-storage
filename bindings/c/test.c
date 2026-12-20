@@ -191,28 +191,16 @@ static int test_edb_reader(const char *database) {
   return 0;
 }
 
-static int test_real_edf(eegdb_storage_client *client, const char *database) {
-  const char *source = getenv("EEGDB_REAL_EDF");
+static int test_bdf_export(eegdb_storage_client *client, const char *database) {
   char *json = NULL, *error = NULL;
   char sync_path[4096], async_path[4096];
   uint64_t job = 0;
-  if (source == NULL || source[0] == '\0')
-    return fail("EEGDB_REAL_EDF is required", NULL);
-  int status = eegdb_storage_client_import_edf(
-      client, source, "{\"binding\":\"c\"}", &json, &error);
-  if ((status != EEGDB_STORAGE_OK &&
-       status != EEGDB_STORAGE_IMPORT_INCOMPLETE) ||
-      json == NULL)
-    return fail("import EDF", error);
-  char *start = strstr(json, "\"study_id\":\"");
-  if (start == NULL) return fail("imported study ID", NULL);
-  start += strlen("\"study_id\":\"");
-  char *end = strchr(start, '"');
-  if (end == NULL || end - start >= 128) return fail("imported study ID", NULL);
-  char study_id[128];
-  memcpy(study_id, start, (size_t)(end - start));
-  study_id[end - start] = '\0';
-  eegdb_storage_client_free(json);
+  const char *study_id = "bdf-test";
+  const char *study = "{\"study_id\":\"bdf-test\",\"record_start_time\":\"2025-01-01T00:00:00Z\",\"source_file_format\":\"bdfplus\",\"data_record_dur_sec\":1,\"channels\":[{\"channel_id\":0,\"label\":\"C3\",\"data_type\":2,\"sample_rate\":32,\"samples_per_record\":32,\"physical_min\":-100,\"physical_max\":100,\"digital_min\":-8388608,\"digital_max\":8388607}]}";
+  int32_t values[32] = {1, -2, 3};
+  int status;
+  CHECK(eegdb_storage_client_create_study_json(client, study, &error), "create BDF study");
+  CHECK(eegdb_storage_client_write_int24(client, study_id, 0, 0, values, 32, &error), "write BDF samples");
 
   (void)snprintf(sync_path, sizeof(sync_path), "%s/c-sync.bdf", database);
   (void)snprintf(async_path, sizeof(async_path), "%s/c-async.bdf", database);
@@ -427,16 +415,8 @@ int main(int argc, char **argv) {
                                                         &error);
   if (expect_error(status, &error, "cancel missing integrity") != 0) return 1;
 
-  CHECK(eegdb_storage_client_list_edf_import_jobs_json(client, &json, &error),
-        "list import jobs");
-  eegdb_storage_client_free(json);
-  status = eegdb_storage_client_resume_edf_import(client, "missing", &json,
-                                                   &error);
-  if (expect_error(status, &error, "resume missing import") != 0) return 1;
-  status = eegdb_storage_client_cancel_edf_import(client, "missing", &error);
-  if (expect_error(status, &error, "cancel missing import") != 0) return 1;
 
-  if (test_edb_reader(argv[1]) != 0 || test_real_edf(client, argv[1]) != 0)
+  if (test_edb_reader(argv[1]) != 0 || test_bdf_export(client, argv[1]) != 0)
     return 1;
   CHECK(eegdb_storage_client_delete_study(client, "c-api", &error),
         "delete study");

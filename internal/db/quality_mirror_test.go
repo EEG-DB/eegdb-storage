@@ -7,7 +7,6 @@ import (
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/quality"
-	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/stretchr/testify/require"
 )
 
@@ -50,13 +49,15 @@ func TestQualityReviewPreservesRecordingOrigin(t *testing.T) {
 }
 
 func TestTransferTokenTracksResume(t *testing.T) {
-	dir := t.TempDir()
-	p, err := edffixture.CreateEDFFileForTest(dir, 2, 10, 10)
-	require.NoError(t, err)
 	d := openTestDB(t)
-	ctx := context.Background()
-	st, job, err := d.Imports().ImportEDFPartial(ctx, p, domain.StudyAttrs{}, 4)
-	require.NoError(t, err)
+	ctx := t.Context()
+	st := mustCreateStudy(t, d, &domain.Study{Channels: []domain.ChannelDef{{Label: "C", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 10}}})
+	write := func(start uint64, n int) {
+		_, err := d.WriteContinuousBatch(ctx, st.StudyID, 0, start, domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: make([]int16, n)})
+		require.NoError(t, err)
+		require.NoError(t, d.FlushMemTable(ctx, st.StudyID))
+	}
+	write(0, 40)
 	show := func(count int) string {
 		token, err := d.TransferToken(ctx, st.StudyID)
 		require.NoError(t, err)
@@ -66,8 +67,7 @@ func TestTransferTokenTracksResume(t *testing.T) {
 		return token
 	}
 	before := show(40)
-	_, err = d.Imports().ImportEDFResume(ctx, job)
-	require.NoError(t, err)
+	write(40, 60)
 	after := show(100)
 	if before == after {
 		t.Errorf("resume changed sample count with unchanged transfer token")

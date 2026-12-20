@@ -4,15 +4,14 @@ import tempfile
 import threading
 import unittest
 
-from eegdb_storage import EDBFile, Storage, StorageError
+from eegdb_storage import EDBFile, Storage
 
 
 @unittest.skipUnless(os.environ.get("EEGDB_STORAGE_LIB"), "build the native library first")
 class StorageTest(unittest.TestCase):
     def test_public_api_surface_is_accounted_for(self):
         expected_storage = {
-            "close", "create_study", "import_edf", "resume_edf_import",
-            "list_edf_import_jobs", "cancel_edf_import", "export_edf",
+            "close", "create_study", "export_edf",
             "update_study", "delete_study", "get_study", "signal_coverage", "transfer_token", "list_studies",
             "append_events", "query_events", "query_study_signal_snapshot",
             "scan_quality", "query_quality_annotations", "query_quality_overview",
@@ -143,11 +142,6 @@ class StorageTest(unittest.TestCase):
                 self.assertTrue(store.check_integrity()["ok"])
                 store.delete_quality_annotation("public-api", annotation["id"])
                 self.assertEqual(store.query_quality_annotations(quality_filter), [])
-                self.assertEqual(store.list_edf_import_jobs(), [])
-                with self.assertRaises(StorageError):
-                    store.resume_edf_import("missing-job")
-                with self.assertRaises(StorageError):
-                    store.cancel_edf_import("missing-job")
 
             edb_path = next((Path(path) / "sstables").glob("*.edb"))
             with EDBFile(edb_path) as edb:
@@ -162,19 +156,32 @@ class StorageTest(unittest.TestCase):
                 store.delete_study("public-api")
                 self.assertEqual(store.list_studies(), [])
 
-    @unittest.skipUnless(os.environ.get("EEGDB_REAL_EDF"), "set EEGDB_REAL_EDF for real import/export coverage")
-    def test_real_edf_import_export_and_cancel(self):
-        source = Path(os.environ["EEGDB_REAL_EDF"])
+    def test_bdf_export_and_cancel(self):
         with tempfile.TemporaryDirectory() as path:
             export_path = Path(path) / "roundtrip.bdf"
             progress = []
             with Storage(Path(path) / "source") as store:
-                result = store.import_edf(source, {"binding": "python"})
-                study = result["study"]
-                self.assertTrue(result["complete"])
-                self.assertGreater(len(study["channels"]), 0)
-                self.assertGreater(study["num_samples"], 0)
-                first = store.read_int24(study["study_id"], 0, 0, 32)
+                study = {
+                    "study_id": "bdf-test",
+                    "record_start_time": "2025-01-01T00:00:00Z",
+                    "source_file": {"format": "bdf"},
+                    "data_record_dur_sec": 1,
+                    "channels": [
+                        {
+                            "channel_id": 0,
+                            "label": "C3",
+                            "data_type": 2,
+                            "sample_rate": 32,
+                            "samples_per_record": 32,
+                            "physical_min": -100,
+                            "physical_max": 100,
+                            "digital_min": -8388608,
+                            "digital_max": 8388607
+                        }
+                    ]
+                }
+                store.create_study(study)
+                store.write_int24(study["study_id"], 0, 0, list(range(32)))
                 store.export_edf(study["study_id"], export_path, progress_callback=progress.append)
                 self.assertTrue(export_path.is_file())
                 self.assertTrue(progress)
@@ -182,10 +189,6 @@ class StorageTest(unittest.TestCase):
                 cancelled.set()
                 with self.assertRaises(InterruptedError):
                     store.export_edf(study["study_id"], Path(path) / "cancelled.bdf", cancel_event=cancelled)
-            with Storage(Path(path) / "roundtrip") as store:
-                imported = store.import_edf(export_path)
-                self.assertEqual(imported["study"]["num_samples"], study["num_samples"])
-                self.assertEqual(store.read_int24(imported["study"]["study_id"], 0, 0, 32), first)
 
 
 if __name__ == "__main__":

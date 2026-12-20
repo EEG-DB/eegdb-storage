@@ -5,11 +5,6 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 test_root="$(mktemp -d "${TMPDIR:-/tmp}/eegdb-c-sdk.XXXXXX")"
 trap 'find "$test_root" -type f -delete; find "$test_root" -depth -type d -empty -delete' EXIT
 
-if [[ -z "${EEGDB_REAL_EDF:-}" ]]; then
-  EEGDB_REAL_EDF="$(cd "$repo_root" && go run ./cmd/gentestbindingfixture "$test_root/fixture")"
-  export EEGDB_REAL_EDF
-fi
-
 "$repo_root/scripts/build_c_sdk.sh" "$test_root/lib"
 case "$(uname -s)" in
   Darwin) c_library="$test_root/lib/libeegdb-storage-c.dylib" ;;

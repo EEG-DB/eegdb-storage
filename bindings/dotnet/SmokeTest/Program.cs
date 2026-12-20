@@ -6,8 +6,8 @@ static void AssertPublicApiSurface()
 {
     var expectedStorage = new HashSet<string>
     {
-        "CreateStudyJson", "ImportEDFJson", "ResumeEDFImportJson", "ListEDFImportJobsJson",
-        "CancelEDFImport", "ExportEDFJson", "ExportEDFAsync", "UpdateStudyJson", "DeleteStudy",
+        "CreateStudyJson",
+        "ExportEDFJson", "ExportEDFAsync", "UpdateStudyJson", "DeleteStudy",
         "GetStudyJson", "ListStudiesJson", "AppendEventsJson", "QueryEventsJson",
         "QueryStudySignalSnapshotJson", "QueryStudySignalSnapshotAsync", "ScanQualityJson",
         "ScanQualityAsync", "QueryQualityAnnotationsJson", "QueryQualityOverviewJson",
@@ -110,12 +110,6 @@ try
             !storage.CheckIntegrityAsync().GetAwaiter().GetResult().Contains("\"ok\":true"))
             throw new Exception("C# quality or integrity API mismatch");
         storage.DeleteQualityAnnotation("csharp-smoke", annotation["id"]!.GetValue<long>());
-        if (storage.ListEDFImportJobsJson() != "[]")
-            throw new Exception("C# import job list should be empty");
-        try { storage.ResumeEDFImportJson("missing-job"); throw new Exception("resume should fail"); }
-        catch (InvalidOperationException) { }
-        try { storage.CancelEDFImport("missing-job"); throw new Exception("cancel should fail"); }
-        catch (InvalidOperationException) { }
     }
 
     var edbPath = Directory.GetFiles(Path.Combine(directory, "sstables"), "*.edb").Single();
@@ -136,23 +130,21 @@ try
         if (storage.ListStudiesJson() != "[]") throw new Exception("C# delete mismatch");
     }
 
-    var realEDF = Environment.GetEnvironmentVariable("EEGDB_REAL_EDF");
-    if (!string.IsNullOrWhiteSpace(realEDF))
     {
         var realDirectory = Path.Combine(Path.GetTempPath(), "eegdb-csharp-real-" + Guid.NewGuid());
         try
         {
             using var storage = new Storage(realDirectory);
-            var imported = JsonNode.Parse(storage.ImportEDFJson(realEDF, """{"binding":"csharp"}"""))!.AsObject();
-            var importedStudy = imported["study"]!.AsObject();
-            var studyId = importedStudy["study_id"]!.GetValue<string>();
+            var studyId = "bdf-test";
+            storage.CreateStudyJson("""{"study_id":"bdf-test","record_start_time":"2025-01-01T00:00:00Z","source_file_format":"bdfplus","data_record_dur_sec":1,"channels":[{"channel_id":0,"label":"C3","data_type":2,"sample_rate":32,"samples_per_record":32,"physical_min":-100,"physical_max":100,"digital_min":-8388608,"digital_max":8388607}]}""");
+            storage.WriteInt24(studyId, 0, 0, new int[32]);
             var exportPath = Path.Combine(realDirectory, "roundtrip.bdf");
             var directExportPath = Path.Combine(realDirectory, "roundtrip-direct.bdf");
             var statuses = new List<ExportProgress>();
             storage.ExportEDFAsync(studyId, exportPath, progress: new Progress<ExportProgress>(statuses.Add)).GetAwaiter().GetResult();
             storage.ExportEDFJson(studyId, directExportPath);
             if (!File.Exists(exportPath) || !File.Exists(directExportPath) || storage.ReadInt24(studyId, 0, 0, 32).Length != 32)
-                throw new Exception("C# real EDF workflow mismatch");
+                throw new Exception("C# BDF export workflow mismatch");
         }
         finally { if (Directory.Exists(realDirectory)) Directory.Delete(realDirectory, recursive: true); }
     }

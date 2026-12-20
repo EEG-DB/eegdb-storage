@@ -5,10 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	coreaudit "github.com/EEG-DB/eegdb-storage/internal/audit"
 	"github.com/EEG-DB/eegdb-storage/internal/coldstorage"
-	"github.com/EEG-DB/eegdb-storage/internal/db"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 	"github.com/EEG-DB/eegdb-storage/internal/idgen"
 	"github.com/EEG-DB/eegdb-storage/internal/ingest"
@@ -28,10 +26,7 @@ type (
 	FrequencyBand         = query.Band
 	IntegrityCheckOptions = maintenance.CheckOptions
 	IntegrityCheckIssue   = maintenance.CheckIssue
-	ImportJobStatus       = db.ImportJobStatus
-	EDFImporter           = ingest.EDFImporter
 	EDFExporter           = ingest.EDFExporter
-	IncompleteImportError = ingest.IncompleteError
 	SSTableReader         = sstable.Reader
 	S3Config              = coldstorage.S3Config
 	AuditAction           = coreaudit.Action
@@ -67,7 +62,6 @@ const (
 	AuditActionQueryQualityScores = coreaudit.ActionQueryQualityScores
 	AuditActionExportArrow        = coreaudit.ActionExportArrow
 	AuditActionExportEDF          = coreaudit.ActionExportEDF
-	AuditActionImportEDF          = coreaudit.ActionImportEDF
 	AuditActionAddQuality         = coreaudit.ActionAddQuality
 	AuditActionUpdateQuality      = coreaudit.ActionUpdateQuality
 	AuditActionDeleteQuality      = coreaudit.ActionDeleteQuality
@@ -102,10 +96,7 @@ func DownsampleInt16(samples []int16, factor int, method string) ([]int16, error
 	return query.DownsampleInt16(samples, factor, method)
 }
 func DefaultQualityDetectorOptions() QualityDetectorOptions { return quality.DefaultDetectorOptions() }
-func NewEDFImporter(dir string, window uint32, block eegcodec.BlockCodec, lossy eegcodec.LossyCodec, params eegcodec.LossyParams) *EDFImporter {
-	return ingest.NewEDFImporter(dir, window, block, lossy, params)
-}
-func NewEDFExporter() *EDFExporter { return ingest.NewEDFExporter() }
+func NewEDFExporter() *EDFExporter                          { return ingest.NewEDFExporter() }
 func RequireSourceFileType(study *Study) (edflib.FileType, error) {
 	return ingest.RequireSourceFileType(study)
 }

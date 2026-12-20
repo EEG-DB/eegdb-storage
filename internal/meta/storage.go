@@ -20,28 +20,6 @@ func (s *Store) PublishSSTable(ctx context.Context, studyID string, ref domain.S
 	})
 }
 
-// PublishImportProgress atomically attaches imported storage, events, and progress.
-func (s *Store) PublishImportProgress(
-	ctx context.Context,
-	studyID string,
-	ref *domain.SSTableRef,
-	events []domain.Event,
-	endIndex uint64,
-	numSamples int64,
-) error {
-	return s.mutateStorage(ctx, studyID, func(tx *sql.Tx) error {
-		if ref != nil {
-			if err := insertSSTableRefTx(ctx, tx, studyID, *ref); err != nil {
-				return err
-			}
-		}
-		if err := insertStudyEventsTx(ctx, tx, studyID, events); err != nil {
-			return err
-		}
-		return advanceStudyStorageTx(ctx, tx, studyID, endIndex, numSamples)
-	})
-}
-
 // CommitCompaction atomically publishes the replacement SSTable, retires its
 // inputs, and queues those inputs for physical garbage collection.
 func (s *Store) CommitCompaction(

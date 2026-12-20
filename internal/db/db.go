@@ -13,7 +13,6 @@ import (
 	"github.com/EEG-DB/eegdb-storage/internal/coldstorage"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/engine"
-	"github.com/EEG-DB/eegdb-storage/internal/ingest"
 	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/EEG-DB/eegdb-storage/internal/meta"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
@@ -23,7 +22,7 @@ var dbLog = logging.L("db")
 
 // Database is the top-level database handle.
 //
-// Database coordinates the metadata and signal-storage core. File imports, events,
+// Database coordinates the metadata and signal-storage core. Events,
 // quality analysis, maintenance, and process operations are exposed through
 // dedicated services.
 type Database struct {
@@ -33,7 +32,6 @@ type Database struct {
 	coldStore      coldstorage.Backend
 	wal            *engine.WAL
 	memtables      *engine.MemTableManager
-	edfImporter    *ingest.EDFImporter
 	sstableFiles   sstable.FileStore
 	logger         *slog.Logger
 	opMu           sync.RWMutex
@@ -49,7 +47,6 @@ type Database struct {
 	maintenance      *Maintenance
 	events           *Events
 	quality          *Quality
-	imports          *Imports
 	signalReads      *signalReadEngine
 }
 
@@ -59,7 +56,6 @@ type Database struct {
 //   - create/open data directories
 //   - open SQLite metadata store and indexes
 //   - open WAL and MemTable manager for streaming writes
-//   - create SSTable importer for file import paths
 //   - recover WAL-backed hot data
 //   - start optional flush, GC, and compaction loops
 func Open(opts Options) (result *Database, err error) {
@@ -72,9 +68,6 @@ func Open(opts Options) (result *Database, err error) {
 	}
 	if opts.MemTableCount < 2 {
 		return nil, fmt.Errorf("memtable count must be at least 2")
-	}
-	if opts.ImportSharedHuffman && (opts.ImportLossyCodec != eegcodec.LossyCodecNone || !eegcodec.IsAdaptiveBlockCodec(opts.ImportBlockCodec)) {
-		return nil, fmt.Errorf("shared Huffman import requires lossless adaptive compression")
 	}
 	if err := os.MkdirAll(opts.DataDir, 0755); err != nil {
 		return nil, fmt.Errorf("create data dir: %w", err)
@@ -105,7 +98,6 @@ func Open(opts Options) (result *Database, err error) {
 		opts:    opts,
 		store:   store,
 		wal:     wal,
-		// Streaming flush settings are independent from file-import settings.
 		memtables: engine.NewMemTableManager(
 			wal,
 			sstableDir,
@@ -116,7 +108,6 @@ func Open(opts Options) (result *Database, err error) {
 			eegcodec.DefaultLossyParams(),
 			opts.MemTableCount,
 		).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.FlushAutoWindowDuration),
-		edfImporter:  ingest.NewEDFImporter(sstableDir, opts.ImportWindowDurationMs, opts.ImportBlockCodec, opts.ImportLossyCodec, opts.ImportLossyParams).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.ImportAutoWindowDuration).WithSharedHuffman(opts.ImportSharedHuffman),
 		logger:       dbLog,
 		sstableFiles: sstable.FileStore{},
 		background:   newBackgroundWorkers(),
@@ -150,18 +141,6 @@ func Open(opts Options) (result *Database, err error) {
 		store:          store,
 		operationMu:    &db.opMu,
 		transferTokens: &db.transferTokens, querySpans: db.QueryChannelSpansByIndex,
-	}
-	db.imports = &Imports{
-		transferTokens: &db.transferTokens,
-		dataDir:        db.dataDir,
-		store:          store,
-		memtables:      db.memtables,
-		importer:       db.edfImporter,
-		sstableFiles:   db.sstableFiles,
-		logger:         db.logger,
-		operationMu:    &db.opMu,
-		createStudy:    db.createStudy,
-		deleteStudy:    db.DeleteStudy,
 	}
 	db.maintenance = &Maintenance{
 		dataDir:                           db.dataDir,

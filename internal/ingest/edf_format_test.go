@@ -9,22 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestExtensionMismatchMessage_EDFNameBDFContent(t *testing.T) {
-	msg := ExtensionMismatchMessage("/data/recording.edf", edflib.FileTypeBDFPlus)
-	assert.Contains(t, msg, "bdfplus")
-	assert.Contains(t, msg, ".edf")
-}
-
-func TestExtensionMismatchMessage_BDFNameEDFContent(t *testing.T) {
-	msg := ExtensionMismatchMessage("/data/recording.bdf", edflib.FileTypeEDFPlus)
-	assert.Contains(t, msg, "edfplus")
-}
-
 func TestRequireSourceFileType_FromStudy(t *testing.T) {
 	study := &domain.Study{SourceFileFormat: FormatBDFPlus}
 	ft, err := RequireSourceFileType(study)
 	require.NoError(t, err)
 	assert.Equal(t, edflib.FileTypeBDFPlus, ft)
+}
+
+func TestUploadedSourceFormat(t *testing.T) {
+	study := &domain.Study{SourceFile: &domain.SourceFileMetadata{OriginalName: "wrong.edf", Format: "bdf"}}
+	ft, err := RequireSourceFileType(study)
+	require.NoError(t, err)
+	assert.Equal(t, edflib.FileTypeBDF, ft)
+	study.SourceFileFormat = FormatEDFPlus
+	ft, err = RequireSourceFileType(study)
+	require.NoError(t, err)
+	assert.Equal(t, edflib.FileTypeEDFPlus, ft)
+	study.SourceFileFormat = ""
+	study.SourceFile.Format = "fif"
+	_, err = RequireSourceFileType(study)
+	require.Error(t, err)
 }
 
 func TestRequireSourceFileType_Missing(t *testing.T) {

@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/EEG-DB/eegdb-storage/internal/ingest"
-	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -261,30 +259,6 @@ func TestCompactStudyL0(t *testing.T) {
 	assert.Equal(t, []int16{10, 11, 20, 21}, got)
 }
 
-func TestImportEDFPartialResume(t *testing.T) {
-	dir := t.TempDir()
-	edfPath, err := edffixture.CreateEDFFileForTest(dir, 2, 10, 10)
-	require.NoError(t, err)
-
-	db := openTestDB(t)
-	study, jobID, err := db.Imports().ImportEDFPartial(context.Background(), edfPath, domain.StudyAttrs{Lab: "resume"}, 4)
-	require.NoError(t, err)
-	assert.NotEmpty(t, jobID)
-
-	study2, err := db.Imports().ImportEDFResume(context.Background(), jobID)
-	require.NoError(t, err)
-	assert.Equal(t, study.StudyID, study2.StudyID)
-
-	full, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{Lab: "full"})
-	require.NoError(t, err)
-
-	got, err := db.QueryChannelByIndex(context.Background(), study2.StudyID, 0, 0, ^uint64(0))
-	require.NoError(t, err)
-	want, err := db.QueryChannelByIndex(context.Background(), full.StudyID, 0, 0, ^uint64(0))
-	require.NoError(t, err)
-	assert.Equal(t, want, got)
-}
-
 func TestAppendEventsPersists(t *testing.T) {
 	db := openTestDB(t)
 	study := mustCreateStudy(t, db, &domain.Study{})
@@ -375,40 +349,6 @@ func TestQueryChannelFloat32Range(t *testing.T) {
 	got, err := db.QueryChannelFloat32Range(context.Background(), study.StudyID, 0, 20_000, 40_000)
 	require.NoError(t, err)
 	assert.Equal(t, []float32{3.0, 4.0}, got)
-}
-
-func TestImportEDFSavesJobOnFailure(t *testing.T) {
-	dir := t.TempDir()
-	edfPath, err := edffixture.CreateEDFFileForTest(dir, 2, 10, 10)
-	require.NoError(t, err)
-
-	db := openTestDB(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	importCtx := &cancelOnErrCheckContext{Context: ctx, cancel: cancel, cancelAt: 4}
-	_, err = db.Imports().ImportEDF(importCtx, edfPath, domain.StudyAttrs{Lab: "fail"})
-	var inc *ingest.IncompleteError
-	require.ErrorAs(t, err, &inc)
-	assert.NotEmpty(t, inc.JobID)
-	assert.NotNil(t, inc.Study)
-
-	study, resumeErr := db.Imports().ImportEDFResume(context.Background(), inc.JobID)
-	require.NoError(t, resumeErr)
-	assert.Equal(t, inc.Study.StudyID, study.StudyID)
-}
-
-type cancelOnErrCheckContext struct {
-	context.Context
-	cancel   context.CancelFunc
-	checks   int
-	cancelAt int
-}
-
-func (c *cancelOnErrCheckContext) Err() error {
-	c.checks++
-	if c.checks == c.cancelAt {
-		c.cancel()
-	}
-	return c.Context.Err()
 }
 
 func TestRunCompactionAll(t *testing.T) {

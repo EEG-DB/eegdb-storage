@@ -47,7 +47,6 @@ func TestDBReturnsStableProcessServices(t *testing.T) {
 	require.Same(t, database.Maintenance(), database.Maintenance())
 	require.Same(t, database.Events(), database.Events())
 	require.Same(t, database.Quality(), database.Quality())
-	require.Same(t, database.Imports(), database.Imports())
 }
 
 // --- Study CRUD ---
@@ -216,7 +215,7 @@ func TestDBQueryChannelNonexistent(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// --- EDF 导入 + 查询 ---
+// --- EDF 上传 + 查询 ---
 
 // createEDFFile writes a valid EDF via github.com/eegdb/go-edflib (requires CGO).
 func createEDFFile(t *testing.T, numSignals, numRecords, samplesPerRecord int) string {
@@ -226,12 +225,43 @@ func createEDFFile(t *testing.T, numSignals, numRecords, samplesPerRecord int) s
 	return path
 }
 
-func TestDBImportEDF(t *testing.T) {
+// uploadFixture decodes the test file on the caller side and exercises WAL and flush.
+func uploadFixture(db *Database, ctx context.Context, path string, attrs domain.StudyAttrs) (*domain.Study, error) {
+	data, err := edffixture.ReadRecording(path, 0)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := edflib.OpenRead(path, false)
+	if err != nil {
+		return nil, err
+	}
+	hdr := reader.Header()
+	reader.Close()
+	for i, sig := range hdr.Signals {
+		ch := &data.Channels[i]
+		ch.PhysicalMin = sig.PhysicalMin
+		ch.PhysicalMax = sig.PhysicalMax
+		ch.SamplesPerRecord = sig.SamplesPerRecord
+	}
+	study := &domain.Study{Attributes: attrs, Channels: data.Channels, SourceFile: &domain.SourceFileMetadata{Format: ingest.FileTypeName(hdr.FileType)}, DataRecordDurSec: hdr.DataRecordDurSec, RecordStartTime: hdr.StartTime}
+	if err := db.CreateStudy(ctx, study); err != nil {
+		return nil, err
+	}
+	for i, ch := range study.Channels {
+		batch := domain.SampleBatch{DataType: ch.DataType, Int16: data.Int16[i], Int24: data.Int24[i]}
+		if _, err := db.WriteContinuousBatch(ctx, study.StudyID, ch.ChannelID, 0, batch); err != nil {
+			return nil, err
+		}
+	}
+	return study, db.FlushMemTable(ctx, study.StudyID)
+}
+
+func TestDBUploadEDF(t *testing.T) {
 	db := openTestDB(t)
 
 	edfPath := createEDFFile(t, 2, 5, 10)
 
-	study, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{
+	study, err := uploadFixture(db, context.Background(), edfPath, domain.StudyAttrs{
 		Lab:        "import_lab",
 		DeviceType: "EDF",
 	})
@@ -250,12 +280,12 @@ func TestDBImportEDF(t *testing.T) {
 	assert.Equal(t, study.StudyID, got.StudyID)
 }
 
-func TestDBImportEDFThenQuery(t *testing.T) {
+func TestDBUploadEDFThenQuery(t *testing.T) {
 	db := openTestDB(t)
 
 	edfPath := createEDFFile(t, 2, 3, 10)
 
-	study, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{Lab: "query_lab"})
+	study, err := uploadFixture(db, context.Background(), edfPath, domain.StudyAttrs{Lab: "query_lab"})
 	require.NoError(t, err)
 
 	// Query channel 0
@@ -269,12 +299,12 @@ func TestDBImportEDFThenQuery(t *testing.T) {
 	assert.Len(t, samples1, 30)
 }
 
-func TestDBImportEDFFindByAttribute(t *testing.T) {
+func TestDBUploadEDFFindByAttribute(t *testing.T) {
 	db := openTestDB(t)
 
 	edfPath := createEDFFile(t, 1, 2, 5)
 
-	study, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{
+	study, err := uploadFixture(db, context.Background(), edfPath, domain.StudyAttrs{
 		Lab:      "special_lab",
 		Paradigm: "oddball",
 	})
@@ -367,15 +397,15 @@ func TestDBPersistenceAcrossReopen(t *testing.T) {
 	assert.Equal(t, persist2.StudyID, results[0].StudyID)
 }
 
-// --- 端到端: EDF导入 → 属性查询 → 数据读取 ---
+// --- 端到端: EDF 上传 → 属性查询 → 数据读取 ---
 
 func TestDBEndToEndEDFWorkflow(t *testing.T) {
 	db := openTestDB(t)
 
 	edfPath := createEDFFile(t, 3, 5, 20)
 
-	// Step 1: Import
-	study, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{
+	// Step 1: Upload
+	study, err := uploadFixture(db, context.Background(), edfPath, domain.StudyAttrs{
 		Lab:      "e2e_lab",
 		Paradigm: "e2e_paradigm",
 	})
@@ -394,14 +424,14 @@ func TestDBEndToEndEDFWorkflow(t *testing.T) {
 	assert.Len(t, samples, 100) // 5 records * 20 samples
 }
 
-func TestDBImportBDFThenQueryInt24(t *testing.T) {
+func TestDBUploadBDFThenQueryInt24(t *testing.T) {
 	db := openTestDB(t)
 
 	dir := t.TempDir()
 	bdfPath, err := edffixture.CreateSampleBDF(dir)
 	require.NoError(t, err)
 
-	study, err := db.Imports().ImportEDF(context.Background(), bdfPath, domain.StudyAttrs{Lab: "bdf_lab"})
+	study, err := uploadFixture(db, context.Background(), bdfPath, domain.StudyAttrs{Lab: "bdf_lab"})
 	require.NoError(t, err)
 	require.NotEmpty(t, study.Channels)
 	assert.EqualValues(t, domain.DataTypeADC_RAW_INT24, study.Channels[0].DataType)
@@ -416,16 +446,16 @@ func TestDBImportBDFThenQueryInt24(t *testing.T) {
 	assert.Equal(t, all[:200], sub)
 }
 
-// TestDBBDFTestdataImportGetExportRoundtrip simulates the full API path:
-// import testdata/sample.bdf → store in SQLite → load back → export → verify amplitude.
-func TestDBBDFTestdataImportGetExportRoundtrip(t *testing.T) {
+// TestDBBDFTestdataUploadGetExportRoundtrip simulates the full API path:
+// upload testdata/sample.bdf → store in SQLite → load back → export → verify amplitude.
+func TestDBBDFTestdataUploadGetExportRoundtrip(t *testing.T) {
 	db := openTestDB(t)
 
 	bdfPath, err := edffixture.CreateSampleBDF(t.TempDir())
 	require.NoError(t, err)
 
-	// 1. Import (same as POST /api/v1/import/edf)
-	study, err := db.Imports().ImportEDF(context.Background(), bdfPath, domain.StudyAttrs{Lab: "bdf_api_test"})
+	// 1. Upload through the normal batch API
+	study, err := uploadFixture(db, context.Background(), bdfPath, domain.StudyAttrs{Lab: "bdf_api_test"})
 	require.NoError(t, err)
 	require.NotEmpty(t, study.Channels)
 
@@ -436,7 +466,7 @@ func TestDBBDFTestdataImportGetExportRoundtrip(t *testing.T) {
 	// Verify DataType survived JSON encode→decode round-trip
 	require.EqualValues(t, domain.DataTypeADC_RAW_INT24, got.Channels[0].DataType,
 		"DataType must be INT24 after store round-trip")
-	require.Equal(t, study.SourceFileFormat, got.SourceFileFormat)
+	require.Equal(t, study.SourceFile, got.SourceFile)
 
 	// 3. Export
 	exportPath := filepath.Join(t.TempDir(), "out.bdf")

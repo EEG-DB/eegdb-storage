@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"time"
 
+	codec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	edf "github.com/EEG-DB/eegdb-storage/internal/ingest"
 	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 	"github.com/eegdb/go-edflib"
@@ -38,6 +40,9 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		return nil, err
 	}
 
+	if imp.sharedHuffman && (imp.lossyCodec != codec.LossyCodecNone || !codec.IsAdaptiveBlockCodec(imp.blockCodec)) {
+		return nil, fmt.Errorf("shared Huffman import requires lossless adaptive compression")
+	}
 	reader, hdr, err := openDigitalRecords(ctx, filePath, sourceHash)
 	if err != nil {
 		return nil, fmt.Errorf("open edf: %w", err)
@@ -179,8 +184,8 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 			EndIndex:            partEndIndex,
 			StartTime:           hdr.StartTime,
 			DataRecordDurSec:    durRec,
-			SourceFileFormat:    FileTypeName(hdr.FileType),
-			SourceFormatWarning: ExtensionMismatchMessage(filePath, hdr.FileType),
+			SourceFileFormat:    edf.FileTypeName(hdr.FileType),
+			SourceFormatWarning: extensionMismatchMessage(filePath, hdr.FileType),
 			Completed:           completed,
 			LastRecord:          lastRec,
 			WindowDurationMs:    windowDurationMs,

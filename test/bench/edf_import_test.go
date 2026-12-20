@@ -1,4 +1,4 @@
-package db
+package bench_test
 
 import (
 	"context"
@@ -6,54 +6,65 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-codec/pkg/codec"
+	fixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/stretchr/testify/require"
 )
 
 func TestImportEDFCanceledBeforePublicationRemovesOutput(t *testing.T) {
-	db := openTestDB(t)
+	dataDir := t.TempDir()
+	di := newDirectImport(t, dataDir, codec.BlockCodecBalanced, 10000, true, false)
+	defer di.catalog.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	// Cancellation after reading the only record cannot be resumed.
 	late := &cancelOnErrCheckContext{Context: ctx, cancel: cancel, cancelAt: 4}
-	path := createEDFFile(t, 1, 1, 64)
-	_, err := db.Imports().ImportEDF(late, path, domain.StudyAttrs{})
+	path, err := fixture.CreateEDFFileForTest(t.TempDir(), 1, 1, 64)
+	require.NoError(t, err)
+	_, err = di.run(late, path)
 	require.ErrorIs(t, err, context.Canceled)
-	files, err := os.ReadDir(filepath.Join(db.dataDir, "sstables"))
+	files, err := os.ReadDir(filepath.Join(dataDir, "sstables"))
 	require.NoError(t, err)
 	require.Empty(t, files)
 	require.FileExists(t, path)
 }
 
 func TestImportEDFUnicodeSourceMetadata(t *testing.T) {
-	original := createEDFFile(t, 2, 13, 64)
+	original, err := fixture.CreateEDFFileForTest(t.TempDir(), 2, 13, 64)
+	require.NoError(t, err)
 	src, err := os.ReadFile(original)
 	require.NoError(t, err)
-	db := openTestDB(t)
+	dataDir := t.TempDir()
+	di := newDirectImport(t, dataDir, codec.BlockCodecBalanced, 10000, true, false)
+	defer di.catalog.Close()
 	dir := filepath.Join(t.TempDir(), "真实脑电")
 	require.NoError(t, os.Mkdir(dir, 0700))
 	for _, name := range []string{"记录.edf", "记录🧠.edf"} {
 		path := filepath.Join(dir, name)
 		require.NoError(t, os.WriteFile(path, src, 0600))
-		study, err := db.Imports().ImportEDF(t.Context(), path, domain.StudyAttrs{})
+		study, err := di.run(t.Context(), path)
 		require.NoError(t, err)
 		require.Equal(t, name, study.SourceFile.OriginalName)
 		require.Equal(t, fmt.Sprintf("%x", sha256.Sum256(src)), study.SourceFile.SHA256)
-		samples, err := db.QueryChannelByIndex(t.Context(), study.StudyID, 0, 0, 13*64)
-		require.NoError(t, err)
-		require.Len(t, samples, 13*64)
 		after, err := os.ReadFile(path)
 		require.NoError(t, err)
 		require.Equal(t, src, after)
 	}
+}
 
-	// Uploaders can provide a previously computed digest. Keep it verbatim.
-	source := &domain.SourceFileMetadata{SHA256: strings.Repeat("a", 64)}
-	study, err := db.Imports().ImportEDFWithSource(t.Context(), original, domain.StudyAttrs{}, source)
-	require.NoError(t, err)
-	require.Equal(t, source.SHA256, study.SourceFile.SHA256)
-	require.Empty(t, source.OriginalName)
+type cancelOnErrCheckContext struct {
+	context.Context
+	cancel   context.CancelFunc
+	checks   int
+	cancelAt int
+}
+
+func (c *cancelOnErrCheckContext) Err() error {
+	c.checks++
+	if c.checks == c.cancelAt {
+		c.cancel()
+	}
+	return c.Context.Err()
 }

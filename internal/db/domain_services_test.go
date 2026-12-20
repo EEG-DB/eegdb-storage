@@ -12,7 +12,6 @@ func TestDomainServicesDoNotRetainDatabaseAggregate(t *testing.T) {
 	services := []interface{}{
 		Events{},
 		Quality{},
-		Imports{},
 		Maintenance{},
 		Runtime{},
 	}

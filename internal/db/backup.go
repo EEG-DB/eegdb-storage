@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EEG-DB/eegdb-storage/internal/ingest"
 	"github.com/EEG-DB/eegdb-storage/internal/meta"
 )
 
@@ -160,7 +159,7 @@ func relocateBackup(ctx context.Context, stage, source, dest string) error {
 		}
 		return filepath.Join(dest, rel), nil
 	}
-	jobs, err := ingest.ListImportJobs(stage)
+	jobs, err := listLegacyJobs(stage)
 	if err != nil {
 		return err
 	}
@@ -175,7 +174,7 @@ func relocateBackup(ctx context.Context, stage, source, dest string) error {
 			// An external import input is never owned by the restored database.
 			job.RemoveSourceOnComplete = false
 		}
-		if err := ingest.SaveImportJob(stage, job); err != nil {
+		if err := saveLegacyJob(stage, job); err != nil {
 			return err
 		}
 	}

@@ -29,7 +29,7 @@ var (
 	corpusOutput  = flag.String("corpus-output", "", "write one JSON line per file and policy")
 	corpusFilter  = flag.String("corpus-filter", ".*", "regular expression over relative paths")
 	corpusModes   = flag.String("corpus-modes", "balanced", "comma-separated import codecs")
-	corpusWindow  = flag.Uint("corpus-ms", 0, "window cap in ms, 0 uses database defaults")
+	corpusWindow  = flag.Uint("corpus-ms", 0, "window cap in ms, 0 uses the 10 s benchmark default")
 	corpusFixed   = flag.Bool("corpus-fixed", false, "disable dynamic import windows")
 	corpusArchive = flag.Uint("corpus-archive-ms", 0, "try single-file L2 archiving with this window before verifying, 0 disables")
 	corpusShared  = flag.Bool("corpus-shared", false, "enable shared Huffman trials")
@@ -79,28 +79,27 @@ func TestImportCorpus(t *testing.T) {
 				check(t, err)
 				opts := storage.DefaultDatabaseOptions()
 				opts.DataDir = t.TempDir()
-				opts.ImportBlockCodec = mode
-				opts.ImportSharedHuffman = *corpusShared
+				windowMS := uint32(10000)
+				auto := !*corpusFixed
 				if *corpusArchive != 0 {
 					opts.CompactL2WindowDurationMs = uint32(*corpusArchive)
 					opts.CompactionTargetFileSize = math.MaxInt64
 				}
 				if *corpusWindow > 0 {
-					opts.ImportWindowDurationMs = uint32(*corpusWindow)
+					windowMS = uint32(*corpusWindow)
 				}
-				if *corpusFixed {
-					opts.ImportAutoWindowDuration = false
-				}
-				db, err := storage.OpenDatabase(opts)
-				check(t, err)
-				defer db.Close()
+				di := newDirectImport(t, opts.DataDir, mode, windowMS, auto, *corpusShared)
 				var before, after runtime.MemStats
 				runtime.ReadMemStats(&before)
 				start := time.Now()
-				study, err := db.Imports().ImportEDF(ctx, path, storage.StudyAttrs{})
+				study, err := di.run(ctx, path)
 				elapsed := time.Since(start)
-				check(t, err)
 				runtime.ReadMemStats(&after)
+				check(t, di.catalog.Close())
+				check(t, err)
+				db, err := storage.OpenDatabase(opts)
+				check(t, err)
+				defer db.Close()
 				rec, err := db.GetStudyRecord(ctx, study.StudyID)
 				check(t, err)
 				if len(rec.SSTableFiles) != 1 || len(study.Channels) != len(data.Channels) {
@@ -203,7 +202,7 @@ func TestImportCorpus(t *testing.T) {
 				row := map[string]any{
 					"archive_ms": *corpusArchive, "archive_ns": archiveTime.Nanoseconds(), "initial_edb": initialBytes,
 					"file": filepath.ToSlash(rel), "mode": name, "procs": runtime.GOMAXPROCS(0),
-					"dynamic": opts.ImportAutoWindowDuration, "ms": opts.ImportWindowDurationMs, "shared": opts.ImportSharedHuffman,
+					"dynamic": auto, "ms": windowMS, "shared": *corpusShared,
 					"channels": len(pos), "blocks": reader.BlockCount(), "raw": data.RawBytes, "edb": reader.FileInfo().Size(),
 					"import_ns": elapsed.Nanoseconds(), "scan_ns": scanTime.Nanoseconds(), "open_ns": openTime.Nanoseconds(),
 					"range_ns": rangeTime.Nanoseconds() / windows, "allocated": after.TotalAlloc - before.TotalAlloc, "allocs": after.Mallocs - before.Mallocs,

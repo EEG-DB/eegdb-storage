@@ -33,7 +33,7 @@ func TestDBDeleteStudyTombstoneAndGC(t *testing.T) {
 	db := openTestDBWithGC(t)
 
 	edfPath := createEDFFile(t, 1, 2, 5)
-	study, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{Lab: "gc_lab"})
+	study, err := uploadFixture(db, context.Background(), edfPath, domain.StudyAttrs{Lab: "gc_lab"})
 	require.NoError(t, err)
 	record, err := db.GetStudyRecord(context.Background(), study.StudyID)
 	require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestStudyDeletionResumesAfterReopen(t *testing.T) {
 	require.NoError(t, err)
 
 	edfPath := createEDFFile(t, 1, 2, 5)
-	study, err := database.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{})
+	study, err := uploadFixture(database, context.Background(), edfPath, domain.StudyAttrs{})
 	require.NoError(t, err)
 	require.NoError(t, database.DeleteStudy(context.Background(), study.StudyID))
 

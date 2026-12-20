@@ -23,35 +23,6 @@ public sealed class Storage : IDisposable
         Check(Native.CreateStudyJson(Handle, json, out var error), error);
     }
 
-    public string ImportEDFJson(string path, string attributesJson = "{}")
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        ArgumentException.ThrowIfNullOrWhiteSpace(attributesJson);
-        var status = Native.ImportEDF(Handle, path, attributesJson, out var result, out var error);
-        if (status < 0) Check(status, error);
-        if (status is not (0 or 1)) throw new InvalidOperationException($"Unexpected import status: {status}.");
-        return DecodeJson(result);
-    }
-
-    public string ResumeEDFImportJson(string resumeJobId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(resumeJobId);
-        Check(Native.ResumeEDFImport(Handle, resumeJobId, out var result, out var error), error);
-        return DecodeJson(result);
-    }
-
-    public string ListEDFImportJobsJson()
-    {
-        Check(Native.ListEDFImportJobs(Handle, out var result, out var error), error);
-        return DecodeJson(result);
-    }
-
-    public void CancelEDFImport(string resumeJobId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(resumeJobId);
-        Check(Native.CancelEDFImport(Handle, resumeJobId, out var error), error);
-    }
-
     /// <summary>Exports EDF/BDF in the Study's source format using bounded-memory streaming.</summary>
     public string ExportEDFJson(string studyId, string outputPath)
         => ExportEDFAsync(studyId, outputPath).GetAwaiter().GetResult();
@@ -590,21 +561,6 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_create_study_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CreateStudyJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_import_edf", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int ImportEDF(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-            [MarshalAs(UnmanagedType.LPUTF8Str)] string attributesJson, out IntPtr result, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_resume_edf_import", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int ResumeEDFImport(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string resumeJobId,
-            out IntPtr result, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_list_edf_import_jobs", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int ListEDFImportJobs(ulong handle, out IntPtr result, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_cancel_edf_import", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int CancelEDFImport(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string resumeJobId,
-            out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_export_edf_start", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ExportEDFStart(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,

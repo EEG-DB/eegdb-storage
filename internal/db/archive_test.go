@@ -31,7 +31,7 @@ func TestArchiveStudySingleInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			opts := DefaultOptions()
 			opts.DataDir = t.TempDir()
-			opts.ImportWindowDurationMs = 1000
+			opts.WindowDurationMs = 1000
 			opts.CompactL2WindowDurationMs = 16000
 			opts.CompactL2Columnar = true
 			opts.CompactL2SharedHuffman = true
@@ -39,7 +39,7 @@ func TestArchiveStudySingleInput(t *testing.T) {
 			require.NoError(t, err)
 			defer db.Close()
 			ctx := t.Context()
-			study, err := db.Imports().ImportEDF(ctx, createEDFFile(t, 2, 16, 32), domain.StudyAttrs{})
+			study, err := uploadFixture(db, ctx, createEDFFile(t, 2, 16, 32), domain.StudyAttrs{})
 			require.NoError(t, err)
 			id := study.StudyID
 			if level == 1 {
@@ -87,7 +87,7 @@ func TestArchiveStudySingleInput(t *testing.T) {
 func TestArchiveStudyKeepsOriginalOnGrowthOrFailure(t *testing.T) {
 	db := openTestDB(t)
 	ctx := t.Context()
-	study, err := db.Imports().ImportEDF(ctx, createEDFFile(t, 1, 10, 32), domain.StudyAttrs{})
+	study, err := uploadFixture(db, ctx, createEDFFile(t, 1, 10, 32), domain.StudyAttrs{})
 	require.NoError(t, err)
 	id := study.StudyID
 	input := singleActiveTable(t, db, id)
@@ -128,12 +128,12 @@ func TestArchiveStudyKeepsOriginalOnGrowthOrFailure(t *testing.T) {
 func TestArchiveStudyCleansUnpublishedOutput(t *testing.T) {
 	opts := DefaultOptions()
 	opts.DataDir = t.TempDir()
-	opts.ImportWindowDurationMs = 1000
+	opts.WindowDurationMs = 1000
 	opts.CompactL2WindowDurationMs = 10000
 	db, err := Open(opts)
 	require.NoError(t, err)
 	defer db.Close()
-	study, err := db.Imports().ImportEDF(t.Context(), createEDFFile(t, 1, 10, 32), domain.StudyAttrs{})
+	study, err := uploadFixture(db, t.Context(), createEDFFile(t, 1, 10, 32), domain.StudyAttrs{})
 	require.NoError(t, err)
 	before := singleActiveTable(t, db, study.StudyID)
 	failure := errors.New("offload failed")

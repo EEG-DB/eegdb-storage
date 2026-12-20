@@ -9,6 +9,7 @@ import (
 
 	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	edf "github.com/EEG-DB/eegdb-storage/internal/ingest"
 	"github.com/EEG-DB/eegdb-storage/internal/storage"
 	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
 	"github.com/eegdb/go-edflib"
@@ -60,7 +61,7 @@ func TestSampleBDFFixtureImportExportRoundtrip(t *testing.T) {
 		SSTableFiles: []domain.SSTableRef{{FilePath: res.SSTablePath}},
 	}
 	out := filepath.Join(t.TempDir(), "out.bdf")
-	exp := NewEDFExporter()
+	exp := edf.NewEDFExporter()
 	_, err = exp.Export(study, out)
 	require.NoError(t, err)
 

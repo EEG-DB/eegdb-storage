@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 	"github.com/EEG-DB/eegdb-storage/internal/storage"
@@ -146,61 +145,6 @@ func TestEDFExportRejectsInvalidPhysicalRange(t *testing.T) {
 	assert.Contains(t, err.Error(), "physical_min")
 }
 
-// TestEDFExportRoundTrip verifies that data exported to EDF can be re-imported
-// and the original values are preserved.
-// TestEDFImportExportDigitalMatch imports a real EDF via edflib, exports, and compares digital samples.
-func TestEDFImportExportDigitalMatch(t *testing.T) {
-	tmpDir := t.TempDir()
-	edfPath := mustCreateTestEDF(t, 2, 5, 256)
-
-	importer := NewEDFImporter(filepath.Join(tmpDir, "sst"), 0, eegcodec.BlockCodecBalanced, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams())
-	result, err := importer.Import(edfPath, "study", domain.StudyAttrs{})
-	require.NoError(t, err)
-
-	study := &storage.StudyRecord{Study: &domain.Study{
-		StudyID:          "study",
-		Channels:         result.Channels,
-		DataRecordDurSec: result.DataRecordDurSec,
-		RecordStartTime:  result.StartTime,
-		SourceFileFormat: result.SourceFileFormat,
-	}, SSTableFiles: []domain.SSTableRef{{FilePath: result.SSTablePath}}}
-
-	exported := filepath.Join(tmpDir, "out.edf")
-	_, err = NewEDFExporter().Export(study, exported)
-	require.NoError(t, err)
-
-	orig, err := edflib.OpenRead(edfPath, true)
-	require.NoError(t, err)
-	defer orig.Close()
-	expR, err := edflib.OpenRead(exported, true)
-	require.NoError(t, err)
-	defer expR.Close()
-
-	oh := orig.Header()
-	eh := expR.Header()
-	assert.Equal(t, oh.NumSignals, eh.NumSignals)
-	assert.Equal(t, oh.DataRecords, eh.DataRecords)
-	assert.InDelta(t, oh.DataRecordDurSec, eh.DataRecordDurSec, 1e-6)
-
-	mismatch := 0
-	for rec := 0; rec < int(oh.DataRecords); rec++ {
-		for sig := 0; sig < oh.NumSignals; sig++ {
-			o, err := orig.ReadRecordDigital(sig)
-			require.NoError(t, err)
-			e, err := expR.ReadRecordDigital(sig)
-			require.NoError(t, err)
-			require.Equal(t, len(o), len(e), "rec %d sig %d", rec, sig)
-			for i := range o {
-				if o[i] != e[i] {
-					mismatch++
-				}
-			}
-		}
-	}
-	assert.Zero(t, mismatch, "digital samples should match after import→export")
-
-}
-
 func TestEDFExportRoundTrip(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -219,35 +163,23 @@ func TestEDFExportRoundTrip(t *testing.T) {
 	_, err := exporter.Export(study, exportedPath)
 	require.NoError(t, err)
 
-	// Re-import using existing EDFImporter
-	importer := NewEDFImporter(tmpDir, 0, eegcodec.BlockCodecBalanced, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams())
-	result, err := importer.Import(exportedPath, "reimported", domain.StudyAttrs{})
-	require.NoError(t, err)
-	assert.Equal(t, 2, result.NumChannels)
-
-	// Read the re-imported SSTable and compare
-	reader, err := sstable.NewReader(result.SSTablePath)
+	reader, err := edflib.OpenRead(exportedPath, false)
 	require.NoError(t, err)
 	defer reader.Close()
-
-	// Read original data
-	origReader, err := sstable.NewReader(sstablePath)
+	require.Equal(t, len(channels), reader.Header().NumSignals)
+	orig, err := sstable.NewReader(sstablePath)
 	require.NoError(t, err)
-	defer origReader.Close()
-
-	for _, ch := range channels {
-		origSamples, err := origReader.ReadChannel(ch.ChannelID)
+	defer orig.Close()
+	for idx, ch := range channels {
+		want, err := orig.ReadChannel(ch.ChannelID)
 		require.NoError(t, err)
-
-		reimportedSamples, err := reader.ReadChannel(ch.ChannelID)
-		require.NoError(t, err)
-
-		// Compare (may have padding at end due to record alignment)
-		compareLen := min(len(origSamples), len(reimportedSamples))
-		for i := 0; i < compareLen; i++ {
-			assert.Equal(t, origSamples[i], reimportedSamples[i],
-				"channel %d sample %d mismatch", ch.ChannelID, i)
+		var got []int16
+		for rec := 0; rec < int(reader.Header().DataRecords); rec++ {
+			values, err := reader.ReadRecordDigital(idx)
+			require.NoError(t, err)
+			got = append(got, values...)
 		}
+		require.Equal(t, want, got)
 	}
 }
 

@@ -13,13 +13,11 @@ typedef struct eegdb_edb_reader eegdb_edb_reader;
 
 enum {
   EEGDB_STORAGE_OK = 0,
-  EEGDB_STORAGE_ERROR = -1,
-  EEGDB_STORAGE_IMPORT_INCOMPLETE = 1
+  EEGDB_STORAGE_ERROR = -1
 };
 
 /* Functions return EEGDB_STORAGE_OK on success and EEGDB_STORAGE_ERROR on
- * failure. EDF import also returns EEGDB_STORAGE_IMPORT_INCOMPLETE when a
- * resumable partial import is returned in result_json. Error strings and
+ * failure. Error strings and
  * returned JSON/sample buffers are owned by the caller and released with
  * eegdb_storage_client_free(). */
 int eegdb_storage_client_open(const char *path, eegdb_storage_client **out,
@@ -41,17 +39,6 @@ int eegdb_storage_client_get_study_json(eegdb_storage_client *client,
 int eegdb_storage_client_list_studies_json(eegdb_storage_client *client,
                                            char **json, char **error);
 
-int eegdb_storage_client_import_edf(eegdb_storage_client *client,
-                                    const char *path,
-                                    const char *attributes_json,
-                                    char **result_json, char **error);
-int eegdb_storage_client_resume_edf_import(eegdb_storage_client *client,
-                                           const char *job_id,
-                                           char **result_json, char **error);
-int eegdb_storage_client_list_edf_import_jobs_json(
-    eegdb_storage_client *client, char **json, char **error);
-int eegdb_storage_client_cancel_edf_import(eegdb_storage_client *client,
-                                           const char *job_id, char **error);
 int eegdb_storage_client_export_edf(eegdb_storage_client *client,
                                     const char *study_id,
                                     const char *output_path,

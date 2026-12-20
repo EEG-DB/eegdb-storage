@@ -42,7 +42,7 @@ func (imp *EDFImporter) WithAutoWindowDuration(enabled bool) *EDFImporter {
 // maxWindowDurationMs is the nominal maximum import storage-window span.
 func NewEDFImporter(outputDir string, maxWindowDurationMs uint32, blockCodec eegcodec.BlockCodec, lossyCodec eegcodec.LossyCodec, lossyParams eegcodec.LossyParams) *EDFImporter {
 	if maxWindowDurationMs == 0 {
-		maxWindowDurationMs = domain.DefaultImportWindowDurationMs
+		maxWindowDurationMs = 10000
 	}
 	if !eegcodec.ValidBlockCodec(blockCodec) {
 		blockCodec = eegcodec.BlockCodecBalanced

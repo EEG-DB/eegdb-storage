@@ -1,12 +1,14 @@
 //go:build cgo
 
-package db
+package bench_test
 
 import (
 	"context"
 	"os"
 	"testing"
 
+	"github.com/EEG-DB/eegdb-codec/pkg/codec"
+	"github.com/EEG-DB/eegdb-storage/internal/db"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/storage"
 	edffixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
@@ -15,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const scaleNumChannels = 32
+const scaleSampleRate = 512
 const mvpMaxRawStorageRatio = 0.08 // import best (delta/lz4/zstd/flac/wavpack) vs raw int16
 const mvpMaxEDFRatio = 0.08        // vs source EDF file size
 
@@ -32,7 +36,7 @@ func sstableTotalSize(study *storage.StudyRecord) int64 {
 
 // assertImportMatchesEDFDigital reads every channel from the Database and compares digital
 // samples against the source EDF (record-by-record via edflib).
-func assertImportMatchesEDFDigital(t *testing.T, db *Database, study *domain.Study, edfPath string, numChannels, samplesPerChannel int) {
+func assertImportMatchesEDFDigital(t *testing.T, db *db.Database, study *domain.Study, edfPath string, numChannels, samplesPerChannel int) {
 	t.Helper()
 
 	edfReader, err := edflib.OpenRead(edfPath, false)
@@ -76,21 +80,6 @@ func assertImportMatchesEDFDigital(t *testing.T, db *Database, study *domain.Stu
 	t.Logf("digital integrity: %d channels x %d samples verified", numChannels, samplesPerChannel)
 }
 
-func openScaleImportTestDB(t *testing.T, durationSec int) *Database {
-	t.Helper()
-	dir := t.TempDir()
-	opts := DefaultOptions()
-	opts.DataDir = dir
-	opts.FlushInterval = 0
-	opts.GCInterval = 0
-	// Compression acceptance: one block per recording (isolates codec from block-index overhead).
-	opts.ImportWindowDurationMs = uint32(durationSec) * 1000
-	db, err := Open(opts)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
 func runImportCompressionTest(t *testing.T, durationSec int, maxRawRatio float64) {
 	t.Helper()
 
@@ -102,9 +91,13 @@ func runImportCompressionTest(t *testing.T, durationSec int, maxRawRatio float64
 	require.NoError(t, err)
 	require.Positive(t, edfInfo.Size())
 
-	db := openScaleImportTestDB(t, durationSec)
-	study, err := db.Imports().ImportEDF(context.Background(), edfPath, domain.StudyAttrs{Lab: "scale_test"})
+	dir := t.TempDir()
+	di := newDirectImport(t, dir, codec.BlockCodecBalanced, uint32(durationSec)*1000, true, false)
+	study, err := di.run(t.Context(), edfPath)
+	require.NoError(t, di.catalog.Close())
 	require.NoError(t, err)
+	db := open(t, dir, codec.BlockCodecBalanced)
+	defer db.Close()
 
 	assert.Len(t, study.Channels, scaleNumChannels)
 	assert.EqualValues(t, durationSec*scaleSampleRate, study.NumSamples)
@@ -147,7 +140,7 @@ func TestDBImport32Channels512Hz1hCompressionRatio(t *testing.T) {
 	runImportCompressionTest(t, 3600, mvpMaxRawStorageRatio)
 }
 
-// TestDBImport32Channels512Hz24hCompressionRatio is the full MVP scale import (24 h).
+// Set EEGDB_SCALE_24H=1 to run the 24-hour import.
 // Set EEGDB_SCALE_24H=1 to run; generates ~2.7 GB EDF and may take several minutes.
 func TestDBImport32Channels512Hz24hCompressionRatio(t *testing.T) {
 	if os.Getenv("EEGDB_SCALE_24H") != "1" {

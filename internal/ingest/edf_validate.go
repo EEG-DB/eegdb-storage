@@ -6,54 +6,12 @@ import (
 	"strings"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/eegdb/go-edflib"
 )
 
 const (
 	edf16DigitalMin = -32768
 	edf16DigitalMax = 32767
 )
-
-// validateEDFFileHeader checks EDF/BDF header fields after parse.
-func validateEDFFileHeader(hdr edflib.Header) error {
-	if hdr.NumSignals <= 0 {
-		return fmt.Errorf("edf: file has no signals")
-	}
-	if hdr.DataRecords <= 0 {
-		return fmt.Errorf("edf: file has no data records")
-	}
-	if hdr.DataRecordDurSec <= 0 {
-		return fmt.Errorf("edf: invalid data record duration %.6g s (must be > 0)", hdr.DataRecordDurSec)
-	}
-	for i, sig := range hdr.Signals {
-		if err := validateEDFSignal(i, sig, hdr.FileType, hdr.DataRecordDurSec); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// validateEDFSignal checks one signal header from an EDF/BDF file.
-func validateEDFSignal(index int, sig edflib.SignalHeader, fileType edflib.FileType, dataRecordDurSec float64) error {
-	label := channelLabel(sig.Label, index)
-	if err := validatePhysicalRange(label, sig.PhysicalMin, sig.PhysicalMax); err != nil {
-		return err
-	}
-	if err := validateDigitalRange(label, sig.DigitalMin, sig.DigitalMax, edflib.IsBDF(fileType)); err != nil {
-		return err
-	}
-	if sig.SamplesPerRecord <= 0 {
-		return fmt.Errorf("channel %s: invalid samples_per_record %d (must be > 0)", label, sig.SamplesPerRecord)
-	}
-	rate := sig.SampleRate
-	if rate <= 0 && dataRecordDurSec > 0 {
-		rate = float64(sig.SamplesPerRecord) / dataRecordDurSec
-	}
-	if rate <= 0 {
-		return fmt.Errorf("channel %s: invalid sample_rate %.6g Hz (must be > 0)", label, sig.SampleRate)
-	}
-	return nil
-}
 
 // validateStudyForExport checks study-level fields required for export.
 func validateStudyForExport(study *domain.Study) error {
@@ -71,11 +29,11 @@ func validateStudyForExport(study *domain.Study) error {
 
 // validateChannelDefForBDFExport checks channel metadata before writing BDF.
 func validateChannelDefForBDFExport(ch domain.ChannelDef, dataRecordDurSec float64) error {
-	label := channelLabel(ch.Label, int(ch.ChannelID))
-	if err := validatePhysicalRange(label, ch.PhysicalMin, ch.PhysicalMax); err != nil {
+	label := ChannelLabel(ch.Label, int(ch.ChannelID))
+	if err := ValidatePhysicalRange(label, ch.PhysicalMin, ch.PhysicalMax); err != nil {
 		return err
 	}
-	if err := validateDigitalRange(label, int(ch.DigitalMin), int(ch.DigitalMax), true); err != nil {
+	if err := ValidateDigitalRange(label, int(ch.DigitalMin), int(ch.DigitalMax), true); err != nil {
 		return err
 	}
 	if _, err := samplesPerRecordForExport(ch, dataRecordDurSec); err != nil {
@@ -89,11 +47,11 @@ func validateChannelDefForBDFExport(ch domain.ChannelDef, dataRecordDurSec float
 
 // validateChannelDefForEDFExport checks channel metadata before writing EDF.
 func validateChannelDefForEDFExport(ch domain.ChannelDef, dataRecordDurSec float64) error {
-	label := channelLabel(ch.Label, int(ch.ChannelID))
-	if err := validatePhysicalRange(label, ch.PhysicalMin, ch.PhysicalMax); err != nil {
+	label := ChannelLabel(ch.Label, int(ch.ChannelID))
+	if err := ValidatePhysicalRange(label, ch.PhysicalMin, ch.PhysicalMax); err != nil {
 		return err
 	}
-	if err := validateDigitalRange(label, int(ch.DigitalMin), int(ch.DigitalMax), false); err != nil {
+	if err := ValidateDigitalRange(label, int(ch.DigitalMin), int(ch.DigitalMax), false); err != nil {
 		return err
 	}
 	if _, err := samplesPerRecordForExport(ch, dataRecordDurSec); err != nil {
@@ -105,7 +63,7 @@ func validateChannelDefForEDFExport(ch domain.ChannelDef, dataRecordDurSec float
 	return nil
 }
 
-func validatePhysicalRange(label string, physMin, physMax float64) error {
+func ValidatePhysicalRange(label string, physMin, physMax float64) error {
 	if physMax <= physMin {
 		return fmt.Errorf("channel %s: invalid physical range: physical_min (%.6g) must be less than physical_max (%.6g)",
 			label, physMin, physMax)
@@ -113,7 +71,7 @@ func validatePhysicalRange(label string, physMin, physMax float64) error {
 	return nil
 }
 
-func validateDigitalRange(label string, digMin, digMax int, allowBDFRange bool) error {
+func ValidateDigitalRange(label string, digMin, digMax int, allowBDFRange bool) error {
 	if digMax <= digMin {
 		return fmt.Errorf("channel %s: invalid digital range: digital_min (%d) must be less than digital_max (%d)",
 			label, digMin, digMax)
@@ -128,7 +86,7 @@ func validateDigitalRange(label string, digMin, digMax int, allowBDFRange bool) 
 	return nil
 }
 
-func channelLabel(label string, index int) string {
+func ChannelLabel(label string, index int) string {
 	label = strings.TrimSpace(label)
 	if label == "" {
 		return fmt.Sprintf("%d", index)
@@ -146,14 +104,14 @@ func samplesPerRecordForExport(ch domain.ChannelDef, durSec float64) (int, error
 	}
 	if ch.SampleRate <= 0 || durSec <= 0 {
 		return 0, fmt.Errorf("channel %s: cannot derive samples_per_record (set samples_per_record or valid sample_rate and data_record_dur_sec)",
-			channelLabel(ch.Label, int(ch.ChannelID)))
+			ChannelLabel(ch.Label, int(ch.ChannelID)))
 	}
 	spr := int(math.Round(ch.SampleRate * durSec))
 	if math.Abs(float64(spr)-ch.SampleRate*durSec) > 1e-7 {
 		return 0, fmt.Errorf("channel %s: fractional samples per record", ch.Label)
 	}
 	if spr < 1 {
-		return 0, fmt.Errorf("channel %s: invalid samples_per_record %d (must be > 0)", channelLabel(ch.Label, int(ch.ChannelID)), spr)
+		return 0, fmt.Errorf("channel %s: invalid samples_per_record %d (must be > 0)", ChannelLabel(ch.Label, int(ch.ChannelID)), spr)
 	}
 	return spr, nil
 }

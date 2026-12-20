@@ -130,10 +130,7 @@ func options(path string, mode codec.BlockCodec) storage.Options {
 	default:
 		panic("invalid -flush-window")
 	}
-	o.ImportWindowDurationMs = 10000
-	o.ImportAutoWindowDuration = false
 	o.FlushBlockCodec = mode
-	o.ImportBlockCodec = mode
 	o.CompactBlockCodec = mode
 	return o
 }
@@ -515,14 +512,13 @@ func BenchmarkStorageImport(b *testing.B) {
 						b.StopTimer()
 						for i := 0; i < b.N; i++ {
 							dir := filepath.Join(root, "db")
-							o := options(dir, mode)
-							o.ImportSharedHuffman = shared
-							d, e := storage.OpenDatabase(o)
-							check(b, e)
+							di := newDirectImport(b, dir, mode, 10000, false, shared)
 							b.StartTimer()
-							s, e := d.Imports().ImportEDF(ctx, path, storage.StudyAttrs{})
+							s, e := di.run(ctx, path)
 							b.StopTimer()
+							check(b, di.catalog.Close())
 							check(b, e)
+							d := open(b, dir, mode)
 							live, _ = liveSize(b, d, s)
 							check(b, d.Close())
 							size = directorySize(b, dir)

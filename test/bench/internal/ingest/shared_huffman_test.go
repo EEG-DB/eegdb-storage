@@ -93,3 +93,18 @@ func TestRealEDFSharedHuffmanImport(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedHuffmanRequiresLosslessAdaptiveCodec(t *testing.T) {
+	path := mustCreateTestEDF(t, 1, 2, 64)
+	for _, tc := range []struct {
+		block eegcodec.BlockCodec
+		lossy eegcodec.LossyCodec
+	}{
+		{eegcodec.BlockCodecFLAC, eegcodec.LossyCodecNone},
+		{eegcodec.BlockCodecSmallest, eegcodec.LossyCodecDWT},
+	} {
+		imp := NewEDFImporter(t.TempDir(), 0, tc.block, tc.lossy, eegcodec.DefaultLossyParams()).WithSharedHuffman(true)
+		_, err := imp.Import(path, "invalid", domain.StudyAttrs{})
+		require.ErrorContains(t, err, "shared Huffman import requires lossless adaptive compression")
+	}
+}

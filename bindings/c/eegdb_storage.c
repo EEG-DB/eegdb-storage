@@ -132,49 +132,6 @@ int eegdb_storage_client_list_studies_json(eegdb_storage_client *client,
   return eegdb_storage_list_studies_json(client->handle, json, error);
 }
 
-int eegdb_storage_client_import_edf(eegdb_storage_client *client,
-                                    const char *path,
-                                    const char *attributes_json,
-                                    char **result_json, char **error) {
-  if (result_json != NULL) *result_json = NULL;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (path == NULL || attributes_json == NULL || result_json == NULL)
-    return invalid_argument(error,
-                            "path, attributes JSON, and result output are required");
-  return eegdb_storage_import_edf(client->handle, (char *)path,
-                                  (char *)attributes_json, result_json, error);
-}
-
-int eegdb_storage_client_resume_edf_import(eegdb_storage_client *client,
-                                           const char *job_id,
-                                           char **result_json, char **error) {
-  if (result_json != NULL) *result_json = NULL;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (job_id == NULL || result_json == NULL)
-    return invalid_argument(error, "job ID and result output are required");
-  return eegdb_storage_resume_edf_import(client->handle, (char *)job_id,
-                                          result_json, error);
-}
-
-int eegdb_storage_client_list_edf_import_jobs_json(
-    eegdb_storage_client *client, char **json, char **error) {
-  if (json != NULL) *json = NULL;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (json == NULL) return invalid_argument(error, "JSON output is required");
-  return eegdb_storage_list_edf_import_jobs(client->handle, json, error);
-}
-
-int eegdb_storage_client_cancel_edf_import(eegdb_storage_client *client,
-                                           const char *job_id, char **error) {
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (job_id == NULL) return invalid_argument(error, "job ID is null");
-  return eegdb_storage_cancel_edf_import(client->handle, (char *)job_id, error);
-}
-
 int eegdb_storage_client_export_edf(eegdb_storage_client *client,
                                     const char *study_id,
                                     const char *output_path,

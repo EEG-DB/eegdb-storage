@@ -10,9 +10,9 @@ This is based on the current source code. Only embedded storage, LSM, EDF/EDB, m
 
 ## 项目边界 / Project boundary
 
-`eegdb-storage`是一个可嵌入的存储项目,它拥有本地的EEG数据,元数据,WAL恢复,不可变的EDB片段,收缩,进出口,质量分析,维护,备份和冷藏集成.
+`eegdb-storage`是一个可嵌入的存储项目,它拥有本地的EEG数据,元数据,WAL恢复,不可变的EDB片段,收缩,导出,质量分析,维护,备份和冷藏集成.
 
-`eegdb-storage` is an embeddable storage project. It owns local EEG data, metadata, WAL recovery, immutable EDB segments, compaction, import/export, quality analysis, maintenance, backup, and cold-storage integration.
+`eegdb-storage` is an embeddable storage project. It owns local EEG data, metadata, WAL recovery, immutable EDB segments, compaction, export, quality analysis, maintenance, backup, and cold-storage integration.
 
 工程不拥有网络收听器, HTTP 或 TCP 协议, 服务器配置, 访问令牌, 用户认证, 或数据库授权。 这些能力属于 `eegdb` 服务器, 该服务器会消耗此模块 。
 
@@ -50,11 +50,11 @@ Code in this module must not import `github.com/EEG-DB/eeg-db`. Server-specific 
 ## 1. 仓库内分层 / 1. Substrates within warehouses
 
 - `storage.go`：面向嵌入式应用的 `Store` 门面，以及服务端集成使用的低层 `Database` 入口。<br>`storage.go`: The `Store` front page for embedded applications and the lower level `Database` entrance used for service-end integration.
-- `internal/db`：数据库生命周期和 Study、信号、事件、质量、导入导出、维护服务的编排层。<br>`internal/db`: The life cycle of the database and the hierarchy of Study, signals, events, quality, import export, maintenance services.
+- `internal/db`：数据库生命周期和 Study、信号、事件、质量、导出、维护服务的编排层。<br>`internal/db`: The life cycle of the database and the hierarchy of Study, signals, events, quality, export, maintenance services.
 - `internal/engine`：WAL、MemTable、不可变表、内存快照和刷盘调度。<br>`internal/engine`: WAL, MemTable, non-variable tables, memory snapshots and brushing schedule.
 - `internal/sstable`：SSTable 文件写入、索引、Bloom、读取和 chunk 解码。<br>`internal/sstable`: SSTable file writing, indexing, Bloom, reading and chunk decode.
 - `internal/meta`：Study 元数据、SSTable 清单、任务状态和事务性更新。<br>`internal/meta`:Study metadata, STtable list, task status and transactional update.
-- `internal/ingest`：EDF/BDF 读取、导入和导出流水线。<br>`internal/ingest`: EDF/BDF read, import and export currents.
+- `internal/ingest`：EDF/BDF 导出。<br>`internal/ingest`: EDF/BDF export.
 - `internal/compaction`：LSM 分层选择、合并与回收策略。<br>`internal/compaction`: LSM Layer Selection, Merge and Recovery Policy.
 - `bindings`：Native 动态库及 C、Python、C# 包装层。<br>`bindings`: Native Dynamic Library and C, Python, C# Packing Layer.
 
@@ -99,7 +99,7 @@ db.Open(options)
   -> 校验并补齐 Options
   -> 创建/打开数据目录和元数据存储
   -> 初始化 WAL 与 MemTableManager
-  -> 初始化 SSTable 文件存储、导入器、导出器和领域服务
+  -> 初始化 SSTable 文件存储、领域服务
   -> 从元数据加载 Study 与 SSTable 状态
   -> 回放未检查点 WAL
   -> 恢复可继续的后台任务状态
@@ -217,23 +217,17 @@ The time-frame query is first converted to a sample index based on the channel s
 
 <a id="8-edfbdf-导入"></a>
 
-## 8. EDF/BDF 导入 / EDF/ BDF Import
+## 8. EDF/BDF 文件上传 / File uploads
 
 ```text
-Store.ImportEDF
-  -> Database.Imports().ImportEDF
-  -> 解析 EDF/BDF header、通道、记录数和物理/数字量程
-  -> 创建或恢复 import job
-  -> 创建 Study 元数据
-  -> 按记录和时间窗读取各通道
-  -> 直接组织 ColumnChunk 并写 SSTable
-  -> 原子提交 SSTable 与导入进度
-  -> 完成时更新 Study/source metadata 和 job 状态
+Client Reader → CreateStudy → WriteContinuousBatch → AppendEvents → Flush
+                                      ↓                              ↓
+                                WAL → MemTable ──────────────────→ SSTable
 ```
 
-批量文件导入直接生成 SSTable，不经过实时写入的 WAL 和 MemTable。`ImportEDFPartial` 持久化阶段进度，`ImportEDFResume` 从已提交边界继续；取消或失败状态由任务元数据记录，已经发布的文件仍受元数据清单管理。
+文件来源与实时采集共用样本写入流程。直导实现只在 `test/bench/internal/ingest`，仅供该目录上层的基准套件和诊断工具使用。
 
-Batch file import directly generated SSTable without real-time writing of WAL and MemTable. `ImportEDFPartial` progress in the permanence phase, `ImportEDFResume` continues from the submitted border; cancellation or failure status is recorded by task metadata and files that have been released are still managed by metadata inventory.
+File and live sources share the sample write path. Go restricts access to the direct importer to packages under `test/bench`.
 
 <a id="9-edfbdf-导出与-edb-读取"></a>
 
@@ -362,9 +356,9 @@ Time-consuming operation with an arcade job chain:
   -> 触发该 job 的 context cancel
 ```
 
-当前异步覆盖 EDF 导出、信号快照、质量扫描和完整性检查；EDF 导入另有可恢复 import job API。所有绑定最终进入同一 `Store` 实现，不各自复制 LSM 或文件格式逻辑。
+当前异步覆盖 EDF 导出、信号快照、质量扫描和完整性检查。所有绑定最终进入同一 `Store` 实现，不各自复制 LSM 或文件格式逻辑。
 
-Current step over EDF exports, signal snapshots, mass scans and completeness checks; EDF import also restores import job API. All bindings eventually enter the same `Store` and do not copy LSM or file format logic separately.
+Current step over EDF exports, signal snapshots, mass scans and completeness checks. All bindings eventually enter the same `Store` and do not copy LSM or file format logic separately.
 
 <a id="14-阅读顺序"></a>
 

@@ -88,7 +88,6 @@ const (
 	CompressLPCRice                 = domain.CompressLPCRice
 	CompressSharedHuffman           = domain.CompressSharedHuffman
 	DefaultWindowDurationMs         = domain.DefaultWindowDurationMs
-	DefaultImportWindowDurationMs   = domain.DefaultImportWindowDurationMs
 	DefaultSegmentDurationSec       = domain.DefaultSegmentDurationSec
 	DefaultCompactionTargetFileSize = domain.DefaultCompactionTargetFileSize
 	EEGDBVersion                    = domain.EEGDBVersion
@@ -193,13 +192,6 @@ func (s *Store) CreateStudy(ctx context.Context, study *Study) error {
 	return useErr(s, func(core *db.Database) error { return core.CreateStudy(ctx, study) })
 }
 
-// ImportEDF imports an EDF/BDF recording as a new study.
-func (s *Store) ImportEDF(ctx context.Context, path string, attrs domain.StudyAttrs) (*Study, error) {
-	return use(s, func(core *db.Database) (*Study, error) {
-		return core.Imports().ImportEDF(ctx, path, attrs)
-	})
-}
-
 // ArchiveStudy tries to losslessly recompress the study's single active L0
 // or L1 file with the L2 policy. A false result with no error means there was
 // no eligible file or no net space saving. This does not flush pending writes.
@@ -294,27 +286,6 @@ func (s *Store) QualityScore(ctx context.Context, filter QualityFilter) (*Qualit
 func (s *Store) QueryStudySignalSnapshot(ctx context.Context, studyID string, startIndex, endIndex uint64) (*StudySignalSnapshot, error) {
 	return use(s, func(core *db.Database) (*StudySignalSnapshot, error) {
 		return core.QueryStudySignalSnapshot(ctx, studyID, startIndex, endIndex)
-	})
-}
-
-// ResumeEDFImport continues an incomplete EDF/BDF import using its resume job ID.
-func (s *Store) ResumeEDFImport(ctx context.Context, jobID string) (*Study, error) {
-	return use(s, func(core *db.Database) (*Study, error) {
-		return core.Imports().ImportEDFResume(ctx, jobID)
-	})
-}
-
-// ListEDFImportJobs lists resumable EDF/BDF imports, without exposing local file paths.
-func (s *Store) ListEDFImportJobs(ctx context.Context) ([]db.ImportJobStatus, error) {
-	return use(s, func(core *db.Database) ([]db.ImportJobStatus, error) {
-		return core.Imports().ListImportJobs(ctx)
-	})
-}
-
-// CancelEDFImport cancels a pending import and schedules its partial Study data for cleanup.
-func (s *Store) CancelEDFImport(ctx context.Context, jobID string) error {
-	return useErr(s, func(core *db.Database) error {
-		return core.Imports().CancelImport(ctx, jobID)
 	})
 }
 

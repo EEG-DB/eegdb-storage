@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
@@ -49,14 +48,22 @@ func ParseFileTypeName(name string) (edflib.FileType, bool) {
 	}
 }
 
-// RequireSourceFileType returns the on-disk format for export from study metadata (set at import by EDFlib).
+// RequireSourceFileType prefers explicit recording metadata. TCP and embedded
+// uploads carry the decoded file format in source provenance instead.
 func RequireSourceFileType(study *domain.Study) (edflib.FileType, error) {
-	if study == nil || study.SourceFileFormat == "" {
-		return 0, fmt.Errorf("study: source_file_format is required for EDF/BDF export")
+	var format string
+	if study != nil {
+		format = study.SourceFileFormat
+		if format == "" && study.SourceFile != nil {
+			format = study.SourceFile.Format
+		}
 	}
-	ft, ok := ParseFileTypeName(study.SourceFileFormat)
+	if format == "" {
+		return 0, fmt.Errorf("study: source_file_format or source_file.format is required for EDF/BDF export")
+	}
+	ft, ok := ParseFileTypeName(format)
 	if !ok {
-		return 0, fmt.Errorf("study: invalid source_file_format %q", study.SourceFileFormat)
+		return 0, fmt.Errorf("study: invalid source_file_format %q", format)
 	}
 	return ft, nil
 }
@@ -80,21 +87,4 @@ func ExportFileExtension(source edflib.FileType) string {
 		return ".bdf"
 	}
 	return ".edf"
-}
-
-// ExtensionMismatchMessage reports when the filename suffix disagrees with EDFlib-detected content.
-func ExtensionMismatchMessage(path string, detected edflib.FileType) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	contentBDF := edflib.IsBDF(detected)
-	contentName := FileTypeName(detected)
-
-	if contentBDF && ext != ".bdf" {
-		return fmt.Sprintf("filename extension %q does not match file content (%s detected by EDFlib); use .bdf or rename after export",
-			ext, contentName)
-	}
-	if !contentBDF && ext == ".bdf" {
-		return fmt.Sprintf("filename extension .bdf does not match file content (%s detected by EDFlib); use .edf or rename after export",
-			contentName)
-	}
-	return ""
 }

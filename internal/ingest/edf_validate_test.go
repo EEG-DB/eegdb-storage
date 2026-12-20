@@ -4,20 +4,19 @@ import (
 	"testing"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/eegdb/go-edflib"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestValidatePhysicalRange_RejectsEqual(t *testing.T) {
-	err := validatePhysicalRange("0 (EEG)", 0, 0)
+	err := ValidatePhysicalRange("0 (EEG)", 0, 0)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "physical_min")
 	assert.Contains(t, err.Error(), "physical_max")
 }
 
 func TestValidateDigitalRange_RejectsBDFRangeForEDFExport(t *testing.T) {
-	err := validateDigitalRange("1 (CH1)", -8388608, 8388607, false)
+	err := ValidateDigitalRange("1 (CH1)", -8388608, 8388607, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "digital_min")
 }
@@ -66,20 +65,6 @@ func TestValidateStudyForExport_MissingRecordStartTime(t *testing.T) {
 	err := validateStudyForExport(study)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "record_start_time")
-}
-
-func TestValidateEDFSignal_RejectsInvalidPhysical(t *testing.T) {
-	sig := edflib.SignalHeader{
-		Label:            "EEG",
-		PhysicalMin:      100,
-		PhysicalMax:      100,
-		DigitalMin:       -32768,
-		DigitalMax:       32767,
-		SamplesPerRecord: 256,
-		SampleRate:       256,
-	}
-	err := validateEDFSignal(0, sig, edflib.FileTypeEDFPlus, 1.0)
-	require.Error(t, err)
 }
 
 func TestSamplesPerRecordForExport_RequiresExactClock(t *testing.T) {

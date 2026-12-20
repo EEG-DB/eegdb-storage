@@ -10,7 +10,7 @@ import (
 	"github.com/eegdb/go-edflib"
 )
 
-// EDFExporter exports Study data to EDF/BDF via Teuniz EDFlib (format from SourceFileFormat).
+// EDFExporter exports Study data to EDF/BDF via Teuniz EDFlib.
 type EDFExporter struct{}
 
 // NewEDFExporter creates a new exporter.
@@ -48,7 +48,7 @@ func reportExportProgress(ctx context.Context, progress ExportProgress) {
 	}
 }
 
-// Export writes a study to disk using the format detected at import (go-edflib FileType), not the filename.
+// Export writes a study to disk using the recording format in study metadata.
 func (exp *EDFExporter) Export(study *storage.StudyRecord, outputPath string) (*ExportResult, error) {
 	return exp.ExportContext(context.Background(), study, outputPath)
 }

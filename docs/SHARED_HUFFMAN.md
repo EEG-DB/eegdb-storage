@@ -1,14 +1,13 @@
-# 共享 Huffman 导入 / Shared Huffman import
+# 共享 Huffman 直导基准 / Shared Huffman import benchmark
 
 共享 Huffman 是 EDF 导入的可选无损压缩方式，默认关闭。它在通道块之间复用模型，并与普通标量编码和多通道编码比较大小，仅保留有收益的候选。
 
 Shared Huffman is an optional lossless compression mode for EDF import, disabled by default. It reuses models across channel chunks and compares their size with scalar and multi-channel encodings, retaining candidates that reduce storage.
 
-```go
-options := storage.DefaultOptions()
-options.DataDir = "./recording-db"
-options.ImportBlockCodec = codec.BlockCodecSmallest
-options.ImportSharedHuffman = true
+该选项仅供文件基准使用。 / This import option is available only in benchmarks.
+
+```bash
+go test ./test/bench -run '^$' -bench '^BenchmarkStorageImport$' -benchtime=1x
 ```
 
 该选项需要无损自适应导入压缩。导入器每通道最多使用 32,768 个样本且不超过 256 秒的数据训练模型。SHR1 块引用 SSTable 扩展元数据中的 SMD1 模型字典；解码不依赖先前的数据块。没有模型字典时使用自包含的 SHF1。模型成本计入收益判断，未使用的模型不会写入文件。

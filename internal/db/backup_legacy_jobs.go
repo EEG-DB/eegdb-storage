@@ -1,4 +1,4 @@
-package ingest
+package db
 
 import (
 	"encoding/json"
@@ -12,8 +12,8 @@ import (
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
-// ImportJob tracks a resumable EDF import.
-type ImportJob struct {
+// legacyImportJob preserves paths when restoring backups from before the direct importer was retired.
+type legacyImportJob struct {
 	JobID                  string            `json:"job_id"`
 	FilePath               string            `json:"file_path"`
 	StudyID                string            `json:"study_id"`
@@ -28,12 +28,12 @@ func importJobsDir(dataDir string) string {
 	return filepath.Join(dataDir, "import_jobs")
 }
 
-// SaveImportJob persists an import job to disk.
-func SaveImportJob(dataDir string, job *ImportJob) error {
+// saveLegacyJob persists an import job to disk.
+func saveLegacyJob(dataDir string, job *legacyImportJob) error {
 	if job == nil {
 		return fmt.Errorf("import job is required")
 	}
-	if err := validateImportJobID(job.JobID); err != nil {
+	if err := validateLegacyImportJobID(job.JobID); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(importJobsDir(dataDir), 0755); err != nil {
@@ -68,9 +68,9 @@ func SaveImportJob(dataDir string, job *ImportJob) error {
 	return os.Rename(tmpPath, path)
 }
 
-// LoadImportJob loads a persisted import job.
-func LoadImportJob(dataDir, jobID string) (*ImportJob, error) {
-	if err := validateImportJobID(jobID); err != nil {
+// loadLegacyJob loads a persisted import job.
+func loadLegacyJob(dataDir, jobID string) (*legacyImportJob, error) {
+	if err := validateLegacyImportJobID(jobID); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(importJobsDir(dataDir), jobID+".json")
@@ -78,29 +78,29 @@ func LoadImportJob(dataDir, jobID string) (*ImportJob, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load import job: %w", err)
 	}
-	var job ImportJob
+	var job legacyImportJob
 	if err := json.Unmarshal(data, &job); err != nil {
 		return nil, fmt.Errorf("parse import job: %w", err)
 	}
 	return &job, nil
 }
 
-// ListImportJobs returns persisted import jobs ordered by creation time.
-func ListImportJobs(dataDir string) ([]*ImportJob, error) {
+// listLegacyJobs returns persisted import jobs ordered by creation time.
+func listLegacyJobs(dataDir string) ([]*legacyImportJob, error) {
 	entries, err := os.ReadDir(importJobsDir(dataDir))
 	if os.IsNotExist(err) {
-		return []*ImportJob{}, nil
+		return []*legacyImportJob{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list import jobs: %w", err)
 	}
-	jobs := make([]*ImportJob, 0, len(entries))
+	jobs := make([]*legacyImportJob, 0, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		jobID := strings.TrimSuffix(entry.Name(), ".json")
-		job, err := LoadImportJob(dataDir, jobID)
+		job, err := loadLegacyJob(dataDir, jobID)
 		if err != nil {
 			return nil, err
 		}
@@ -115,19 +115,7 @@ func ListImportJobs(dataDir string) ([]*ImportJob, error) {
 	return jobs, nil
 }
 
-// DeleteImportJob removes a completed import job file.
-func DeleteImportJob(dataDir, jobID string) error {
-	if err := validateImportJobID(jobID); err != nil {
-		return err
-	}
-	path := filepath.Join(importJobsDir(dataDir), jobID+".json")
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
-
-func validateImportJobID(jobID string) error {
+func validateLegacyImportJobID(jobID string) error {
 	if jobID == "" || len(jobID) > 64 || strings.TrimSpace(jobID) != jobID {
 		return fmt.Errorf("invalid import job ID")
 	}
