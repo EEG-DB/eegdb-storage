@@ -364,6 +364,12 @@ int main(int argc, char **argv) {
   status = eegdb_storage_client_cancel_quality_scan(client, UINT64_MAX, &error);
   if (expect_error(status, &error, "cancel missing quality") != 0) return 1;
 
+  CHECK(eegdb_storage_client_annotations_json(client,
+        "{\"op\":\"create_set\",\"study_id\":\"c-api\",\"info\":{\"name\":\"Research\"},\"labels\":[]}",
+        &json, &error), "create annotation set");
+  if (!strstr(json, "\"revision\":1")) return fail("annotation revision", NULL);
+  eegdb_storage_client_free(json);
+
   CHECK(eegdb_storage_client_add_quality_annotation_json(
             client,
             "{\"study_id\":\"c-api\",\"channel_id\":0,\"start_index\":1,\"end_index\":3,\"type\":\"flatline\",\"severity\":\"bad\",\"confidence\":1,\"source\":\"manual\"}",

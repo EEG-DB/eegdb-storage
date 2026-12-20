@@ -13,6 +13,10 @@ class StorageTest(unittest.TestCase):
         expected_storage = {
             "close", "create_study", "export_edf",
             "update_study", "delete_study", "get_study", "signal_coverage", "transfer_token", "list_studies",
+            "create_annotation_set", "list_annotation_sets", "update_annotation_set",
+            "delete_annotation_set", "add_annotation", "batch_add_annotations",
+            "update_annotation", "delete_annotation", "query_annotations",
+            "save_annotation_revision", "get_annotation_revision", "annotation_history", "restore_annotation_revision",
             "append_events", "query_events", "query_study_signal_snapshot",
             "scan_quality", "query_quality_annotations", "query_quality_overview",
             "quality_summaries", "quality_score", "add_quality_annotation",
@@ -89,6 +93,34 @@ class StorageTest(unittest.TestCase):
                 store.write_float64("x", 3, 0, [float("inf")])
             with self.assertRaises(ValueError):
                 store.write_int64("x", 4, 0, [1 << 63])
+
+    def test_research_labels_and_explicit_revisions(self):
+        with tempfile.TemporaryDirectory() as path:
+            with Storage(path) as store:
+                store.create_study({"study_id": "s", "channels": [
+                    {"channel_id": 0, "label": "C3", "sample_rate": 256, "data_type": 1}]})
+                first = store.create_annotation_set("s", "研究")
+                sid = first["set_id"]
+                store.update_annotation_set("s", sid, "复核", source="manual")
+                point = store.add_annotation("s", sid, dict(label="A", start_us=0, end_us=0))
+                store.batch_add_annotations("s", sid, [dict(label="B", start_us=0, end_us=10)])
+                store.update_annotation("s", sid, dict(point, label="C"))
+                self.assertEqual(store.query_annotations("s", sid, label="C")[0]["label_id"], point["label_id"])
+                self.assertEqual(store.get_annotation_revision("s", sid), first)
+                second = store.save_annotation_revision("s", sid, 1)
+                self.assertEqual(len(second["labels"]), 2)
+                store.delete_annotation("s", sid, point["label_id"])
+            with Storage(path) as store:
+                self.assertEqual(store.list_annotation_sets("s")[0]["name"], "复核")
+                self.assertEqual(len(store.query_annotations("s", sid)), 1)
+                self.assertEqual(store.get_annotation_revision("s", sid, 2), second)
+                self.assertEqual([v["revision"] for v in store.annotation_history("s")], [2, 1])
+                restored = store.restore_annotation_revision("s", sid, 2, 1)
+                self.assertEqual(restored["name"], "研究")
+                self.assertEqual(restored["revision"], 3)
+                self.assertEqual(restored["labels"], [])
+                store.delete_annotation_set("s", sid)
+                self.assertEqual(store.list_annotation_sets("s"), [])
 
     def test_complete_public_api_workflow(self):
         with tempfile.TemporaryDirectory() as path:

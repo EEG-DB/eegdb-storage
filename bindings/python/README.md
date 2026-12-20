@@ -36,3 +36,5 @@ with Storage("./recording-db") as store:
 数据库目录应由单个进程独占。用 `Storage` 打开可写数据库，用 `EDBFile` 读取单个不可变 `.edb` 文件。开发环境可通过 `EEGDB_STORAGE_LIB` 指向兼容的原生库。
 
 Keep the directory exclusive to a single process. Open writable databases with `Storage`. Use `EDBFile` to read a single immutable `.edb` file. For development builds, point `EEGDB_STORAGE_LIB` to a compatible native library.
+
+[科研标注、显式版本保存与恢复 / Research annotation API](../../docs/ANNOTATIONS.md)

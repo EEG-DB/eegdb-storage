@@ -8,7 +8,7 @@ static void AssertPublicApiSurface()
     {
         "CreateStudyJson",
         "ExportEDFJson", "ExportEDFAsync", "UpdateStudyJson", "DeleteStudy",
-        "GetStudyJson", "ListStudiesJson", "AppendEventsJson", "QueryEventsJson",
+        "GetStudyJson", "ListStudiesJson", "AppendEventsJson", "QueryEventsJson", "AnnotationsJson",
         "QueryStudySignalSnapshotJson", "QueryStudySignalSnapshotAsync", "ScanQualityJson",
         "ScanQualityAsync", "QueryQualityAnnotationsJson", "QueryQualityOverviewJson",
         "QualityScoreJson", "AddQualityAnnotationJson", "UpdateQualityAnnotationJson",
@@ -94,6 +94,10 @@ try
         if (!storage.QueryStudySignalSnapshotJson("csharp-smoke", 0, 3).Contains("channels") ||
             !storage.QueryStudySignalSnapshotAsync("csharp-smoke", 0, 3).GetAwaiter().GetResult().Contains("channels"))
             throw new Exception("C# snapshot mismatch");
+        var research = JsonNode.Parse(storage.AnnotationsJson("""
+            {"op":"create_set","study_id":"csharp-smoke","info":{"name":"review"},"labels":[]}
+            """))!.AsObject();
+        if (research["revision"]!.GetValue<int>() != 1) throw new Exception("missing annotation revision");
         var annotation = JsonNode.Parse(storage.AddQualityAnnotationJson("""
             {"study_id":"csharp-smoke","channel_id":0,"start_index":1,"end_index":3,"type":"flatline","severity":"bad","confidence":1,"source":"manual"}
             """))!.AsObject();

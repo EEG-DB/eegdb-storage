@@ -16,3 +16,5 @@ LD_LIBRARY_PATH="$PWD/dist/c" dotnet run --project bindings/dotnet/SmokeTest/Smo
 引用 `Eegdb.Storage/Eegdb.Storage.csproj` 项目，并将原生库放入进程的动态库搜索路径。CI 在 Linux 验证此绑定。
 
 Use the `Eegdb.Storage/Eegdb.Storage.csproj` project as a reference. Keep the native library on the process library search path. The CI job exercises this binding on Linux.
+
+[科研标注、显式版本保存与恢复 / Research annotation API](../../docs/ANNOTATIONS.md)

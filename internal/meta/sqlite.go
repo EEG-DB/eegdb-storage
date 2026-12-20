@@ -17,7 +17,7 @@ func openMetaDB(basePath string) (*sqliteinfra.Handle, error) {
 	ctx := context.Background()
 	dbPath := metaDBPath(basePath)
 
-	db, err := sqliteinfra.Open(ctx, dbPath, sqliteinfra.Options{})
+	db, err := sqliteinfra.Open(ctx, dbPath, sqliteinfra.Options{ForeignKeys: true})
 	if err != nil {
 		return nil, err
 	}

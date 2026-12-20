@@ -101,6 +101,9 @@ int eegdb_storage_client_quality_summaries_json(eegdb_storage_client *client,
 int eegdb_storage_client_quality_score_json(eegdb_storage_client *client,
                                             const char *filter_json,
                                             char **json, char **error);
+/* Study annotations and explicit revisions. See docs/ANNOTATIONS.md for operations. */
+int eegdb_storage_client_annotations_json(eegdb_storage_client *client,
+    const char *request_json, char **json, char **error);
 int eegdb_storage_client_add_quality_annotation_json(
     eegdb_storage_client *client, const char *annotation_json, char **json,
     char **error);

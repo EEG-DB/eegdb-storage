@@ -226,20 +226,23 @@ public sealed class Storage : IDisposable
         catch { }
     }
 
+    public string AnnotationsJson(string requestJson)
+        => RequestJson(Native.AnnotationsJson, requestJson);
+
     public string QueryQualityAnnotationsJson(string filterJson)
-        => QualityJson(Native.QueryQualityAnnotationsJson, filterJson);
+        => RequestJson(Native.QueryQualityAnnotationsJson, filterJson);
 
     public string QueryQualityOverviewJson(string filterJson)
-        => QualityJson(Native.QueryQualityOverviewJson, filterJson);
+        => RequestJson(Native.QueryQualityOverviewJson, filterJson);
 
     public string QualityScoreJson(string filterJson)
-        => QualityJson(Native.QualityScoreJson, filterJson);
+        => RequestJson(Native.QualityScoreJson, filterJson);
 
     public string AddQualityAnnotationJson(string annotationJson)
-        => QualityJson(Native.AddQualityAnnotationJson, annotationJson);
+        => RequestJson(Native.AddQualityAnnotationJson, annotationJson);
 
     public string UpdateQualityAnnotationJson(string annotationJson)
-        => QualityJson(Native.UpdateQualityAnnotationJson, annotationJson);
+        => RequestJson(Native.UpdateQualityAnnotationJson, annotationJson);
 
     public void DeleteQualityAnnotation(string studyId, long annotationId)
     {
@@ -255,9 +258,9 @@ public sealed class Storage : IDisposable
         return DecodeJson(result);
     }
 
-    private delegate int QualityQuery(ulong handle, string filterJson, out IntPtr result, out IntPtr error);
+    private delegate int JsonQuery(ulong handle, string filterJson, out IntPtr result, out IntPtr error);
 
-    private string QualityJson(QualityQuery query, string filterJson)
+    private string RequestJson(JsonQuery query, string filterJson)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filterJson);
         Check(query(Handle, filterJson, out var result, out var error), error);
@@ -622,6 +625,10 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_cancel_quality_scan", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CancelQualityScan(ulong handle, ulong jobId, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_annotations_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int AnnotationsJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson,
+            out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_query_quality_annotations_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int QueryQualityAnnotationsJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string filterJson,

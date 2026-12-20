@@ -75,3 +75,5 @@ Run the C SDK smoke and integration checks with `./scripts/test_c_sdk.sh`. The t
 运行时将两个共享库放在同一目录。macOS 使用 `-Wl,-rpath,@loader_path`，对应 Linux 示例中的 `$ORIGIN` 选项。
 
 Keep both shared libraries beside each other at runtime. On macOS, use `-Wl,-rpath,@loader_path` in place of the Linux example’s `$ORIGIN` flag.
+
+[科研标注、显式版本保存与恢复 / Research annotation API](../../docs/ANNOTATIONS.md)

@@ -8,7 +8,7 @@ import (
 	sqliteinfra "github.com/EEG-DB/eegdb-storage/internal/sqlite"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 const currentSchema = `
 CREATE TABLE IF NOT EXISTS studies (
@@ -131,6 +131,33 @@ CREATE TABLE IF NOT EXISTS study_source_files (
     imported_at     TEXT NOT NULL DEFAULT '',
     imported_by     TEXT NOT NULL DEFAULT '',
     software_version TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE annotation_sets (
+    set_id TEXT PRIMARY KEY NOT NULL,
+    study_id TEXT NOT NULL REFERENCES studies(study_id) ON DELETE CASCADE,
+    name TEXT NOT NULL, description TEXT NOT NULL, source TEXT NOT NULL,
+    attributes TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX annotation_scope ON annotation_sets(study_id,set_id);
+
+-- Working labels are edited independently. Only an explicit save snapshots them.
+CREATE TABLE annotations (
+    set_id TEXT NOT NULL REFERENCES annotation_sets(set_id) ON DELETE CASCADE,
+    label_id TEXT NOT NULL, label TEXT NOT NULL,
+    start_us INTEGER NOT NULL, end_us INTEGER NOT NULL, channel_id INTEGER,
+    payload TEXT NOT NULL CHECK(json_valid(payload)),
+    UNIQUE(set_id,label_id)
+);
+CREATE INDEX annotation_window ON annotations(set_id,start_us,end_us);
+CREATE INDEX annotation_label ON annotations(set_id,label,channel_id);
+CREATE TABLE annotation_revisions (
+    set_id TEXT NOT NULL REFERENCES annotation_sets(set_id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK(revision > 0),
+    created_at TEXT NOT NULL,
+    metadata TEXT NOT NULL CHECK(json_valid(metadata)), labels TEXT NOT NULL CHECK(json_type(labels)='array'),
+    PRIMARY KEY(set_id,revision)
 );
 
 CREATE TABLE IF NOT EXISTS quality_annotations (

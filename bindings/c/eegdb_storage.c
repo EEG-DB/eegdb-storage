@@ -347,6 +347,8 @@ int eegdb_storage_client_quality_summaries_json(eegdb_storage_client *client,
     return native(client->handle, (char *)annotation_json, json, error);     \
   }
 
+DEFINE_ANNOTATION_JSON_WRAPPER(eegdb_storage_client_annotations_json,
+                               eegdb_storage_annotations_json)
 DEFINE_ANNOTATION_JSON_WRAPPER(eegdb_storage_client_add_quality_annotation_json,
                               eegdb_storage_add_quality_annotation_json)
 DEFINE_ANNOTATION_JSON_WRAPPER(

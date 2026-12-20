@@ -64,6 +64,7 @@ class Storage:
         self._lib.eegdb_storage_query_quality_overview_json.argtypes = [u64, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_quality_summaries_json.argtypes = [u64, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_quality_score_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_annotations_json.argtypes = [u64, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_add_quality_annotation_json.argtypes = [u64, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_update_quality_annotation_json.argtypes = [u64, ctypes.c_char_p, err, err]
         self._lib.eegdb_storage_delete_quality_annotation.argtypes = [u64, ctypes.c_char_p, ctypes.c_int64, err]
@@ -81,7 +82,7 @@ class Storage:
         self._lib.eegdb_storage_check_integrity_poll.argtypes = [u64, u64, err, ctypes.POINTER(ctypes.c_int), err]
         self._lib.eegdb_storage_cancel_integrity_check.argtypes = [u64, u64, err]
         self._lib.eegdb_storage_free.argtypes = [ptr]
-        for function in ("open", "close", "create_study_json", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "signal_coverage_json", "transfer_token_json", "list_studies_json", "append_events_json", "query_events_json", "query_study_signal_snapshot_json", "query_study_signal_snapshot_start", "query_study_signal_snapshot_poll", "query_study_signal_snapshot_cancel", "scan_quality_json", "scan_quality_start", "scan_quality_poll", "cancel_quality_scan", "query_quality_annotations_json", "query_quality_overview_json", "quality_summaries_json", "quality_score_json", "add_quality_annotation_json", "update_quality_annotation_json", "delete_quality_annotation", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
+        for function in ("open", "close", "create_study_json", "export_edf", "export_edf_start", "export_edf_poll", "export_edf_status", "cancel_edf_export", "update_study_json", "delete_study", "get_study_json", "signal_coverage_json", "transfer_token_json", "list_studies_json", "append_events_json", "query_events_json", "query_study_signal_snapshot_json", "query_study_signal_snapshot_start", "query_study_signal_snapshot_poll", "query_study_signal_snapshot_cancel", "scan_quality_json", "scan_quality_start", "scan_quality_poll", "cancel_quality_scan", "query_quality_annotations_json", "query_quality_overview_json", "quality_summaries_json", "quality_score_json", "annotations_json", "add_quality_annotation_json", "update_quality_annotation_json", "delete_quality_annotation", "write_int16", "write_float32", "write_int24", "write_float64", "write_int64", "read_int16", "read_float32", "read_int24", "read_float64", "read_int64", "flush", "check_integrity", "check_integrity_start", "check_integrity_poll", "cancel_integrity_check"):
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
@@ -321,6 +322,51 @@ class Storage:
                 except StorageError: return
             if done.value: return
             time.sleep(0.01)
+
+    def _annotations(self, op, study_id, set_id="", **fields):
+        request = dict(op=op, study_id=study_id, set_id=set_id, **fields)
+        return self._json_result(self._lib.eegdb_storage_annotations_json,
+                                 json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+
+    def create_annotation_set(self, study_id, name, labels=(), **metadata):
+        return self._annotations("create_set", study_id, info=dict(name=name, **metadata), labels=labels)
+
+    def list_annotation_sets(self, study_id):
+        return self._annotations("list_sets", study_id)
+
+    def update_annotation_set(self, study_id, set_id, name, **metadata):
+        self._annotations("update_set", study_id, set_id, info=dict(name=name, **metadata))
+
+    def delete_annotation_set(self, study_id, set_id):
+        self._annotations("delete_set", study_id, set_id)
+
+    def add_annotation(self, study_id, set_id, annotation):
+        return self._annotations("add", study_id, set_id, annotation=annotation)
+
+    def batch_add_annotations(self, study_id, set_id, labels):
+        return self._annotations("batch_add", study_id, set_id, labels=labels)
+
+    def update_annotation(self, study_id, set_id, annotation):
+        self._annotations("update", study_id, set_id, annotation=annotation)
+
+    def delete_annotation(self, study_id, set_id, label_id):
+        self._annotations("delete", study_id, set_id, label_id=label_id)
+
+    def query_annotations(self, study_id, set_id, **filters):
+        return self._annotations("query", study_id, set_id, filter=filters)
+
+    def save_annotation_revision(self, study_id, set_id, base_revision, labels=None):
+        """Snapshot working labels, or atomically replace them with the supplied list."""
+        return self._annotations("save", study_id, set_id, base_revision=base_revision, labels=labels)
+
+    def restore_annotation_revision(self, study_id, set_id, base_revision, revision):
+        return self._annotations("restore", study_id, set_id, base_revision=base_revision, revision=revision)
+
+    def get_annotation_revision(self, study_id, set_id, revision=0):
+        return self._annotations("get", study_id, set_id, revision=revision)
+
+    def annotation_history(self, study_id, set_id=""):
+        return self._annotations("history", study_id, set_id)
 
     def query_quality_annotations(self, filter):
         return self._json_result(self._lib.eegdb_storage_query_quality_annotations_json,

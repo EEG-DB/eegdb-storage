@@ -112,11 +112,17 @@ for id, values := range samples {
 
 客户端解析 EDF/BDF，保留数字采样、校准参数、记录起点和事件。嵌入式应用调用 `CreateStudy`、`WriteContinuousBatch`、`AppendEvents` 和 `Flush`。网络客户端和本地 SDK 的样本都经过 WAL 和 MemTable。直接生成 SSTable 的导入器仅供 [Benchmark](docs/BENCHMARK.md) 使用。
 
-本次变更移除了 Go、C、Python 和 .NET 的文件直导及任务接口。升级前请用旧版本完成或取消挂起的直导任务，升级时同步替换绑定和原生库。已写入的 Study 仍可读取。客户端上传检查点与旧版直导任务相互独立。
+本次变更移除了 Go、C、Python 和 .NET 的文件直导及任务接口。升级前请用旧版本完成或取消挂起的直导任务，升级时同步替换绑定和原生库。客户端上传检查点与旧版直导任务相互独立。
 
 Clients parse EDF/BDF and preserve digital samples, calibration, recording time and events. Embedded callers use `CreateStudy`, `WriteContinuousBatch`, `AppendEvents` and `Flush`. Both remote and embedded writes use WAL and MemTable. Direct SSTable import is confined to [benchmarks](docs/BENCHMARK.md).
 
-This release removes direct file import and job APIs from Go, C, Python and .NET. Complete or cancel pending direct imports with the old version before upgrading. Update the native library and bindings together. Existing studies remain readable. Client upload checkpoints are independent of legacy import jobs.
+This release removes direct file import and job APIs from Go, C, Python and .NET. Complete or cancel pending direct imports with the old version before upgrading. Update the native library and bindings together. Client upload checkpoints are independent of legacy import jobs.
+
+## 科研标注 / Research annotations
+
+[使用示例和绑定接口](docs/ANNOTATIONS.md)涵盖通用点标注、区间标注、可编辑工作内容、显式版本保存和历史恢复。元数据格式为 v3，不支持直接打开 v2 数据库。请配套更新原生库和语言绑定。
+
+[Study annotations](docs/ANNOTATIONS.md) support editable point and interval labels, explicit snapshots and restoration as a new revision. Metadata schema v3 cannot open v2 databases. Update the native library and bindings together.
 
 ## 架构设计 / Architecture
 
@@ -151,9 +157,9 @@ Go Store API / bindings/native（C ABI）
   sstables/                  不可变 .edb 段文件
 ```
 
-SQLite 表保存 Study、采集元数据、属性、通道、事件、SSTable 引用、源文件、质量标注和待清理文件。WAL 保护尚未 flush 的采样，MemTable 保存活跃写入。`.edb` 包含 64 字节文件头、通道目录、压缩数据块及索引；具体布局由 `internal/sstable` 定义。compaction 合并段文件，旧文件由延迟 GC 清理。配置冷存储后可卸载并按需取回符合条件的段文件。
+SQLite 表保存 Study、采集元数据、属性、通道、事件、SSTable 引用、源文件、质量标注、科研标注集、工作标签、版本快照和待清理文件。WAL 保护尚未 flush 的采样，MemTable 保存活跃写入。`.edb` 包含 64 字节文件头、通道目录、压缩数据块及索引；具体布局由 `internal/sstable` 定义。compaction 合并段文件，旧文件由延迟 GC 清理。配置冷存储后可卸载并按需取回符合条件的段文件。
 
-The SQLite table saves Study, Properties, Channels, Events, SSTable referencing, source file, mass labeling and files to be cleaned. WAL protects samples that have not been flush, MemTable saves active writing. `.edb` contains 64 bytes headers, channel directories, compressed data blocks and indexes; specific layout is defined by `internal/sstable`. Compation merges sections with old files cleared by delayed GC. Configure cold storage to unmount and retrieve eligible paragraphs on demand.
+The SQLite table saves Study, Properties, Channels, Events, SSTable referencing, source file, quality annotations, research labels and revisions, and files pending cleanup. WAL protects samples that have not been flush, MemTable saves active writing. `.edb` contains 64 bytes headers, channel directories, compressed data blocks and indexes; specific layout is defined by `internal/sstable`. Compation merges sections with old files cleared by delayed GC. Configure cold storage to unmount and retrieve eligible paragraphs on demand.
 
 <a id="代码流程"></a>
 
