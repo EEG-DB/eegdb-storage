@@ -10,12 +10,12 @@ import (
 
 func (db *Database) startBackgroundGC(interval time.Duration) {
 	db.background.gc.wg.Add(1)
+	db.logger.Info("background storage GC started", "interval", interval, "grace", db.opts.GCGracePeriod)
 	go func() {
 		defer db.background.gc.wg.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
-		db.logger.Info("background storage GC started", "interval", interval, "grace", db.opts.GCGracePeriod)
 		for {
 			select {
 			case <-ticker.C:

@@ -7,12 +7,12 @@ import (
 
 func (db *Database) startBackgroundCompaction(interval time.Duration) {
 	db.background.compaction.wg.Add(1)
+	db.logger.Info("background compaction started", "interval", interval)
 	go func() {
 		defer db.background.compaction.wg.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
-		db.logger.Info("background compaction started", "interval", interval)
 		for {
 			select {
 			case <-ticker.C:
