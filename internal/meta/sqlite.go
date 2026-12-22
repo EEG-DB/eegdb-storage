@@ -13,7 +13,7 @@ func metaDBPath(basePath string) string {
 	return filepath.Join(basePath, metaDBFile)
 }
 
-func openMetaDB(basePath string) (*sqliteinfra.Handle, error) {
+func openMetaDB(basePath, catalogID string) (*sqliteinfra.Handle, error) {
 	ctx := context.Background()
 	dbPath := metaDBPath(basePath)
 
@@ -22,7 +22,7 @@ func openMetaDB(basePath string) (*sqliteinfra.Handle, error) {
 		return nil, err
 	}
 
-	if err := initializeSchema(ctx, db); err != nil {
+	if err := initializeSchema(ctx, db, catalogID); err != nil {
 		db.Close()
 		return nil, err
 	}

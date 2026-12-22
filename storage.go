@@ -6,11 +6,11 @@ package storage
 
 import (
 	"context"
-	"errors"
 	"sync"
 
 	"github.com/EEG-DB/eegdb-storage/internal/db"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 	"github.com/EEG-DB/eegdb-storage/internal/maintenance"
 )
 
@@ -123,7 +123,7 @@ type Store struct {
 	closed bool
 }
 
-var ErrClosed = errors.New("eegdb storage is closed")
+var ErrClosed = errdefs.ErrClosed
 
 // DefaultDatabaseOptions returns defaults for a server-managed database.
 // Standalone embedders should prefer Open and Store.
@@ -159,10 +159,17 @@ func useErr(s *Store, fn func(*db.Database) error) error {
 	return err
 }
 
-// Open opens or creates a local database directory without starting a server.
+// Open creates a standalone store or reopens an existing database. When
+// reopening a shared store without its catalog, People returns ErrCatalogUnavailable
+// on identity operations. Use OpenWithCatalog to enable the shared registry.
 func Open(path string) (*Store, error) {
+	return openStore(path, nil)
+}
+
+func openStore(path string, catalog *Catalog) (*Store, error) {
 	opts := db.DefaultOptions()
 	opts.DataDir = path
+	opts.Catalog = catalog
 	core, err := db.Open(opts)
 	if err != nil {
 		return nil, err

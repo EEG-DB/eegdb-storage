@@ -46,6 +46,7 @@ type Database struct {
 	runtime          *Runtime
 	maintenance      *Maintenance
 	events           *Events
+	people           *meta.People
 	quality          *Quality
 	signalReads      *signalReadEngine
 }
@@ -83,7 +84,7 @@ func Open(opts Options) (result *Database, err error) {
 		}
 	}
 
-	store, err := meta.NewStore(metaDir)
+	store, err := meta.NewStoreWithCatalog(metaDir, opts.Catalog)
 	if err != nil {
 		return nil, fmt.Errorf("open meta store: %w", err)
 	}
@@ -136,6 +137,7 @@ func Open(opts Options) (result *Database, err error) {
 		memtables:  db.memtables,
 		auditLog:   opts.AuditLogger,
 	}
+	db.people = meta.NewPeople(store, &db.opMu)
 	db.events = &Events{store: store, operationMu: &db.opMu, transferTokens: &db.transferTokens}
 	db.quality = &Quality{
 		store:          store,

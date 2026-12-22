@@ -8,10 +8,17 @@ import (
 	sqliteinfra "github.com/EEG-DB/eegdb-storage/internal/sqlite"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 const currentSchema = `
+CREATE TABLE database_identity (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    instance_id TEXT NOT NULL CHECK(length(instance_id)>0),
+    catalog_id TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS studies (
+    generation TEXT NOT NULL DEFAULT (hex(randomblob(16))),
     study_id    TEXT PRIMARY KEY NOT NULL,
     name        TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
@@ -220,14 +227,14 @@ CREATE TABLE IF NOT EXISTS annotation_layer_sets (
  FOREIGN KEY(study_id,layer_id) REFERENCES annotation_layers(study_id,layer_id) ON DELETE CASCADE
 );`
 
-func initializeSchema(ctx context.Context, db *sqliteinfra.Handle) error {
+func initializeSchema(ctx context.Context, db *sqliteinfra.Handle, catalogID string) error {
 	var userVersion int
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&userVersion); err != nil {
 		return fmt.Errorf("read user_version: %w", err)
 	}
 
 	if userVersion == schemaVersion {
-		return db.Update(ctx, func(tx *sql.Tx) error { _, err := tx.ExecContext(ctx, layerSchema); return err })
+		return nil
 	}
 	if userVersion != 0 {
 		return fmt.Errorf("unsupported metadata schema version %d; expected %d", userVersion, schemaVersion)
@@ -243,6 +250,14 @@ func initializeSchema(ctx context.Context, db *sqliteinfra.Handle) error {
 		}
 		if _, err := tx.ExecContext(ctx, currentSchema+layerSchema); err != nil {
 			return fmt.Errorf("initialize metadata schema: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO database_identity VALUES(1,hex(randomblob(16)),?)`, catalogID); err != nil {
+			return err
+		}
+		if catalogID == "" {
+			if err := createRegistry(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 			return fmt.Errorf("set metadata schema version: %w", err)

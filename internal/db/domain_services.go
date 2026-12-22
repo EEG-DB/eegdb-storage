@@ -29,3 +29,9 @@ type Quality struct {
 func (db *Database) Quality() *Quality {
 	return db.quality
 }
+
+// Identity returns the persisted identity independent of the configured audit name.
+func (db *Database) Identity() meta.DatabaseIdentity { return db.store.Identity() }
+
+// People returns the identity service for this database.
+func (db *Database) People() *meta.People { return db.people }

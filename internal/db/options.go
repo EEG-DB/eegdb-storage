@@ -6,10 +6,12 @@ import (
 	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/audit"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
 )
 
 // Options configures the database.
 type Options struct {
+	Catalog                           *meta.Catalog // optional shared identity registry, owned by the caller
 	DataDir                           string
 	DatabaseID                        string              // logical database identifier for audit and metrics
 	MemTableSize                      int64               // max memtable size in bytes

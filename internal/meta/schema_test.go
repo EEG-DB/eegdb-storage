@@ -19,7 +19,7 @@ func TestInitializeSchemaCreatesCurrentSchema(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 
-	require.NoError(t, initializeSchema(context.Background(), db))
+	require.NoError(t, initializeSchema(context.Background(), db, ""))
 
 	var version int
 	require.NoError(t, db.QueryRowContext(context.Background(), `PRAGMA user_version`).Scan(&version))
@@ -79,7 +79,7 @@ func TestInitializeSchemaCreatesCurrentSchema(t *testing.T) {
 	).Scan(&foreignKeyCount))
 	assert.Equal(t, 0, foreignKeyCount)
 
-	require.NoError(t, initializeSchema(context.Background(), db))
+	require.NoError(t, initializeSchema(context.Background(), db, ""))
 }
 
 func TestInitializeSchemaRejectsExistingSchemaVersion(t *testing.T) {
@@ -90,7 +90,7 @@ func TestInitializeSchemaRejectsExistingSchemaVersion(t *testing.T) {
 	_, err = db.ExecContext(context.Background(), `PRAGMA user_version = 99`)
 	require.NoError(t, err)
 
-	err = initializeSchema(context.Background(), db)
+	err = initializeSchema(context.Background(), db, "")
 	require.ErrorContains(t, err, "unsupported metadata schema version 99")
 }
 
@@ -110,7 +110,7 @@ func TestFileOrderingUsesManifestIndex(t *testing.T) {
 	db, err := sqliteinfra.Open(ctx, filepath.Join(t.TempDir(), "meta.db"), sqliteinfra.Options{})
 	require.NoError(t, err)
 	defer db.Close()
-	require.NoError(t, initializeSchema(ctx, db))
+	require.NoError(t, initializeSchema(ctx, db, ""))
 
 	var detail string
 	var id, parent, unused int
@@ -122,7 +122,7 @@ func TestFileOrderingUsesManifestIndex(t *testing.T) {
 }
 
 func TestInitializeSchemaRejectsUnsupportedLayouts(t *testing.T) {
-	for _, setup := range []string{`PRAGMA user_version = 1`, `CREATE TABLE unrelated(value TEXT)`} {
+	for _, setup := range []string{`PRAGMA user_version = 1`, `PRAGMA user_version = 3`, `CREATE TABLE unrelated(value TEXT)`} {
 		t.Run(setup, func(t *testing.T) {
 			ctx := context.Background()
 			db, err := sqliteinfra.Open(ctx, filepath.Join(t.TempDir(), "meta.db"), sqliteinfra.Options{})
@@ -130,7 +130,7 @@ func TestInitializeSchemaRejectsUnsupportedLayouts(t *testing.T) {
 			defer db.Close()
 			_, err = db.ExecContext(ctx, setup)
 			require.NoError(t, err)
-			require.Error(t, initializeSchema(ctx, db))
+			require.Error(t, initializeSchema(ctx, db, ""))
 			var count int
 			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name='studies'`).Scan(&count))
 			require.Zero(t, count)

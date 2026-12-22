@@ -19,6 +19,9 @@ var storeLog = logging.L("meta.store")
 
 // Store manages Study persistence in SQLite (meta.db).
 type Store struct {
+	closed     bool
+	identity   DatabaseIdentity
+	catalog    *Catalog
 	basePath   string
 	db         *sqliteinfra.Handle
 	mu         sync.RWMutex
@@ -27,19 +30,40 @@ type Store struct {
 
 // NewStore creates a new study store at basePath/meta.db.
 func NewStore(basePath string) (*Store, error) {
+	return NewStoreWithCatalog(basePath, nil)
+}
+
+func NewStoreWithCatalog(basePath string, catalog *Catalog) (*Store, error) {
+	var catalogID string
+	if catalog != nil {
+		catalog.mu.RLock()
+		defer catalog.mu.RUnlock()
+		if err := catalog.check(); err != nil {
+			return nil, err
+		}
+		catalogID = catalog.id
+	}
 	storeLog.Debug("creating store", "base_path", basePath)
 	if err := os.MkdirAll(basePath, 0755); err != nil {
 		storeLog.Error("create store dir failed", "base_path", basePath, "err", err)
 		return nil, fmt.Errorf("create store dir: %w", err)
 	}
 
-	db, err := openMetaDB(basePath)
+	db, err := openMetaDB(basePath, catalogID)
 	if err != nil {
 		storeLog.Error("open meta db failed", "base_path", basePath, "err", err)
 		return nil, err
 	}
 
-	s := &Store{basePath: basePath, db: db}
+	s := &Store{basePath: basePath, db: db, catalog: catalog}
+	if err := db.QueryRowContext(context.Background(), "SELECT instance_id,catalog_id FROM database_identity WHERE singleton=1").Scan(&s.identity.InstanceID, &s.identity.CatalogID); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("read database identity: %w", err)
+	}
+	if catalog != nil && catalogID != s.identity.CatalogID {
+		db.Close()
+		return nil, ErrCatalogMismatch
+	}
 
 	count, err := studyCount(context.Background(), db)
 	if err != nil {
@@ -57,6 +81,7 @@ func (s *Store) Close() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	s.signalRefs = nil
 	return s.db.Close()
 }
