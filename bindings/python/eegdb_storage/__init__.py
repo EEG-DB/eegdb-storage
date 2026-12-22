@@ -370,6 +370,51 @@ class Storage:
             yield read(study_id, channel_id, cursor, next_index)
             cursor = next_index
 
+    _array_types = {"int16": ctypes.c_int16, "int24": ctypes.c_int32,
+                    "float32": ctypes.c_float, "float64": ctypes.c_double, "int64": ctypes.c_int64}
+
+    def read_array(self, name, study_id, channel_id, start_index, end_index):
+        """Copy the native sample buffer once before releasing it. Requires NumPy."""
+        import numpy as np
+
+        scalar = self._array_types[name]
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        _unsigned(end_index, 64, "end_index")
+        if end_index < start_index:
+            raise ValueError("end_index must be >= start_index")
+        result, count, error = ctypes.c_void_p(), ctypes.c_size_t(), ctypes.c_void_p()
+        read = getattr(self._lib, "eegdb_storage_read_" + name)
+        self._check(read(self._id(), study_id.encode(), channel_id, start_index, end_index,
+                         ctypes.byref(result), ctypes.byref(count), ctypes.byref(error)), error)
+        try:
+            if not count.value:
+                return np.empty(0, dtype=scalar)
+            ptr = ctypes.cast(result, ctypes.POINTER(scalar))
+            return np.ctypeslib.as_array(ptr, shape=(count.value,)).copy()
+        finally:
+            if result.value:
+                self._lib.eegdb_storage_free(result)
+
+    def write_array(self, name, study_id, channel_id, start_index, values):
+        """Write a one-dimensional NumPy buffer in the exact native dtype."""
+        import numpy as np
+
+        scalar = self._array_types[name]
+        _unsigned(channel_id, 16, "channel_id")
+        _unsigned(start_index, 64, "start_index")
+        if values.dtype != np.dtype(scalar) or values.ndim != 1 or not values.size:
+            raise ValueError("invalid sample buffer")
+        if name == "int24" and (values.min() < -8388608 or values.max() >= 8388608):
+            raise ValueError("int24 out of range")
+        if values.dtype.kind == "f" and not np.isfinite(values).all():
+            raise ValueError("non-finite samples")
+        values = np.require(values, requirements=["C", "A"])
+        error = ctypes.c_void_p()
+        write = getattr(self._lib, "eegdb_storage_write_" + name)
+        self._check(write(self._id(), study_id.encode(), channel_id, start_index,
+                          values.ctypes.data_as(ctypes.POINTER(scalar)), len(values), ctypes.byref(error)), error)
+
     def write_int16_chunks(self, study_id, channel_id, start_index, samples, chunk_size=65536):
         return self._write_chunks(self.write_int16, study_id, channel_id, start_index, samples, chunk_size)
 

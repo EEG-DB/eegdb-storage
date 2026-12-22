@@ -208,6 +208,18 @@ CREATE INDEX IF NOT EXISTS idx_quality_summaries_study
     ON quality_summaries(study_id);
 `
 
+const layerSchema = `
+CREATE TABLE IF NOT EXISTS annotation_layers (
+ study_id TEXT NOT NULL REFERENCES studies(study_id) ON DELETE CASCADE,
+ layer_id TEXT NOT NULL, definition TEXT NOT NULL CHECK(json_valid(definition)),
+ PRIMARY KEY(study_id,layer_id)
+);
+CREATE TABLE IF NOT EXISTS annotation_layer_sets (
+ set_id TEXT PRIMARY KEY REFERENCES annotation_sets(set_id) ON DELETE CASCADE,
+ study_id TEXT NOT NULL, layer_id TEXT NOT NULL,
+ FOREIGN KEY(study_id,layer_id) REFERENCES annotation_layers(study_id,layer_id) ON DELETE CASCADE
+);`
+
 func initializeSchema(ctx context.Context, db *sqliteinfra.Handle) error {
 	var userVersion int
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&userVersion); err != nil {
@@ -215,7 +227,7 @@ func initializeSchema(ctx context.Context, db *sqliteinfra.Handle) error {
 	}
 
 	if userVersion == schemaVersion {
-		return nil
+		return db.Update(ctx, func(tx *sql.Tx) error { _, err := tx.ExecContext(ctx, layerSchema); return err })
 	}
 	if userVersion != 0 {
 		return fmt.Errorf("unsupported metadata schema version %d; expected %d", userVersion, schemaVersion)
@@ -229,7 +241,7 @@ func initializeSchema(ctx context.Context, db *sqliteinfra.Handle) error {
 		if tables != 0 {
 			return fmt.Errorf("cannot initialize a nonempty unversioned database")
 		}
-		if _, err := tx.ExecContext(ctx, currentSchema); err != nil {
+		if _, err := tx.ExecContext(ctx, currentSchema+layerSchema); err != nil {
 			return fmt.Errorf("initialize metadata schema: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {

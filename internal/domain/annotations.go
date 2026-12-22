@@ -9,6 +9,7 @@ import (
 )
 
 type AnnotationSetInfo struct {
+	Layer       *AnnotationLayer  `json:"layer,omitempty"`
 	Name        string            `json:"name"`
 	Description string            `json:"description,omitempty"`
 	Source      string            `json:"source,omitempty"`
@@ -42,14 +43,18 @@ type AnnotationFilter struct {
 // Label times are in microseconds relative to the recording origin.
 // Equal endpoints represent a point. An omitted channel covers the study.
 type Annotation struct {
-	ID          string            `json:"label_id"`
-	Label       string            `json:"label"`
-	StartUS     *int64            `json:"start_us"`
-	EndUS       *int64            `json:"end_us"`
-	ChannelID   *uint16           `json:"channel_id,omitempty"`
-	Confidence  *float64          `json:"confidence,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Attributes  map[string]string `json:"attributes,omitempty"`
+	DefinitionID string            `json:"definition_id,omitempty"`
+	TimeKind     string            `json:"time_kind,omitempty"`
+	ChannelIDs   []uint16          `json:"channel_ids,omitempty"`
+	Derivations  []Derivation      `json:"derivations,omitempty"`
+	ID           string            `json:"label_id"`
+	Label        string            `json:"label"`
+	StartUS      *int64            `json:"start_us"`
+	EndUS        *int64            `json:"end_us"`
+	ChannelID    *uint16           `json:"channel_id,omitempty"`
+	Confidence   *float64          `json:"confidence,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Attributes   map[string]string `json:"attributes,omitempty"`
 }
 
 // NormalizeAnnotations assigns missing identifiers without mutating the caller's slice.
@@ -71,6 +76,9 @@ func NormalizeAnnotations(input []Annotation, defs []ChannelDef) ([]Annotation, 
 		}
 		if l.ChannelID != nil && !channels[*l.ChannelID] {
 			return nil, errdefs.InvalidArgument("unknown channel_id")
+		}
+		if err := l.validateTargets(channels); err != nil {
+			return nil, err
 		}
 		if l.Confidence != nil && !(*l.Confidence >= 0 && *l.Confidence <= 1) {
 			return nil, errdefs.InvalidArgument("confidence must be in [0,1]")

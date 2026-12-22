@@ -109,3 +109,41 @@ func TestAnnotationConcurrentSave(t *testing.T) {
 	require.NoError(t, results[0])
 	require.ErrorIs(t, results[1], ErrConflict)
 }
+
+func TestLayeredWorkingLabels(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(t.TempDir())
+	require.NoError(t, err)
+	defer s.Close()
+	require.NoError(t, s.CreateStudy(ctx, &Study{StudyID: "r", Channels: []ChannelDef{
+		{ChannelID: 0, Label: "F3", DataType: 1, SampleRate: 256},
+		{ChannelID: 1, Label: "F4", DataType: 1, SampleRate: 256},
+	}}))
+	layer := &AnnotationLayer{ID: "q", Name: "Quality", Scope: "channels", Modes: []string{"interval"}, Exclusive: true, Labels: []LabelDefinition{{ID: "b", Name: "Bad"}}}
+	info := AnnotationSetInfo{Name: "Review", Layer: layer}
+	a, b, c := int64(0), int64(20), int64(40)
+	label := Annotation{StartUS: &a, EndUS: &b, DefinitionID: "b", Label: "Bad", TimeKind: "interval", ChannelIDs: []uint16{0, 1}}
+	v, err := s.CreateAnnotationSet(ctx, "r", info, []Annotation{label})
+	require.NoError(t, err)
+	channel := uint16(0)
+	got, err := s.QueryAnnotations(ctx, "r", v.SetID, AnnotationFilter{ChannelID: &channel})
+	require.NoError(t, err)
+	require.Equal(t, v.Labels, got)
+	_, err = s.AddAnnotation(ctx, "r", v.SetID, label)
+	require.ErrorIs(t, err, ErrConflict)
+	label.StartUS = &b
+	label.EndUS = &c
+	_, err = s.AddAnnotation(ctx, "r", v.SetID, label)
+	require.NoError(t, err)
+	saved, err := s.SaveAnnotationRevision(ctx, "r", v.SetID, 1, nil)
+	require.NoError(t, err)
+	require.Equal(t, layer, saved.Layer)
+	require.Len(t, saved.Labels, 2)
+	layer.Name = "Other"
+	_, err = s.CreateAnnotationSet(ctx, "r", info, []Annotation{})
+	require.ErrorIs(t, err, ErrConflict)
+	sets, err := s.ListAnnotationSets(ctx, "r")
+	require.NoError(t, err)
+	require.Len(t, sets, 1)
+	require.Equal(t, "Quality", sets[0].Layer.Name)
+}

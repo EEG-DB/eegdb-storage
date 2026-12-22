@@ -7,6 +7,10 @@ import (
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 )
 
+type AnnotationLayer = domain.AnnotationLayer
+type LabelDefinition = domain.LabelDefinition
+type Derivation = domain.Derivation
+type SignalWeight = domain.SignalWeight
 type AnnotationSetInfo = domain.AnnotationSetInfo
 type AnnotationSet = domain.AnnotationSet
 type AnnotationRevision = domain.AnnotationRevision

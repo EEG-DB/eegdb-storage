@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"time"
 
@@ -41,12 +42,17 @@ func (s *Store) annotationTx(ctx context.Context, study, id string, write bool, 
 	})
 }
 
-const setSelect = "SELECT study_id,set_id,name,description,source,attributes,created_at,updated_at,revision FROM annotation_sets WHERE study_id=?"
+const setSelect = `SELECT study_id,set_id,name,description,source,attributes,created_at,updated_at,revision,
+ COALESCE((SELECT definition FROM annotation_layer_sets m JOIN annotation_layers USING(study_id,layer_id)
+ WHERE m.set_id=annotation_sets.set_id),'null') FROM annotation_sets WHERE study_id=?`
 
 func readSet(row interface{ Scan(...any) error }) (domain.AnnotationSet, error) {
 	var set domain.AnnotationSet
-	var attrs string
-	err := row.Scan(&set.StudyID, &set.SetID, &set.Name, &set.Description, &set.Source, &attrs, &set.CreatedAt, &set.UpdatedAt, &set.Revision)
+	var attrs, layer string
+	err := row.Scan(&set.StudyID, &set.SetID, &set.Name, &set.Description, &set.Source, &attrs, &set.CreatedAt, &set.UpdatedAt, &set.Revision, &layer)
+	if err == nil {
+		err = json.Unmarshal([]byte(layer), &set.Layer)
+	}
 	if err == nil {
 		err = json.Unmarshal([]byte(attrs), &set.Attributes)
 	}
@@ -104,6 +110,28 @@ func (s *Store) CreateAnnotationSet(ctx context.Context, study string, info doma
 		if err != nil {
 			return err
 		}
+		if info.Layer != nil {
+			if err = info.Layer.Validate(); err != nil {
+				return err
+			}
+			raw, e := json.Marshal(info.Layer)
+			if e != nil {
+				return e
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT INTO annotation_layers(study_id,layer_id,definition) VALUES(?,?,?) ON CONFLICT DO NOTHING", study, info.Layer.ID, string(raw)); err != nil {
+				return err
+			}
+			var def string
+			if err = tx.QueryRowContext(ctx, "SELECT definition FROM annotation_layers WHERE study_id=? AND layer_id=?", study, info.Layer.ID).Scan(&def); err != nil {
+				return err
+			}
+			if def != string(raw) {
+				return errdefs.Conflict("layer definition is immutable")
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT INTO annotation_layer_sets(set_id,study_id,layer_id) VALUES(?,?,?)", set.SetID, study, info.Layer.ID); err != nil {
+				return err
+			}
+		}
 		v, err = snapshot(ctx, tx, set, labels)
 		return err
 	})
@@ -115,6 +143,15 @@ func (s *Store) UpdateAnnotationSet(ctx context.Context, study, id string, info 
 		return err
 	}
 	return s.editSet(ctx, study, id, func(tx *sql.Tx) error {
+		if info.Layer != nil {
+			current, err := readSet(tx.QueryRowContext(ctx, setSelect+" AND set_id=?", study, id))
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(current.Layer, info.Layer) {
+				return errdefs.Conflict("layer definition is immutable")
+			}
+		}
 		return updateInfo(ctx, tx, id, info)
 	})
 }
@@ -189,6 +226,19 @@ func writeLabels(ctx context.Context, tx *sql.Tx, study, id string, labels []dom
 			return nil, errdefs.AlreadyExists("annotation", l.ID)
 		}
 	}
+	set, err := readSet(tx.QueryRowContext(ctx, setSelect+" AND set_id=?", study, id))
+	if err != nil {
+		return nil, err
+	}
+	if set.Layer != nil {
+		rows, e := queryLabels(ctx, tx, id, domain.AnnotationFilter{})
+		if e != nil {
+			return nil, e
+		}
+		if err = set.Layer.Check(rows); err != nil {
+			return nil, err
+		}
+	}
 	return labels, nil
 }
 
@@ -245,8 +295,8 @@ func queryLabels(ctx context.Context, tx *sql.Tx, id string, f domain.Annotation
 		args = append(args, f.Label)
 	}
 	if f.ChannelID != nil {
-		query += " AND channel_id=?"
-		args = append(args, *f.ChannelID)
+		query += " AND (channel_id=? OR EXISTS (SELECT 1 FROM json_each(payload,'$.channel_ids') WHERE value=?))"
+		args = append(args, *f.ChannelID, *f.ChannelID)
 	}
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY rowid", args...)
 	if err != nil {
