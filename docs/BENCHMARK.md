@@ -1,4 +1,4 @@
-# 存储基准 / Storage benchmarks
+# 存储基准与复现 / Reproducing storage benchmarks
 
 生产写入性能和落盘大小请看 `BenchmarkStorageWriteFlush`。整文件对比、`BenchmarkStorageImport` 和 `TestImportCorpus` 在独立临时目录使用 `test/bench/internal/ingest` 直接生成 SSTable，跳过 WAL 和 MemTable，仅用于验证编码和文件压缩。可用 `go run ./test/bench/cmd/compare-lossy recording.edf` 比较有损编码。
 
@@ -105,3 +105,9 @@ The runner saves `metadata.json`, raw Go JSON events and logs per input, individ
 默认 `--count 3 --benchtime 1x --cpu 1` 适合检查与初步对比。`--count` 在同一 Go 测试进程内重复，不代表独立进程试验。正式性能结论需要更长测量、多个数据集和重复运行；记录磁盘介质、文件系统、缓存条件和后台负载。Go workspace 会替代 `go.mod` 依赖；报告记录 workspace 状态，也可以用 `GOWORK=off` 验证独立仓库。
 
 Defaults of `--count 3 --benchtime 1x --cpu 1` suit checks and initial comparisons. Repetitions share a Go test process; they are not independent-process trials. Performance conclusions need longer measurements, multiple datasets and repeated runs. Record storage medium, filesystem, cache conditions and background load. Go workspaces replace pinned modules; the runner records workspace state, or use `GOWORK=off` to validate an independent checkout.
+
+## 如何选择 / Selecting a measurement
+
+要估算应用端连续写入成本，请固定采样类型、通道数和刷盘策略，比较 `BenchmarkStorageWriteFlush`。要评估 EDF/BDF 解析与编码的合计成本，使用 [导入基准](SHARED_HUFFMAN.md)。跨机器传输、用户认证、Studio 绘图和分析均在这些计时范围之外。
+
+For application writes, hold sample type, channel count and flush policy constant in `BenchmarkStorageWriteFlush`. Use the [import benchmark](SHARED_HUFFMAN.md) for combined EDF/BDF parsing and encoding costs. The measurements exclude transport, authentication, Studio rendering and analysis.

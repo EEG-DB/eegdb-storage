@@ -38,3 +38,31 @@ with Storage("./recording-db") as store:
 Keep the directory exclusive to a single process. Open writable databases with `Storage`. Use `EDBFile` to read a single immutable `.edb` file. For development builds, point `EEGDB_STORAGE_LIB` to a compatible native library.
 
 [科研标注、显式版本保存与恢复 / Research annotation API](../../docs/ANNOTATIONS.md)
+
+## NumPy 数组 / NumPy arrays
+
+安装 NumPy 后，`write_array` 接受非空一维数组，类型须与下表完全匹配。`read_array` 在释放原生内存前复制一次。示例要求已有 Study `s1` 且通道 0 为 INT16，会写入前三点。
+
+Install NumPy and pass a nonempty one-dimensional array with the exact dtype. Reads copy once before releasing native memory. The example writes the first three samples of an existing INT16 channel 0 in study `s1`.
+
+```python
+import numpy as np
+from eegdb_storage import Storage
+
+with Storage("./recording-db") as store:
+    data = np.array([1, 2, 3], dtype=np.int16)
+    store.write_array("int16", "s1", 0, 0, data)
+    np.testing.assert_array_equal(store.read_array("int16", "s1", 0, 0, 3), data)
+```
+
+| 类型名 / Name | NumPy dtype |
+| --- | --- |
+| `int16` | `int16` |
+| `int24` | `int32` |
+| `float32` | `float32` |
+| `float64` | `float64` |
+| `int64` | `int64` |
+
+稀疏通道请结合覆盖区间定位样本。使用 Studio 连接远程数据库。
+
+For sparse channels, consult coverage to place samples. Use Studio for remote database connections.

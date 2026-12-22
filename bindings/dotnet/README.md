@@ -18,3 +18,9 @@ LD_LIBRARY_PATH="$PWD/dist/c" dotnet run --project bindings/dotnet/SmokeTest/Smo
 Use the `Eegdb.Storage/Eegdb.Storage.csproj` project as a reference. Keep the native library on the process library search path. The CI job exercises this binding on Linux.
 
 [科研标注、显式版本保存与恢复 / Research annotation API](../../docs/ANNOTATIONS.md)
+
+## 生命周期 / Lifetime
+
+一个数据库目录由一个进程独占。按通道索引读取半开区间，INT24 使用有符号 32 位容器。通过 `Storage.AnnotationsJson` 管理工作标签和版本。使用完毕后释放数据库和文件句柄。
+
+Keep one owner process per database directory. Read half-open channel index ranges and use signed 32-bit containers for INT24. Manage labels and revisions with `Storage.AnnotationsJson`. Dispose of database and file handles after the last operation.

@@ -1,95 +1,23 @@
-# EDB v2 无损压缩实测
+# EDB 无损存储测量 / Lossless EDB measurements
 
-本文保留首轮基线。后续编码改动及逐文件对比见 [P0 和 P1 复测](COMPRESSION_P0_P1.zh-CN.md)。
+这组文件基准涵盖 79 个 INT16 EDF 和 4 个 INT24 BDF。源文件共 1,067,039,984 字节，数字信号共 1,064,290,240 字节。测试环境为 Windows amd64、Go 1.26.12、CGO、`GOMAXPROCS=8`。每种配置独立导入 83 个文件，耗时为两轮平均。动态窗口上限按秒计，共享 Huffman 关闭。
 
-2026-12-16，Windows amd64，Go 1.26.12，CGO 开启，GOMAXPROCS=8。测试集包含 83 个记录，其中有 79 个 16 位 EDF 和 4 个扩展名为 .edf 的 24 位 BDF。原文件共 1,067,039,984 字节，数字信号共 1,064,290,240 字节。每个输入独立建库。
+Fast 的导入和校验最快，30 秒 Smallest 的完整 EDB 体积最小。以数字信号字节数除以完整段大小得到压缩倍数。体积含段头、字典、索引和校验，排除其余目录文件。MB 和 GB 均用十进制。
 
-## 选择建议
+导入计时包含解析、源文件 SHA-256、压缩、同步落盘和元数据写入。读计时包含逐样本核对。累计分配量取 Go TotalAlloc 差值，峰值内存须另测。应用写入吞吐请按[存储基准](BENCHMARK.md)单独测量。
 
-- 实时或连续导入优先用 `fast`。默认导入采用 `balanced` 和 10 秒动态上限，兼顾体积、工作内存和范围读取。
-- 这批数据中，`smallest` 配合 30 秒动态上限得到最小的总文件大小。它适合归档。启发式选择会跳过部分候选，无法保证每块都取得全局最小值。
-- 三种模式的文件均缩小。各组速度变化有所不同，`smallest` 的大部分时间收益来自睡眠数据。真实脑电组的 `balanced` 和 `smallest` 导入都略有变慢。默认 `balanced` 全扫描略慢，计入打开文件的耗时后整体接近原版。
+| 上限 / s | 档位 / Profile | EDB MB | 倍数 / Ratio | 导入 / Import s | 读与校验 / Scan s | 累计分配 / Alloc GB |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10 | fast | 551.940 | 1.928× | 5.92 | 1.554 | 1.726 |
+| 10 | balanced | 371.992 | 2.861× | 11.27 | 3.869 | 2.097 |
+| 10 | smallest | 360.080 | 2.956× | 22.10 | 4.507 | 4.702 |
+| 30 | balanced | 363.842 | 2.925× | 10.96 | 3.848 | 2.910 |
+| 30 | smallest | 351.693 | 3.026× | 22.64 | 4.493 | 6.289 |
 
-## 同配置对照
+[分组测量 / Cohort results](COMPRESSION_P0_P1.zh-CN.md)
 
-每个版本完整跑两轮，以下为每轮合计的平均值。两轮生成的文件大小逐个一致。各模式均使用 10 秒动态上限和无损导入，关闭共享字典。两端数字按原版 → v2 排列。
+## English
 
-| 模式 | EDB 总量（MB） | 节省 | 导入（秒） | 耗时减少 | 累计分配（GB） | 分配减少 | v2 信号压缩倍数 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| fast | 555.03 → 551.95 | 0.6% | 6.87 → 5.91 | 14.0% | 3.06 → 1.73 | 43.5% | 1.93× |
-| balanced | 392.26 → 382.99 | 2.4% | 12.75 → 12.05 | 5.5% | 3.90 → 2.11 | 46.0% | 2.78× |
-| smallest | 381.82 → 370.36 | 3.0% | 34.80 → 23.67 | 32.0% | 16.60 → 4.55 | 72.6% | 2.87× |
+The file benchmark contains 79 INT16 EDF and four INT24 BDF recordings, totaling 1,067,039,984 source bytes and 1,064,290,240 digital signal bytes. Runs used Windows amd64, Go 1.26.12, CGO and eight Go processors. Times average two imports of the entire corpus per configuration with dynamic window caps and shared Huffman disabled.
 
-| 模式 | 打开文件（秒） | 全扫描及核对（秒） | 体积变小 / 相同 / 变大（文件数） | 两轮原版导入（秒） | 两轮 v2 导入（秒） |
-|---|---:|---:|---:|---:|---:|
-| fast | 0.160 → 0.013 | 1.727 → 1.540 | 83 / 0 / 0 | 7.12 / 6.61 | 5.92 / 5.90 |
-| balanced | 0.130 → 0.012 | 3.603 → 3.716 | 83 / 0 / 0 | 13.44 / 12.06 | 11.96 / 12.13 |
-| smallest | 0.114 → 0.017 | 5.335 → 4.606 | 83 / 0 / 0 | 34.37 / 35.23 | 23.65 / 23.69 |
-
-MB 和 GB 采用十进制。EDB 统计完整文件，包含索引、字典和校验，不含数据库目录中的其他文件。信号压缩倍数按数字采样字节数除以 EDB 文件大小计算，排除源文件头和注释。累计分配取 基准文件直导前后的 Go TotalAlloc 差值，不能用来推断峰值内存。
-
-导入包括 EDF/BDF 解析、SHA-256、压缩、落盘同步和元数据写入，不含建库和独立参考解析。打开和扫描分开计时，Windows 只读映射会把部分读盘工作移到第一次扫描。耗时受缓存、调度和磁盘影响，只有两轮，点差很小的结果不宜外推。
-
-## 不同数据集的变化
-
-| 数据集 | 模式 | EDB（MB） | 节省 | 导入时间（秒） |
-|---|---|---:|---:|---:|
-| chbmit（5） | fast | 103.28 → 102.78 | 0.5% | 1.123 → 0.968 |
-| chbmit（5） | balanced | 85.08 → 81.42 | 4.3% | 2.083 → 2.117 |
-| chbmit（5） | smallest | 79.67 → 77.64 | 2.5% | 7.796 → 4.954 |
-| eegmmidb（70） | fast | 82.01 → 81.44 | 0.7% | 1.543 → 1.261 |
-| eegmmidb（70） | balanced | 64.78 → 61.63 | 4.9% | 3.369 → 3.508 |
-| eegmmidb（70） | smallest | 56.98 → 56.48 | 0.9% | 6.679 → 7.189 |
-| sleep-edfx（3） | fast | 333.66 → 331.73 | 0.6% | 3.905 → 3.424 |
-| sleep-edfx（3） | balanced | 210.90 → 209.13 | 0.8% | 6.677 → 5.725 |
-| sleep-edfx（3） | smallest | 216.08 → 207.28 | 4.1% | 18.550 → 9.558 |
-| 真实脑电（5） | fast | 36.08 → 36.00 | 0.2% | 0.297 → 0.255 |
-| 真实脑电（5） | balanced | 31.50 → 30.81 | 2.2% | 0.622 → 0.699 |
-| 真实脑电（5） | smallest | 29.10 → 28.96 | 0.5% | 1.775 → 1.966 |
-
-## 调整窗口
-
-额外用 30 秒动态上限各跑一轮。对时间敏感的范围读取仍建议从默认 10 秒开始。更长的窗口通常降低元数据占比，也可能增加解码范围和工作内存。
-
-| 模式 | 上限 | 总大小（MB） | 导入（秒） | 累计分配（GB） | 物理块数 |
-|---|---:|---:|---:|---:|---:|
-| balanced | 10 秒 | 382.99 | 12.05 | 2.11 | 22,636 |
-| balanced | 30 秒 | 375.27 | 11.38 | 2.87 | 7,645 |
-| smallest | 10 秒 | 370.36 | 23.67 | 4.55 | 22,615 |
-| smallest | 30 秒 | 362.47 | 24.83 | 6.12 | 7,634 |
-
-## 可选路径抽查
-
-从四组数据各取一个文件，覆盖 chb01_01、S001R01、SC4001E0-PSG 和 close_eyes_ch8_1000hz_ND8_1，共 95,218,880 字节数字信号。这些附加试验只比较文件大小，均通过全量和短窗口核对。固定窗口按 EDF 记录边界聚合，记录超过目标时会保留完整记录。
-
-| 设置 | EDB 总量（MB） |
-|---|---:|
-| balanced 固定目标 1 秒 | 46.75 |
-| balanced 固定目标 10 秒 | 43.15 |
-| balanced 动态 10 秒 | 44.26 |
-| balanced 动态 10 秒加共享 Huffman | 44.26 |
-| balanced 动态 30 秒 | 42.85 |
-| balanced 导入后显式归档到 30 秒 L2 | 41.51 |
-| lz4 动态 10 秒 | 53.37 |
-| zstd 动态 10 秒 | 53.37 |
-| flac 动态 10 秒 | 52.60 |
-| wavpack 动态 10 秒 | 53.75 |
-
-显式归档按所有活跃 EDB 的合计大小计。只有新文件合计更小时才提交，原文件由后续 GC 回收。归档过程中需要临时容纳两份数据。共享 Huffman 维持默认关闭。
-
-## 校验与复现
-
-原版为 eegdb-codec bcab3766 和 eegdb-storage c9419d68，基准只额外加入相同的读取与核对逻辑。原版的 Windows 文件接口不能直接读取中文目录，5 个文件使用已核验 SHA-256 一致的英文路径副本。v2 直接读取原始路径。原版按 78 个和 5 个分两次运行汇总。
-
-测试入口为 [TestImportCorpus](../test/bench/corpus_test.go)。每次导入后使用独立解析器的数字样本比对类型、位置、数量和所有通道的全部样本，并检查 32 个约 1 秒的确定性短窗口。短窗口计时受系统时钟粒度影响，作为正确性验证。未做 EDF 文件逐字节重建或注释语义对照。
-
-在 eegdb-storage 目录运行以下命令。Go 工作区应同时使用同级的 eegdb-codec，输出文件名必须尚未存在。当前工作区使用本地 go.work 联调，发布时需将 go.mod 依赖更新到包含本轮改动的 codec 版本。
-
-```powershell
-$env:GOMAXPROCS = "8"
-$corpus = (Resolve-Path "../open-data/open-data").Path
-$output = Join-Path $PWD "compression-v2.jsonl"
-go test ./test/bench -count=1 -timeout 40m -run "^TestImportCorpus$" -args -corpus-dir $corpus -corpus-output $output "-corpus-modes=balanced,fast,smallest"
-```
-
-使用 `-corpus-ms=30000` 调整动态上限，`-corpus-fixed` 使用固定分组，`-corpus-shared` 启用共享字典，`-corpus-archive-ms=30000` 在导入后尝试显式 L2 归档并核对最终活跃文件，`-corpus-filter` 接收相对路径正则表达式。
+Fast minimized import and verified scan times. Smallest with a 30-second cap minimized EDB bytes. Ratios divide digital signal bytes by complete EDB sizes including headers, dictionaries, indexes and checksums. Other database files are excluded. Units are decimal. Import includes parsing, source SHA-256, compression, synchronization and metadata. Scanning includes sample checks. Go TotalAlloc measures cumulative allocation. For application write throughput, run the write and flush benchmark separately.

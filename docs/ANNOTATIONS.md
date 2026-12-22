@@ -1,6 +1,6 @@
-# Study 科研标注与版本
+# 标注层、工作标签与版本 / Layers, working labels and revisions
 
-每个 Study 可有多个同名标注集，用 `set_id` 区分。采集事件、质量信息与科研标注彼此独立，编辑标注不改变采样、触发事件、ERP 或质量评分。
+每个 Study 可有多个同名标注集，用 `set_id` 区分。采集事件、质量信息与科研标注彼此独立，编辑标注只影响所属结果集。ERP 和质量评分由 Studio 计算。
 
 ## Python 示例
 
@@ -36,11 +36,15 @@ with Storage("./sleep") as db:
 - 更新标注集信息会替换名称、描述、来源和属性。删除标注集会连同其所有历史版本一起删除。删除 Study 也会清理对应标注集。
 - Storage 只负责数据。拥有本地数据库文件访问权的应用可读取所有标注，含服务端私有草稿。服务端负责账号、发布和审核。请保护数据库目录和备份。
 
-## 数据格式
+## 层与数据格式
+
+`info.layer` 可定义 `layer_id`、`name`、`scope`、`modes`、`epoch_us`、`exclusive` 与 `labels`。同一 Study 内层规则固定，多份结果集可共用。`scope` 为 `global` 或 `channels`。时间模式有 `point`、`interval`、`epoch` 和 `entire`。Epoch 长度须为正，起点按长度对齐，持续时间恰好为一个 Epoch。整段标注从 0 开始，Studio 校验结束时间等于录制时长。互斥层中相同目标的标注不能重叠或共用起点。标注用 `definition_id` 和 `time_kind` 表明定义和时间类型。
+
+`derivations` 中每个导联保存 `montage_id`、`version`、`id`、`name` 与 `inputs`。同一标注采用同一方案与版本。每条输入包含有效通道和有限非零权重，同一导联不得重复输入通道。
 
 标注集信息 `info` 包含必填 `name` 和可选 `description`、`source`（默认 `manual`）、`attributes`（字符串键值表）。标注集按 Study 隔离。
 
-每条标注需要非空 `label`、`start_us`、`end_us`，时间为相对录制起点的非负整数微秒，起止相同为点，其余使用左闭右开区间。标签可重叠。可选字段包括 `label_id`、`channel_id`、`confidence`（0 到 1）、`description` 和 `attributes`。省略通道表示全局。未指定的标签 ID 自动生成，更新时须保留 ID。描述与属性中的同名描述不得冲突。
+每条标注需要非空 `label`、`start_us`、`end_us`，时间为相对录制起点的非负整数微秒，起止相同为点，其余使用左闭右开区间。重叠限制取决于层的互斥规则。可选字段包括 `label_id`、`channel_id`、`confidence`（0 到 1）、`description` 和 `attributes`。目标可以是全局、单一 `channel_id`、`channel_ids` 数组或 `derivations` 数组，不能同时提供多类目标。未指定的标签 ID 自动生成，更新时须保留 ID。描述与属性中的同名描述不得冲突。
 
 查询条件为 `filter` 中可选的 `start_us`、`end_us`、`channel_id` 和 `label`。区间按相交匹配，点包含查询起点，排除终点。通道与标签使用精确匹配，省略时包含全部。查询顺序为添加顺序。
 
@@ -54,18 +58,26 @@ Go 从模块根包调用下表的 Store 方法。C 调用 `eegdb_storage_client_
 
 每个请求都需要 `study_id`。除了创建和列表，其余操作还需要 `set_id`，历史查询可省略它来列出该 Study 全部版本。
 
-| Go Store 方法 | JSON op | 其他输入 | 返回 |
+| Go Store 方法 / Method | JSON op | 输入 / Input | 返回 / Result |
 |---|---|---|---|
-| CreateAnnotationSet | create_set | info, labels | 第 1 版 |
-| ListAnnotationSets | list_sets | | 当前标注集信息数组 |
+| CreateAnnotationSet | create_set | info, labels | 第 1 版 / Revision 1 |
+| ListAnnotationSets | list_sets | | 标注集信息数组 / Set metadata |
 | UpdateAnnotationSet | update_set | info | {} |
 | DeleteAnnotationSet | delete_set | | {} |
-| AddAnnotation | add | annotation | 含 ID 的标注 |
-| BatchAddAnnotations | batch_add | labels | 含 ID 的标注数组 |
+| AddAnnotation | add | annotation | 含 ID 的标注 / Label with ID |
+| BatchAddAnnotations | batch_add | labels | 含 ID 的标注数组 / Labels with IDs |
 | UpdateAnnotation | update | annotation | {} |
 | DeleteAnnotation | delete | label_id | {} |
-| QueryAnnotations | query | filter 可选 | 工作标签数组 |
-| SaveAnnotationRevision | save | base_revision, labels 可选 | 新版本 |
-| RestoreAnnotationRevision | restore | base_revision, revision | 新版本 |
-| GetAnnotationRevision | get | revision 为 0 或省略表示最新 | 完整版本 |
-| AnnotationHistory | history | | 每个标注集按版本倒序排列的元数据，labels 为 null |
+| QueryAnnotations | query | filter 可选 / optional | 工作标签数组 / Working labels |
+| SaveAnnotationRevision | save | base_revision, labels 可选 | 新版本 / New revision |
+| RestoreAnnotationRevision | restore | base_revision, revision | 新版本 / New revision |
+| GetAnnotationRevision | get | revision 为 0 或省略表示最新 / Zero or omitted for latest | 完整版本 / Snapshot |
+| AnnotationHistory | history | | 每个标注集按版本倒序排列的元数据，labels 为 null / Newest first per set, null labels |
+
+## English
+
+Within a study, set IDs distinguish results even when names match. An optional immutable layer defines global or channel scope, allowed time modes, exclusivity, epoch duration and label definitions. Its sets share rules. Epochs align to the grid and last exactly one epoch. Entire-record labels start at zero and Studio checks the end against the duration. Exclusive layers reject overlapping labels and equal starts on the same target. Use `definition_id` and `time_kind` for individual labels. Target at most one of a single channel, a channel list or derived leads. Each derivation records a common montage ID and version plus a lead ID, name and distinct inputs with finite nonzero weights.
+
+Use the Python example with an existing `s1` containing channel 0. Creation saves revision 1. Working edits are shared and do not append revisions. Save against the latest `base_revision` or handle `ErrConflict`. Omitting labels snapshots the working copy. Supplying an array replaces it atomically, including an empty array to clear it. Restore copies saved metadata and labels into a new head. Deleting a set removes its history.
+
+Use nonnegative relative microseconds, equal endpoints for points and half-open intervals otherwise. Preserve label IDs on update. Query by overlap, exact channel and label. Confidence is in [0,1]. The table maps Go calls to JSON operations for C and .NET. Use `study_id` and the relevant `set_id`. Free C results with `eegdb_storage_client_free`. Local access includes private drafts. Accounts, publication and review belong to the server.

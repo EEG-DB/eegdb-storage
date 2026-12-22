@@ -1,10 +1,12 @@
 # 共享 Huffman 直导基准 / Shared Huffman import benchmark
 
-共享 Huffman 是 EDF 导入的可选无损压缩方式，默认关闭。它在通道块之间复用模型，并与普通标量编码和多通道编码比较大小，仅保留有收益的候选。
+`test/bench/internal/ingest` 的 EDF/BDF 基准支持共享 Huffman 无损压缩，默认关闭。它在通道块之间复用模型，并与普通标量编码和多通道编码比较大小，仅保留有收益的候选。
 
-Shared Huffman is an optional lossless compression mode for EDF import, disabled by default. It reuses models across channel chunks and compares their size with scalar and multi-channel encodings, retaining candidates that reduce storage.
+Shared Huffman is an optional lossless mode in the EDF/BDF benchmark importer, disabled by default. It reuses models across channel chunks and compares their size with scalar and multi-channel encodings, retaining candidates that reduce storage.
 
-该选项仅供文件基准使用。 / This import option is available only in benchmarks.
+应用写入与基准场景见[基准指南](BENCHMARK.md)。
+
+See the [benchmark guide](BENCHMARK.md) for application and importer workloads.
 
 ```bash
 go test ./test/bench -run '^$' -bench '^BenchmarkStorageImport$' -benchtime=1x
@@ -22,7 +24,7 @@ If one chunk cannot pay for its dictionary, the writer can stage up to eight blo
 
 The SSTable writer accepts `EnableSharedHuffman(seconds)` before its first `WriteBlock`. The caller controls window boundaries; consecutive writes are not merged by this method. The import option does not control streaming flush or compaction.
 
-格式说明见 [codec 的共享 Huffman 文档](https://github.com/EEG-DB/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md)。运行存储验证：
+格式说明见 [codec 的共享 Huffman 文档](https://github.com/EEG-DB/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md)。使用以下命令验证存储。
 
 See the [codec format specification](https://github.com/EEG-DB/eegdb-codec/blob/main/docs/SHARED_HUFFMAN.md). Run storage validation with:
 
