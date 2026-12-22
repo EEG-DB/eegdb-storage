@@ -34,6 +34,17 @@ static void AssertPublicApiSurface()
 
 AssertPublicApiSurface();
 
+if (args is ["--fixture", var path])
+{
+    using var fixture = new Storage(path);
+    var data = fixture.ReadWindows("""{"windows":[{"study_id":"shared","channels":[0],"idx_start":4294967300,"idx_end":4294967304}]}""");
+    if (!data.Samples.SequenceEqual(new byte[] {0, 0, 254, 255, 7, 0}) ||
+        !data.Metadata.Contains("\"start\":4294967303") ||
+        !fixture.ResearchJson("""{"op":"list"}""").Contains("\"version\":\"v1\""))
+        throw new Exception("Shared fixture mismatch");
+    return;
+}
+
 var directory = Path.Combine(Path.GetTempPath(), "eegdb-storage-smoke-" + Guid.NewGuid());
 try
 {

@@ -20,7 +20,8 @@ enum {
   EEGDB_STORAGE_LIMIT = -5,
   EEGDB_STORAGE_CANCELLED = -6,
   EEGDB_STORAGE_CATALOG = -7,
-  EEGDB_STORAGE_CLOSED = -8
+  EEGDB_STORAGE_CLOSED = -8,
+  EEGDB_STORAGE_BUSY = -9
 };
 
 /* Functions return EEGDB_STORAGE_OK on success and a negative code on

@@ -68,7 +68,7 @@ func (m *Maintenance) backupLocked(ctx context.Context, destDir string, image *m
 		return nil, fmt.Errorf("pre-backup check: %w", err)
 	}
 	if !check.OK {
-		return nil, fmt.Errorf("pre-backup check failed: missing=%d corrupt=%d", check.MissingSSTables, check.CorruptSSTables)
+		return nil, fmt.Errorf("pre-backup check failed: missing=%d corrupt=%d issues=%v", check.MissingSSTables, check.CorruptSSTables, check.Issues)
 	}
 
 	dataDest := filepath.Join(destDir, "data")
@@ -80,7 +80,8 @@ func (m *Maintenance) backupLocked(ctx context.Context, destDir string, image *m
 		return nil, err
 	}
 	manifest := &BackupManifest{
-		Identity: m.store.Identity(), Links: links,
+		Identity:      m.store.Identity(),
+		Links:         links,
 		Version:       1,
 		CreatedAt:     time.Now().UTC(),
 		SourceDataDir: m.dataDir,
@@ -138,7 +139,7 @@ func restore(ctx context.Context, backupDir, destDataDir string, standalone, clo
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
-	if err := copyRestoreTree(ctx, srcData, stage); err != nil {
+	if err := copyRestoreTree(ctx, srcData, stage, manifest); err != nil {
 		return nil, err
 	}
 	if err := relocateBackup(ctx, stage, manifest.SourceDataDir, stage); err != nil {
@@ -329,7 +330,14 @@ func shouldSkipBackupPath(rel string, d os.DirEntry) bool {
 	return false
 }
 
-func copyRestoreTree(ctx context.Context, srcRoot, dstRoot string) error {
+func copyRestoreTree(ctx context.Context, srcRoot, dstRoot string, manifest *BackupManifest) error {
+	listed := map[string]string{}
+	for _, f := range manifest.Files {
+		if _, ok := listed[f.Path]; ok {
+			return fmt.Errorf("duplicate backup path %s", f.Path)
+		}
+		listed[f.Path] = f.SHA256
+	}
 	return filepath.WalkDir(srcRoot, func(src string, d os.DirEntry, err error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -355,7 +363,14 @@ func copyRestoreTree(ctx context.Context, srcRoot, dstRoot string) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("invalid backup object: %s", src)
 		}
-		_, err = copyFileWithHash(ctx, src, dst, info.Mode())
+		want, ok := listed[filepath.ToSlash(rel)]
+		if !ok {
+			return fmt.Errorf("unlisted backup file %s", rel)
+		}
+		sum, err := copyFileWithHash(ctx, src, dst, info.Mode())
+		if err == nil && sum != want {
+			return fmt.Errorf("backup file checksum mismatch %s", rel)
+		}
 		return err
 	})
 }
@@ -403,7 +418,7 @@ func verifyRestoredDataDir(ctx context.Context, dataDir string) error {
 		return fmt.Errorf("check restored database: %w", err)
 	}
 	if !result.OK {
-		return fmt.Errorf("restored database check failed: missing=%d corrupt=%d", result.MissingSSTables, result.CorruptSSTables)
+		return fmt.Errorf("restored database check failed: missing=%d corrupt=%d issues=%v", result.MissingSSTables, result.CorruptSSTables, result.Issues)
 	}
 	return nil
 }

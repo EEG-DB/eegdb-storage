@@ -1,8 +1,8 @@
 # 人员登记 / Identity registry
 
-Go 的 `Store.People()` 提供人员登记、跨库复核和纠错。调用方负责核验签发方、标识和操作人。服务端现有的 platform 人员接口仍使用独立登记，尚未与这里同步。不要用两套入口同时管理同一批人员。
+Go 的 `Store.People()` 提供人员登记、跨库复核和纠错。调用方负责核验签发方、标识和操作人。服务端为各库传入同一个 Catalog，按登录会话控制访问。
 
-**格式边界**　新库使用元数据版本 4，不能直接打开版本 3 的库或恢复其备份。请在新目录试用，保留原始数据。共享 Catalog 的格式版本独立编号，当前为 1。
+**格式边界**　新库使用元数据版本 5，不能直接打开旧版库或恢复其备份。请在新目录试用，保留原始数据。共享 Catalog 的格式版本独立编号，当前为 1。
 
 ## 独立登记
 
@@ -59,11 +59,11 @@ defer b.Close()
 | 改绑冲突、复核使用非根 ID 或合并已撤销 | `ErrConflict` |
 | Store 已关闭 | `ErrClosed` |
 
-单库备份会包含独立登记和密钥，需按敏感数据保管。共享库的单库备份不包含外部 Catalog。共享部署的一致性备份仍待实现。
+单库备份会包含独立登记和密钥，需按敏感数据保管。共享库的单库备份不包含外部 Catalog。通过 `BackupDeployment` 协调 Catalog 和关联库。见[恢复范围](RESEARCH.md)。
 
 ## English
 
-The Go API supports standalone and shared registries. Metadata schema 4 requires a new database. Schema 3 data and backups cannot be opened with this version. The server platform and language bindings have not switched to this API.
+The Go API supports standalone and shared registries. Metadata schema 5 requires a new database. Server and embedded bindings use the same registry. See [backup and recovery](RESEARCH.md).
 
 Use the examples above with verified issuer and identifier pairs. Only keyed digests of these inputs and optional hints enter the registry. Actor and reason fields are stored verbatim. Hints suggest candidates for manual review. Merge decisions affect the entire registry, while reverse lookups stay within the current database. Undo restores original memberships. Close participating stores before the catalog.
 

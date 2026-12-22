@@ -100,7 +100,7 @@ class Storage:
 
     def _id(self):
         if not self._handle.value:
-            raise StorageError("storage is closed")
+            raise StorageError("storage is closed", -8)
         return self._handle
 
     def close(self):

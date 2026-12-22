@@ -171,6 +171,24 @@ int main(int argc, char **argv) {
   int64_t a64[] = {-(INT64_C(1) << 40), 0, INT64_C(1) << 40},
           b64[] = {12, 13}, *r64 = NULL;
 
+  if (argc == 3 && strcmp(argv[1], "--fixture") == 0) {
+    CHECK(eegdb_storage_client_open(argv[2], &client, &error), "fixture");
+    void *data = NULL;
+    size_t bytes = 0;
+    CHECK(eegdb_storage_client_windows(client,
+        "{\"windows\":[{\"study_id\":\"shared\",\"channels\":[0],\"idx_start\":4294967300,\"idx_end\":4294967304}]}",
+        &json, &data, &bytes, &error), "fixture window");
+    const unsigned char expected[] = {0, 0, 254, 255, 7, 0};
+    if (bytes != sizeof(expected) || memcmp(data, expected, bytes) ||
+        !strstr(json, "\"start\":4294967303")) return fail("fixture samples", NULL);
+    eegdb_storage_client_free(data);
+    eegdb_storage_client_free(json);
+    CHECK(eegdb_storage_client_research_json(client, "{\"op\":\"list\"}", &json, &error), "fixture list");
+    if (!strstr(json, "\"version\":\"v1\"")) return fail("fixture version", NULL);
+    eegdb_storage_client_free(json);
+    CHECK(eegdb_storage_client_close(&client, &error), "fixture close");
+    return 0;
+  }
   if (argc != 2) {
     fprintf(stderr, "usage: %s DATABASE_DIRECTORY\n", argv[0]);
     return 2;

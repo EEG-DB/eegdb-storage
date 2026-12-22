@@ -78,6 +78,8 @@ func fail(out **C.char, err error) C.int {
 		return -6
 	case errors.Is(err, storage.ErrCatalogUnavailable), errors.Is(err, storage.ErrCatalogMismatch):
 		return -7
+	case errors.Is(err, storage.ErrBusy):
+		return -9
 	case errors.Is(err, storage.ErrClosed):
 		return -8
 	}
@@ -101,7 +103,7 @@ func lookup(id C.uint64_t) (*storage.Store, error) {
 	defer handles.Unlock()
 	s := handles.stores[uint64(id)]
 	if s == nil {
-		return nil, errors.New("invalid storage handle")
+		return nil, fmt.Errorf("%w: invalid storage handle", storage.ErrClosed)
 	}
 	return s, nil
 }
@@ -264,7 +266,7 @@ func eegdb_storage_close(id C.uint64_t, errOut **C.char) C.int {
 	delete(handles.stores, uint64(id))
 	handles.Unlock()
 	if s == nil {
-		return fail(errOut, errors.New("invalid storage handle"))
+		return fail(errOut, fmt.Errorf("%w: invalid storage handle", storage.ErrClosed))
 	}
 	cancelIntegrityChecksForStore(uint64(id))
 	cancelSignalSnapshotsForStore(uint64(id))
@@ -537,7 +539,7 @@ func eegdb_storage_query_study_signal_snapshot_start(id C.uint64_t, studyID *C.c
 	s := handles.stores[uint64(id)]
 	if s == nil {
 		handles.Unlock()
-		return fail(errOut, errors.New("invalid storage handle"))
+		return fail(errOut, fmt.Errorf("%w: invalid storage handle", storage.ErrClosed))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &signalSnapshotJob{owner: uint64(id), cancel: cancel, done: make(chan struct{})}
@@ -1006,7 +1008,7 @@ func eegdb_storage_check_integrity_start(id C.uint64_t, quick C.int, outJobID *C
 	s := handles.stores[uint64(id)]
 	if s == nil {
 		handles.Unlock()
-		return fail(errOut, errors.New("invalid storage handle"))
+		return fail(errOut, fmt.Errorf("%w: invalid storage handle", storage.ErrClosed))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &integrityJob{owner: uint64(id), cancel: cancel, done: make(chan struct{})}

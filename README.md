@@ -108,17 +108,17 @@ for id, values := range samples {
 
 ## 数据与边界 / Data and responsibilities
 
-Go 的 [人员登记接口](docs/PEOPLE.md) 支持独立库和共享 Catalog。元数据版本 4 需要新建数据库，无法直接打开版本 3 的库或恢复其备份。
+Go 的 [人员登记接口](docs/PEOPLE.md) 支持独立库和共享 Catalog。元数据版本 5 需要新建数据库，无法直接打开旧库或恢复旧格式备份。参见[冻结、窗口与恢复](docs/RESEARCH.md)。
 
-The Go [identity registry](docs/PEOPLE.md) supports standalone and shared databases. Schema 4 requires a new database and cannot open schema 3 data or backups.
+The Go [identity registry](docs/PEOPLE.md) supports standalone and shared databases. Schema 5 requires a new database. See [research operations](docs/RESEARCH.md) for snapshot, binding and recovery examples.
 
 - `Store` 独占数据库目录，维护 SQLite 元数据、WAL、MemTable 和不可变 EDB 段。`OpenEDB` 仅打开一个只读段。跨文件、未刷盘样本及标注请通过数据库读取。
 - `SignalCoverage` 描述通道实际覆盖。需要在一次操作中保留所有通道的类型和缺口时使用 `QueryStudySignalSnapshot`。批量返回的紧凑数组不能单独区分缺失位置与真实零值。
-- 研究标注有独立工作区和版本。质量标记与采集事件分别持久化。服务端仍使用自己的人员登记，管理权限与冻结，Studio 执行文件转换、质检和信号分析。`test/bench/internal/ingest` 内的 EDF/BDF 导入用于基准。
+- 研究标注有独立工作区和版本。质量标记与采集事件分别持久化。Storage 管理人员、审核与冻结，服务端管理权限和预算，Studio 执行文件转换、质检和信号分析。`test/bench/internal/ingest` 内的 EDF/BDF 导入用于基准。
 - 从源码联调时，在父目录用 `go work use ./eegdb-storage ./eegdb-codec` 将两个仓库加入 Go 工作区。仓库内使用 `go test ./...` 验证。
 
 `Store` owns a database directory with SQLite metadata, WAL, MemTables and immutable EDB segments. Open one read-only segment with `OpenEDB`. Use the database for cross-file queries, unflushed data and annotations. `SignalCoverage` describes occupied ranges. `QueryStudySignalSnapshot` preserves typed spans across channels in one operation. Packed values alone cannot locate gaps.
 
-Working labels, saved revisions, quality marks and acquisition events have separate lifecycles. The server still uses its own registry and manages permissions and frozen datasets. Studio handles file conversion, quality detection and signal analysis. The EDF/BDF importer under `test/bench/internal/ingest` serves benchmark workloads. For source builds, add Storage and Codec to the parent workspace with `go work use ./eegdb-storage ./eegdb-codec`. Verify the checkout with `go test ./...`.
+Working labels, saved revisions, quality marks and acquisition events have separate lifecycles. Storage owns registration, review and frozen datasets. The server controls permissions and budgets. Studio handles file conversion, quality detection and signal analysis. The EDF/BDF importer under `test/bench/internal/ingest` serves benchmark workloads. For source builds, add Storage and Codec to the parent workspace with `go work use ./eegdb-storage ./eegdb-codec`. Verify the checkout with `go test ./...`.
 
 [文档 / Documentation](docs/README.md) · [C](bindings/c/README.md) · [Python](bindings/python/README.md) · [.NET](bindings/dotnet/README.md)
