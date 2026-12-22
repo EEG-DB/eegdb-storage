@@ -25,6 +25,9 @@ func (s *Store) annotationTx(ctx context.Context, study, id string, write bool, 
 		s.mu.RLock()
 		defer s.mu.RUnlock()
 	}
+	if s.closed {
+		return errdefs.ErrClosed
+	}
 	return run(ctx, func(tx *sql.Tx) error {
 		var one int
 		err := tx.QueryRowContext(ctx, "SELECT 1 FROM studies WHERE study_id=? AND deletion_state='active'", study).Scan(&one)
@@ -36,6 +39,15 @@ func (s *Store) annotationTx(ctx context.Context, study, id string, write bool, 
 			set, err = readSet(tx.QueryRowContext(ctx, setSelect+" AND set_id=?", study, id))
 			if err != nil {
 				return projectionNotFound(err, "annotation set", id)
+			}
+		}
+		if write && id != "" {
+			var immutable bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM annotation_tasks WHERE published_set=?)", id).Scan(&immutable); err != nil {
+				return err
+			}
+			if immutable {
+				return errdefs.Conflict("published consensus is immutable")
 			}
 		}
 		return fn(tx, set)
@@ -92,47 +104,9 @@ func normalizeInfo(info *domain.AnnotationSetInfo) error {
 
 func (s *Store) CreateAnnotationSet(ctx context.Context, study string, info domain.AnnotationSetInfo, labels []domain.Annotation) (domain.AnnotationRevision, error) {
 	var v domain.AnnotationRevision
-	if err := normalizeInfo(&info); err != nil {
-		return v, err
-	}
-	if labels == nil {
-		return v, errdefs.InvalidArgument("labels must be an array")
-	}
 	err := s.annotationTx(ctx, study, "", true, func(tx *sql.Tx, set domain.AnnotationSet) error {
-		set.AnnotationSetInfo = info
-		set.SetID = rand.Text()
-		set.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		attrs, err := json.Marshal(info.Attributes)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO annotation_sets(set_id,study_id,name,description,source,attributes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", set.SetID, study, info.Name, info.Description, info.Source, string(attrs), set.CreatedAt, set.CreatedAt)
-		if err != nil {
-			return err
-		}
-		if info.Layer != nil {
-			if err = info.Layer.Validate(); err != nil {
-				return err
-			}
-			raw, e := json.Marshal(info.Layer)
-			if e != nil {
-				return e
-			}
-			if _, err = tx.ExecContext(ctx, "INSERT INTO annotation_layers(study_id,layer_id,definition) VALUES(?,?,?) ON CONFLICT DO NOTHING", study, info.Layer.ID, string(raw)); err != nil {
-				return err
-			}
-			var def string
-			if err = tx.QueryRowContext(ctx, "SELECT definition FROM annotation_layers WHERE study_id=? AND layer_id=?", study, info.Layer.ID).Scan(&def); err != nil {
-				return err
-			}
-			if def != string(raw) {
-				return errdefs.Conflict("layer definition is immutable")
-			}
-			if _, err = tx.ExecContext(ctx, "INSERT INTO annotation_layer_sets(set_id,study_id,layer_id) VALUES(?,?,?)", set.SetID, study, info.Layer.ID); err != nil {
-				return err
-			}
-		}
-		v, err = snapshot(ctx, tx, set, labels)
+		var err error
+		v, err = createSetTx(ctx, tx, study, info, labels, "local")
 		return err
 	})
 	return v, err
@@ -170,6 +144,13 @@ func (s *Store) DeleteAnnotationSet(ctx context.Context, study, id string) error
 		return errdefs.InvalidArgument("set_id is required")
 	}
 	return s.annotationTx(ctx, study, id, true, func(tx *sql.Tx, _ domain.AnnotationSet) error {
+		var published bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM annotation_publications WHERE set_id=?)", id).Scan(&published); err != nil {
+			return err
+		}
+		if published {
+			return errdefs.Conflict("published revisions cannot be deleted")
+		}
 		_, err := tx.ExecContext(ctx, "DELETE FROM annotation_sets WHERE set_id=?", id)
 		return err
 	})
@@ -458,5 +439,58 @@ func (s *Store) RestoreAnnotationRevision(ctx context.Context, study, id string,
 		v, err = snapshot(ctx, tx, set, prior.Labels)
 		return err
 	})
+	return v, err
+}
+
+// Ownership and the first revision are committed together, including for
+// locally created working sets.
+func createSetTx(ctx context.Context, tx *sql.Tx, study string, info domain.AnnotationSetInfo, labels []domain.Annotation, owner string) (domain.AnnotationRevision, error) {
+	var v domain.AnnotationRevision
+	if err := normalizeInfo(&info); err != nil {
+		return v, err
+	}
+	if labels == nil {
+		return v, errdefs.InvalidArgument("labels must be an array")
+	}
+	set := domain.AnnotationSet{StudyID: study}
+	set.AnnotationSetInfo = info
+	set.SetID = rand.Text()
+	set.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	attrs, err := json.Marshal(info.Attributes)
+	if err != nil {
+		return v, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO annotation_sets(set_id,study_id,name,description,source,attributes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", set.SetID, study, info.Name, info.Description, info.Source, string(attrs), set.CreatedAt, set.CreatedAt)
+	if err != nil {
+		return v, err
+	}
+	if info.Layer != nil {
+		if err = info.Layer.Validate(); err != nil {
+			return v, err
+		}
+		raw, e := json.Marshal(info.Layer)
+		if e != nil {
+			return v, e
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO annotation_layers(study_id,layer_id,definition) VALUES(?,?,?) ON CONFLICT DO NOTHING", study, info.Layer.ID, string(raw)); err != nil {
+			return v, err
+		}
+		var def string
+		if err = tx.QueryRowContext(ctx, "SELECT definition FROM annotation_layers WHERE study_id=? AND layer_id=?", study, info.Layer.ID).Scan(&def); err != nil {
+			return v, err
+		}
+		if def != string(raw) {
+			return v, errdefs.Conflict("layer definition is immutable")
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO annotation_layer_sets(set_id,study_id,layer_id) VALUES(?,?,?)", set.SetID, study, info.Layer.ID); err != nil {
+			return v, err
+		}
+	}
+	v, err = snapshot(ctx, tx, set, labels)
+
+	if err != nil {
+		return v, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO annotation_owners VALUES(?,?)", set.SetID, owner)
 	return v, err
 }

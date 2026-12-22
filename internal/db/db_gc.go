@@ -47,6 +47,13 @@ func (m *Maintenance) RunStorageGC(ctx context.Context) error {
 		m.sstableReadMu.Lock()
 		defer m.sstableReadMu.Unlock()
 	}
+	if m.freezeMu != nil && m.freezeMu.TryLock() {
+		err := collectArchives(ctx, m.store, m.dataDir)
+		m.freezeMu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
 	cutoff := time.Now().UTC().Add(-m.gcGracePeriod)
 	paths, err := m.store.ListPendingGCBefore(ctx, cutoff)
 	if err != nil {

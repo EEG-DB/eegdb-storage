@@ -1,0 +1,153 @@
+package storage_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	storage "github.com/EEG-DB/eegdb-storage"
+	"github.com/stretchr/testify/require"
+)
+
+func frozenFixture(t *testing.T, dir string, c *storage.Catalog) (*storage.Store, storage.DatasetRequest) {
+	t.Helper()
+	ctx := t.Context()
+	s := openStudyStore(t, dir, c)
+	req := storage.DatasetRequest{Name: "set", Version: "v1", Seed: 42}
+	for i, sid := range []string{"a", "b", "c", "duplicate"} {
+		require.NoError(t, s.CreateStudy(ctx, &storage.Study{StudyID: sid, Channels: []storage.ChannelDef{{Label: "C3", SampleRate: 256, DataType: 1, Unit: "uV", DigitalMin: -32768, DigitalMax: 32767, PhysicalMin: -100, PhysicalMax: 100}, {ChannelID: 2, Label: "F3", SampleRate: 256, DataType: storage.DataTypeFLOAT32}}}))
+		for _, start := range []uint64{0, 4} {
+			_, err := s.WriteContinuousBatch(ctx, sid, 0, start, storage.SampleBatch{DataType: 1, Int16: []int16{0, int16(i%3 + 12)}})
+			require.NoError(t, err)
+		}
+		_, err := s.WriteContinuousBatch(ctx, sid, 2, 1, storage.SampleBatch{DataType: storage.DataTypeFLOAT32, Float32: []float32{0.25, 0.5}})
+		require.NoError(t, err)
+		_, err = s.People().LinkStudy(ctx, sid, "op", storage.Identifier{Issuer: "site", Value: []string{"subject1", "subject1", "subject2", "subject3"}[i]})
+		require.NoError(t, err)
+		if i < 3 {
+			req.Members = append(req.Members, storage.Selection{StudyID: sid, Split: []string{"train", "train", "test"}[i]})
+		}
+	}
+	return s, req
+}
+func TestFrozenRoundTrip(t *testing.T) {
+	for _, mode := range []string{"local", "shared"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			var catalog *storage.Catalog
+			if mode == "shared" {
+				catalog = openRegistry(t, t.TempDir())
+			}
+			dir := t.TempDir()
+			s, req := frozenFixture(t, dir, catalog)
+			fp, err := s.Fingerprint(ctx, "a")
+			require.NoError(t, err)
+			require.NoError(t, s.Flush(ctx, "a"))
+			flushed, err := s.Fingerprint(ctx, "a")
+			require.NoError(t, err)
+			require.Equal(t, fp.SignalSHA256, flushed.SignalSHA256)
+			_, err = s.Freeze(ctx, "op", req, 1)
+			require.ErrorIs(t, err, storage.ErrLimitExceeded)
+			req.Members[1].Split = "test"
+			_, err = s.Freeze(ctx, "op", req, 0)
+			require.ErrorIs(t, err, storage.ErrConflict)
+			req.Members[1].Split = "train"
+			req.Members[2].StudyID = "duplicate"
+			_, err = s.Freeze(ctx, "op", req, 0)
+			require.ErrorIs(t, err, storage.ErrConflict)
+			req.Members[2].StudyID = "c"
+			r := s.Reviews("a", "op")
+			v, err := r.CreateInLayer(ctx, "artifact", []storage.Annotation{}, &storage.AnnotationLayer{ID: "test", Name: "test", Scope: "global", Modes: []string{"point"}, Labels: []storage.LabelDefinition{{ID: "ok", Name: "OK"}}})
+			require.NoError(t, err)
+			req.Members[0].SetID = v.SetID
+			req.Members[0].Revision = 1
+			_, err = s.Freeze(ctx, "op", req, 0)
+			require.ErrorIs(t, err, storage.ErrNotFound)
+			_, err = r.Publish(ctx, v.SetID, 1)
+			require.NoError(t, err)
+			d, err := s.Freeze(ctx, "op", req, 0)
+			require.NoError(t, err)
+			require.Equal(t, "test", d.Members[0].Layer.ID)
+			require.Equal(t, d.Members[0].SubjectID, d.Members[1].SubjectID)
+			require.NotEqual(t, d.Members[0].SubjectID, d.Members[2].SubjectID)
+			_, err = s.Freeze(ctx, "op", req, 0)
+			require.ErrorIs(t, err, storage.ErrConflict)
+			check, err := s.CheckDataset(ctx, d.SnapshotID)
+			require.NoError(t, err)
+			require.True(t, check.Clear)
+			req.Version = "v2"
+			_, err = r.Revise(ctx, v.SetID, 1, []storage.Annotation{})
+			require.NoError(t, err)
+			_, err = r.Publish(ctx, v.SetID, 2)
+			require.NoError(t, err)
+			req.Members[0].Revision = 2
+			next, err := s.Freeze(ctx, "op", req, 0)
+			require.NoError(t, err)
+			files, err := os.ReadDir(filepath.Join(dir, "snapshots"))
+			require.NoError(t, err)
+			require.Len(t, files, 3)
+			lo, hi := int64(0), int64(23437)
+			windows := []storage.SignalWindow{{StudyID: "a", Channels: []uint16{2, 0}, StartUS: &lo, EndUS: &hi}}
+			cost, err := s.WindowCost(ctx, d.SnapshotID, windows)
+			require.NoError(t, err)
+			require.EqualValues(t, 12, cost)
+			live, err := s.ReadWindows(ctx, "", windows, 0, 0)
+			require.NoError(t, err)
+			require.Equal(t, []int16{0, 12, 0, 12}, live[0].Channels[1].Samples.Values())
+			require.Len(t, live[0].Channels[1].Spans, 2)
+			require.NoError(t, s.DeleteStudy(ctx, "a"))
+			require.NoError(t, s.Close())
+			orphan := filepath.Join(dir, "snapshots", strings.Repeat("a", 64)+".tmp.edb")
+			require.NoError(t, os.WriteFile(orphan, []byte("interrupted"), 0600))
+			s = openStudyStore(t, dir, nil)
+			require.NoFileExists(t, orphan)
+			frozen, err := s.ReadWindows(ctx, d.SnapshotID, windows, 0, 0)
+			require.NoError(t, err)
+			require.Equal(t, live, frozen)
+			if catalog != nil {
+				_, err = s.CheckDataset(ctx, d.SnapshotID)
+				require.ErrorIs(t, err, storage.ErrCatalogUnavailable)
+			}
+			backup := t.TempDir()
+			_, err = s.Backup(ctx, backup)
+			require.NoError(t, err)
+			require.NoError(t, s.Close())
+			dest := t.TempDir()
+			_, err = storage.RestoreBackup(ctx, backup, dest)
+			require.NoError(t, err)
+			s = openStudyStore(t, dest, catalog)
+			require.NoError(t, s.DeleteDataset(ctx, d.SnapshotID))
+			_, err = s.Manifest(ctx, d.SnapshotID)
+			require.ErrorIs(t, err, storage.ErrNotFound)
+			frozen, err = s.ReadWindows(ctx, next.SnapshotID, windows, 0, 0)
+			require.NoError(t, err)
+			require.Equal(t, live, frozen)
+			require.NoError(t, s.DeleteDataset(ctx, next.SnapshotID))
+			files, err = os.ReadDir(filepath.Join(dest, "snapshots"))
+			require.NoError(t, err)
+			require.Empty(t, files)
+		})
+	}
+}
+func TestFrozenCorruptionAndCancellation(t *testing.T) {
+	dir := t.TempDir()
+	s, req := frozenFixture(t, dir, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := s.Freeze(ctx, "op", req, 0)
+	require.ErrorIs(t, err, context.Canceled)
+	d, err := s.Freeze(t.Context(), "op", req, 0)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(dir, "snapshots", d.Members[0].SignalSHA+".edb")))
+	req.Version = "2"
+	_, err = s.Freeze(t.Context(), "op", req, 0)
+	require.ErrorIs(t, err, storage.ErrConflict)
+	list, err := s.ListDatasets(t.Context())
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	report, err := s.CheckIntegrity(t.Context(), false)
+	require.NoError(t, err)
+	require.False(t, report.OK)
+}

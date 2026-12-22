@@ -34,6 +34,7 @@ type Database struct {
 	memtables      *engine.MemTableManager
 	sstableFiles   sstable.FileStore
 	logger         *slog.Logger
+	freezeMu       sync.Mutex
 	opMu           sync.RWMutex
 	transferTokens sync.Map // study ID -> opaque token, invalidated under opMu
 	// sstableReadMu prevents GC, deletion, or close from unlinking files used by readers.
@@ -145,6 +146,7 @@ func Open(opts Options) (result *Database, err error) {
 		transferTokens: &db.transferTokens,
 	}
 	db.maintenance = &Maintenance{
+		freezeMu:                          &db.freezeMu,
 		dataDir:                           db.dataDir,
 		store:                             store,
 		memtables:                         db.memtables,
@@ -180,6 +182,9 @@ func Open(opts Options) (result *Database, err error) {
 		audit:              db.runtime.Audit,
 	}
 
+	if err := collectArchives(context.Background(), store, db.dataDir); err != nil {
+		return nil, err
+	}
 	if err := db.initColdStorage(opts.ColdStorage); err != nil {
 		return nil, fmt.Errorf("cold storage: %w", err)
 	}
@@ -236,6 +241,8 @@ func (db *Database) closeResources(flush bool) error {
 
 	db.stopBackgroundGC()
 	db.stopBackgroundCompaction()
+	db.freezeMu.Lock()
+	defer db.freezeMu.Unlock()
 
 	db.opMu.Lock()
 	defer db.opMu.Unlock()

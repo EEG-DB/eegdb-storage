@@ -111,13 +111,18 @@ type registryTx struct {
 // Hold the study lifecycle lock through commit. Never acquire a second
 // connection from the same pool when reading a standalone study.
 func registryOp[T any](ctx context.Context, p *People, write bool, fn func(*registryTx) (T, error)) (T, error) {
-	var zero, result T
+	var zero T
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
 	p.operationMu.RLock()
 	defer p.operationMu.RUnlock()
-	s := p.store
+	return registryLocked(ctx, p.store, write, fn)
+}
+
+// Caller holds the database operation lock, exclusively for publication.
+func registryLocked[T any](ctx context.Context, s *Store, write bool, fn func(*registryTx) (T, error)) (T, error) {
+	var zero, result T
 	if write && s.identity.CatalogID == "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -195,6 +200,8 @@ func tag(secret []byte, parts ...string) []byte {
 	return mac.Sum(nil)
 }
 
+// LinkStudy registers a verified issuer and identifier and links an active study.
+// An optional hint only proposes candidates for manual review.
 func (p *People) LinkStudy(ctx context.Context, study, operator string, id Identifier) (PersonLink, error) {
 	id.Issuer = strings.TrimSpace(id.Issuer)
 	id.Value = strings.TrimSpace(id.Value)
@@ -243,6 +250,7 @@ func (r *registryTx) assignment(ctx context.Context, study, gen string) (string,
 	return person, err
 }
 
+// LookupPerson returns the resolved person, review candidates or unassigned state.
 func (p *People) LookupPerson(ctx context.Context, study string) (PersonLink, error) {
 	return registryOp(ctx, p, false, func(r *registryTx) (PersonLink, error) {
 		gen, err := r.generation(ctx, study)
@@ -257,6 +265,7 @@ func (p *People) LookupPerson(ctx context.Context, study string) (PersonLink, er
 	})
 }
 
+// UnlinkStudy removes the assignment only if it still resolves to expected.
 func (p *People) UnlinkStudy(ctx context.Context, study, expected, operator, reason string) (PersonLink, error) {
 	if expected == "" || !validText(operator, 128) || !validText(reason, 512) {
 		return PersonLink{}, errdefs.InvalidArgument("current person ID, operator and correction reason required")
@@ -335,6 +344,8 @@ func (r *registryTx) link(ctx context.Context, study, person string) (PersonLink
 	return result, rows.Err()
 }
 
+// ResolvePeople records a distinction or merges Other into Person. Both must
+// be current roots. The returned decision ID identifies the review.
 func (p *People) ResolvePeople(ctx context.Context, operator string, res Resolution, merge bool) (string, error) {
 	if !validText(operator, 128) || res.Person == "" || res.Other == "" || res.Person == res.Other || !validText(res.Reason, 512) {
 		return "", errdefs.InvalidArgument("operator, two different person IDs and a reason required")
@@ -360,6 +371,7 @@ func (p *People) ResolvePeople(ctx context.Context, operator string, res Resolut
 	})
 }
 
+// UndoMerge deactivates one merge, restoring original study memberships.
 func (p *People) UndoMerge(ctx context.Context, id, operator, reason string) error {
 	if id == "" || !validText(operator, 128) || !validText(reason, 512) {
 		return errdefs.InvalidArgument("merge ID, operator and reason required")
@@ -379,6 +391,7 @@ func (p *People) UndoMerge(ctx context.Context, id, operator, reason string) err
 	return err
 }
 
+// PersonHistory lists decisions involving this exact person in creation order.
 func (p *People) PersonHistory(ctx context.Context, person string) ([]PersonDecision, error) {
 	return registryOp(ctx, p, false, func(r *registryTx) ([]PersonDecision, error) {
 		rows, err := r.QueryContext(ctx, `SELECT id,parent,member,reason,merged,operator,created,coalesce(undone_by,''),coalesce(undo_reason,''),coalesce(undone,'')
@@ -399,6 +412,7 @@ func (p *People) PersonHistory(ctx context.Context, person string) ([]PersonDeci
 	})
 }
 
+// AssignmentHistory lists original links and corrections for this study.
 func (p *People) AssignmentHistory(ctx context.Context, study string) ([]Assignment, error) {
 	return registryOp(ctx, p, false, func(r *registryTx) ([]Assignment, error) {
 		gen, err := r.generation(ctx, study)
@@ -423,6 +437,7 @@ func (p *People) AssignmentHistory(ctx context.Context, study string) ([]Assignm
 	})
 }
 
+// PersonStudies lists active studies belonging to the resolved person in this store.
 func (p *People) PersonStudies(ctx context.Context, person string) ([]string, error) {
 	return registryOp(ctx, p, false, func(r *registryTx) ([]string, error) {
 		root, err := r.root(ctx, person)

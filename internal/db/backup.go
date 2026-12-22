@@ -182,6 +182,9 @@ func relocateBackup(ctx context.Context, stage, source, dest string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkArchives(ctx, store, stage, false); err != nil {
+		return errors.Join(err, store.Close())
+	}
 	return errors.Join(store.RelocateFiles(ctx, local), store.Close())
 }
 

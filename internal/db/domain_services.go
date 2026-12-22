@@ -35,3 +35,7 @@ func (db *Database) Identity() meta.DatabaseIdentity { return db.store.Identity(
 
 // People returns the identity service for this database.
 func (db *Database) People() *meta.People { return db.people }
+
+func (db *Database) Reviews(study, actor string) meta.Reviews {
+	return meta.NewReviews(db.store, &db.opMu, study, actor)
+}

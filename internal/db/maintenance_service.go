@@ -18,6 +18,7 @@ import (
 // storage. Keeping it separate prevents routine data access from depending on
 // destructive or process-level capabilities.
 type Maintenance struct {
+	freezeMu                          *sync.Mutex
 	dataDir                           string
 	store                             *meta.Store
 	memtables                         *engine.MemTableManager

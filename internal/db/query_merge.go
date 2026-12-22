@@ -170,6 +170,9 @@ func (db *Database) QueryChannelsByIndex(ctx context.Context, studyID string, ra
 	if err != nil {
 		return nil, err
 	}
+	return mergeBatches(ctx, chunks, ranges)
+}
+func mergeBatches(ctx context.Context, chunks []domain.ColumnChunk, ranges map[uint16]domain.IndexRange) (map[uint16]domain.SampleBatch, error) {
 	grouped := make(map[uint16][]domain.ColumnChunk, len(ranges))
 	for _, c := range chunks {
 		grouped[c.ChannelID] = append(grouped[c.ChannelID], c)

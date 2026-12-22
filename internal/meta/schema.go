@@ -8,7 +8,7 @@ import (
 	sqliteinfra "github.com/EEG-DB/eegdb-storage/internal/sqlite"
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 const currentSchema = `
 CREATE TABLE database_identity (
@@ -248,7 +248,7 @@ func initializeSchema(ctx context.Context, db *sqliteinfra.Handle, catalogID str
 		if tables != 0 {
 			return fmt.Errorf("cannot initialize a nonempty unversioned database")
 		}
-		if _, err := tx.ExecContext(ctx, currentSchema+layerSchema); err != nil {
+		if _, err := tx.ExecContext(ctx, currentSchema+layerSchema+reviewSchema+datasetSchema); err != nil {
 			return fmt.Errorf("initialize metadata schema: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO database_identity VALUES(1,hex(randomblob(16)),?)`, catalogID); err != nil {

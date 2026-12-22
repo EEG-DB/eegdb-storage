@@ -48,6 +48,10 @@ func (db *Database) SignalCoverage(ctx context.Context, id string) (map[uint16][
 			return nil, err
 		}
 	}
+	mergeCoverage(out)
+	return out, nil
+}
+func mergeCoverage(out map[uint16][]domain.IndexRange) {
 	for cid, spans := range out {
 		sort.Slice(spans, func(i, j int) bool { return spans[i].Start < spans[j].Start })
 		merged := spans[:0]
@@ -60,5 +64,4 @@ func (db *Database) SignalCoverage(ctx context.Context, id string) (map[uint16][
 		}
 		out[cid] = merged
 	}
-	return out, nil
 }

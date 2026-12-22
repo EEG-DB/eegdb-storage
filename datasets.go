@@ -1,0 +1,42 @@
+package storage
+
+import (
+	"context"
+	"github.com/EEG-DB/eegdb-storage/internal/db"
+	"github.com/EEG-DB/eegdb-storage/internal/meta"
+)
+
+type Selection = meta.Selection
+type DatasetRequest = meta.DatasetRequest
+type DatasetSummary = meta.DatasetSummary
+type Dataset = meta.Dataset
+type Member = meta.Member
+type FrozenChannel = meta.FrozenChannel
+type LeakageReport = meta.LeakageReport
+
+func (s *Store) Freeze(ctx context.Context, operator string, req DatasetRequest, limit int) (*Dataset, error) {
+	return use(s, func(d *db.Database) (*Dataset, error) { return d.Freeze(ctx, operator, req, limit) })
+}
+func (s *Store) ListDatasets(ctx context.Context) ([]DatasetSummary, error) {
+	return use(s, func(d *db.Database) ([]DatasetSummary, error) { return d.ListDatasets(ctx) })
+}
+func (s *Store) Manifest(ctx context.Context, snapshot string) (Dataset, error) {
+	return use(s, func(d *db.Database) (Dataset, error) { return d.Manifest(ctx, snapshot) })
+}
+func (s *Store) CheckDataset(ctx context.Context, snapshot string) (LeakageReport, error) {
+	return use(s, func(d *db.Database) (LeakageReport, error) { return d.CheckDataset(ctx, snapshot) })
+}
+func (s *Store) WindowCost(ctx context.Context, snapshot string, windows []SignalWindow) (uint64, error) {
+	return use(s, func(d *db.Database) (uint64, error) { return d.WindowCost(ctx, snapshot, windows) })
+}
+func (s *Store) ReadWindows(ctx context.Context, snapshot string, windows []SignalWindow, maxSamples, maxReadSamples int) ([]WindowResult, error) {
+	return use(s, func(d *db.Database) ([]WindowResult, error) {
+		return d.ReadWindows(ctx, snapshot, windows, maxSamples, maxReadSamples)
+	})
+}
+func (s *Store) Backup(ctx context.Context, dest string) (*BackupManifest, error) {
+	return use(s, func(d *db.Database) (*BackupManifest, error) { return d.Maintenance().Backup(ctx, dest) })
+}
+func (s *Store) DeleteDataset(ctx context.Context, id string) error {
+	return useErr(s, func(d *db.Database) error { return d.DeleteDataset(ctx, id) })
+}

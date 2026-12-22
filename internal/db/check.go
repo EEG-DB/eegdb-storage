@@ -29,6 +29,13 @@ func (m *Maintenance) CheckWithOptions(ctx context.Context, opts maintenance.Che
 		defer m.sstableReadMu.RUnlock()
 	}
 	res := &maintenance.CheckResult{OK: true}
+	if err := checkArchives(ctx, m.store, m.dataDir, opts.Quick); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		res.AddIssue("error", "", "snapshots", err.Error())
+		return res, nil
+	}
 	referenced := make(map[string]struct{})
 
 	studies, err := m.store.GetAll(ctx)
