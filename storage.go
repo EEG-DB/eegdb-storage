@@ -12,7 +12,6 @@ import (
 	"github.com/EEG-DB/eegdb-storage/internal/db"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/maintenance"
-	"github.com/EEG-DB/eegdb-storage/internal/quality"
 )
 
 type Study = domain.Study
@@ -28,8 +27,6 @@ type StudyMetadata = domain.StudyMetadata
 type StudyMetadataUpdate = domain.StudyMetadataUpdate
 type SourceFileMetadata = domain.SourceFileMetadata
 type SourceFileProvenance = domain.SourceFileProvenance
-type Trial = domain.Trial
-type QueryTrialsFilter = domain.QueryTrialsFilter
 type SampleBatch = domain.SampleBatch
 
 // IndexRange is a half-open interval on one channel’s sample clock.
@@ -43,9 +40,6 @@ type QualityAnnotation = domain.QualityAnnotation
 type QualityFilter = domain.QueryQualityFilter
 type QueryQualityFilter = domain.QueryQualityFilter
 type QualitySummary = domain.QualitySummary
-type QualityScore = domain.QualityScore
-type QualityScanReport = domain.QualityScanReport
-type QualityDetectorOptions = quality.DetectorOptions
 type ChannelSignalSnapshot = db.ChannelSignalSnapshot
 type StudySignalSnapshot = db.StudySignalSnapshot
 type Database = db.Database
@@ -207,15 +201,6 @@ func (s *Store) CheckIntegrity(ctx context.Context, quick bool) (*IntegrityCheck
 	})
 }
 
-// ScanQuality detects supported artifacts, replaces the current automatic
-// detector output, mirrors it into events, and returns refreshed summaries.
-func (s *Store) ScanQuality(ctx context.Context, studyID string, options QualityDetectorOptions) (*QualityScanReport, error) {
-	return use(s, func(core *db.Database) (*QualityScanReport, error) {
-		report, err := core.Quality().ScanQuality(ctx, studyID, options)
-		return &report, err
-	})
-}
-
 // AddQualityAnnotation stores a manual or imported quality annotation.
 func (s *Store) AddQualityAnnotation(ctx context.Context, annotation QualityAnnotation) (*QualityAnnotation, error) {
 	return use(s, func(core *db.Database) (*QualityAnnotation, error) {
@@ -261,14 +246,6 @@ func (s *Store) QueryQualityOverview(ctx context.Context, filter QualityFilter) 
 func (s *Store) QualitySummaries(ctx context.Context, studyID string) ([]QualitySummary, error) {
 	return use(s, func(core *db.Database) ([]QualitySummary, error) {
 		return core.Quality().QualitySummaries(ctx, studyID)
-	})
-}
-
-// QualityScore computes the current score for a study/channel/range filter.
-func (s *Store) QualityScore(ctx context.Context, filter QualityFilter) (*QualityScore, error) {
-	return use(s, func(core *db.Database) (*QualityScore, error) {
-		score, err := core.Quality().QualityScore(ctx, filter)
-		return &score, err
 	})
 }
 

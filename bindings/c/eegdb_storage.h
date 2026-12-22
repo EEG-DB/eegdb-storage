@@ -59,19 +59,6 @@ int eegdb_storage_client_query_signal_snapshot_poll(
 int eegdb_storage_client_cancel_signal_snapshot(eegdb_storage_client *client,
                                                 uint64_t job_id, char **error);
 
-int eegdb_storage_client_scan_quality_json(eegdb_storage_client *client,
-                                           const char *study_id,
-                                           const char *options_json,
-                                           char **json, char **error);
-int eegdb_storage_client_scan_quality_start(eegdb_storage_client *client,
-                                            const char *study_id,
-                                            const char *options_json,
-                                            uint64_t *job_id, char **error);
-int eegdb_storage_client_scan_quality_poll(eegdb_storage_client *client,
-                                           uint64_t job_id, char **result_json,
-                                           int *done, char **error);
-int eegdb_storage_client_cancel_quality_scan(eegdb_storage_client *client,
-                                             uint64_t job_id, char **error);
 int eegdb_storage_client_query_quality_annotations_json(
     eegdb_storage_client *client, const char *filter_json, char **json,
     char **error);
@@ -81,9 +68,6 @@ int eegdb_storage_client_query_quality_overview_json(
 int eegdb_storage_client_quality_summaries_json(eegdb_storage_client *client,
                                                 const char *study_id,
                                                 char **json, char **error);
-int eegdb_storage_client_quality_score_json(eegdb_storage_client *client,
-                                            const char *filter_json,
-                                            char **json, char **error);
 /* Study annotations and explicit revisions. See docs/ANNOTATIONS.md for operations. */
 int eegdb_storage_client_annotations_json(eegdb_storage_client *client,
     const char *request_json, char **json, char **error);

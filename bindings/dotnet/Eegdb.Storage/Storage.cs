@@ -110,66 +110,11 @@ public sealed class Storage : IDisposable
         catch { }
     }
 
-    public string ScanQualityJson(string studyId, string optionsJson = "{}")
-        => ScanQualityAsync(studyId, optionsJson).GetAwaiter().GetResult();
-
-    public async Task<string> ScanQualityAsync(string studyId, string optionsJson = "{}",
-        CancellationToken cancellationToken = default, int pollIntervalMilliseconds = 50)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(studyId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(optionsJson);
-        if (pollIntervalMilliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(pollIntervalMilliseconds));
-        Check(Native.ScanQualityStart(Handle, studyId, optionsJson, out var jobId, out var error), error);
-        try
-        {
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var status = Native.ScanQualityPoll(Handle, jobId, out var result, out var done, out error);
-                if (status != 0) Check(status, error);
-                if (done != 0) return DecodeJson(result);
-                await Task.Delay(pollIntervalMilliseconds, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch
-        {
-            await CancelQualityScanAndWait(jobId).ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    private async Task CancelQualityScanAndWait(ulong jobId)
-    {
-        try
-        {
-            Check(Native.CancelQualityScan(Handle, jobId, out var error), error);
-            while (true)
-            {
-                var status = Native.ScanQualityPoll(Handle, jobId, out var result, out var done, out error);
-                if (result != IntPtr.Zero) Native.Free(result);
-                if (status != 0)
-                {
-                    try { Check(status, error); }
-                    catch { return; }
-                }
-                if (done != 0) return;
-                await Task.Delay(10).ConfigureAwait(false);
-            }
-        }
-        catch { }
-    }
-
-    public string AnnotationsJson(string requestJson)
-        => RequestJson(Native.AnnotationsJson, requestJson);
-
     public string QueryQualityAnnotationsJson(string filterJson)
         => RequestJson(Native.QueryQualityAnnotationsJson, filterJson);
 
     public string QueryQualityOverviewJson(string filterJson)
         => RequestJson(Native.QueryQualityOverviewJson, filterJson);
-
-    public string QualityScoreJson(string filterJson)
-        => RequestJson(Native.QualityScoreJson, filterJson);
 
     public string AddQualityAnnotationJson(string annotationJson)
         => RequestJson(Native.AddQualityAnnotationJson, annotationJson);
@@ -532,20 +477,6 @@ public sealed class Storage : IDisposable
         [DllImport(Library, EntryPoint = "eegdb_storage_query_study_signal_snapshot_cancel", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int CancelSignalSnapshot(ulong handle, ulong jobId, out IntPtr error);
 
-        [DllImport(Library, EntryPoint = "eegdb_storage_scan_quality_json", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int ScanQualityJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
-            [MarshalAs(UnmanagedType.LPUTF8Str)] string optionsJson, out IntPtr result, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_scan_quality_start", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int ScanQualityStart(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
-            [MarshalAs(UnmanagedType.LPUTF8Str)] string optionsJson, out ulong jobId, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_scan_quality_poll", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int ScanQualityPoll(ulong handle, ulong jobId, out IntPtr result, out int done, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_cancel_quality_scan", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int CancelQualityScan(ulong handle, ulong jobId, out IntPtr error);
-
         [DllImport(Library, EntryPoint = "eegdb_storage_annotations_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int AnnotationsJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson,
             out IntPtr result, out IntPtr error);
@@ -560,10 +491,6 @@ public sealed class Storage : IDisposable
 
         [DllImport(Library, EntryPoint = "eegdb_storage_quality_summaries_json", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int QualitySummariesJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string studyId,
-            out IntPtr result, out IntPtr error);
-
-        [DllImport(Library, EntryPoint = "eegdb_storage_quality_score_json", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int QualityScoreJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string filterJson,
             out IntPtr result, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_add_quality_annotation_json", CallingConvention = CallingConvention.Cdecl)]

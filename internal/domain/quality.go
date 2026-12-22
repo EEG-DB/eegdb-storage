@@ -85,30 +85,3 @@ type QualitySummary struct {
 	AlgorithmVersion    string    `json:"algorithm_version,omitempty"`
 	UpdatedAt           time.Time `json:"updated_at,omitempty"`
 }
-
-// QualityScore is a computed quality view for a study, channel, or range.
-type QualityScore struct {
-	StudyID              string             `json:"study_id"`
-	ChannelID            *uint16            `json:"channel_id,omitempty"`
-	StartIndex           uint64             `json:"start_index,omitempty"`
-	EndIndex             uint64             `json:"end_index,omitempty"`
-	Score                float64            `json:"score"`
-	Grade                string             `json:"grade"`
-	AnnotationCount      int                `json:"annotation_count"`
-	BadSampleRatio       float64            `json:"bad_sample_ratio"`
-	UnusableSampleRatio  float64            `json:"unusable_sample_ratio"`
-	ArtifactOverlapRatio float64            `json:"artifact_overlap_ratio"`
-	IssueBreakdown       map[string]float64 `json:"issue_breakdown,omitempty"`
-	DominantIssues       []string           `json:"dominant_issues,omitempty"`
-}
-
-// QualityScanReport summarizes a detector run.
-type QualityScanReport struct {
-	StudyID          string              `json:"study_id"`
-	Algorithm        string              `json:"algorithm"`
-	AlgorithmVersion string              `json:"algorithm_version"`
-	DetectorOptions  interface{}         `json:"detector_options,omitempty"`
-	ScannedChannels  int                 `json:"scanned_channels"`
-	Annotations      []QualityAnnotation `json:"annotations"`
-	Summaries        []QualitySummary    `json:"summaries,omitempty"`
-}

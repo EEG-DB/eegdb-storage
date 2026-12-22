@@ -29,7 +29,7 @@ func (s *Store) AddQualityAnnotation(ctx context.Context, annotation domain.Qual
 		if err != nil {
 			return err
 		}
-		return refreshQualityTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
+		return rebuildQualitySummariesTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
 	})
 	if err != nil {
 		return domain.QualityAnnotation{}, err
@@ -71,7 +71,7 @@ func (s *Store) UpdateQualityAnnotation(ctx context.Context, annotation domain.Q
 		if count == 0 {
 			return errdefs.NotFound("quality annotation", fmt.Sprint(annotation.ID))
 		}
-		return refreshQualityTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
+		return rebuildQualitySummariesTx(ctx, tx, annotation.StudyID, annotation.Algorithm, annotation.AlgorithmVersion)
 	})
 	return annotation, err
 }
@@ -92,7 +92,7 @@ func (s *Store) DeleteQualityAnnotation(ctx context.Context, studyID string, ann
 		if count == 0 {
 			return errdefs.NotFound("quality annotation", fmt.Sprint(annotationID))
 		}
-		return refreshQualityTx(ctx, tx, studyID, "", "")
+		return rebuildQualitySummariesTx(ctx, tx, studyID, "", "")
 	})
 }
 

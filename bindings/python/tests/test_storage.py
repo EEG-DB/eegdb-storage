@@ -11,15 +11,15 @@ from eegdb_storage import EDBFile, Storage
 class StorageTest(unittest.TestCase):
     def test_public_api_surface_is_accounted_for(self):
         expected_storage = {
-            "close", "create_study",
+            "close", "create_study", "read_array", "write_array",
             "update_study", "delete_study", "get_study", "signal_coverage", "transfer_token", "list_studies",
             "create_annotation_set", "list_annotation_sets", "update_annotation_set",
             "delete_annotation_set", "add_annotation", "batch_add_annotations",
             "update_annotation", "delete_annotation", "query_annotations",
             "save_annotation_revision", "get_annotation_revision", "annotation_history", "restore_annotation_revision",
             "append_events", "query_events", "query_study_signal_snapshot",
-            "scan_quality", "query_quality_annotations", "query_quality_overview",
-            "quality_summaries", "quality_score", "add_quality_annotation",
+            "query_quality_annotations", "query_quality_overview",
+            "quality_summaries", "add_quality_annotation",
             "update_quality_annotation", "delete_quality_annotation",
             "write_int16_chunks", "write_int24_chunks", "write_float32_chunks",
             "write_float64_chunks", "write_int64_chunks", "read_int16_chunks",
@@ -169,8 +169,6 @@ class StorageTest(unittest.TestCase):
                 self.assertEqual(len(store.query_quality_annotations(quality_filter)), 1)
                 self.assertEqual(len(store.query_quality_overview(quality_filter)["annotations"]), 1)
                 self.assertTrue(store.quality_summaries("public-api"))
-                self.assertEqual(store.quality_score(quality_filter)["study_id"], "public-api")
-                self.assertEqual(store.scan_quality("public-api")["study_id"], "public-api")
                 self.assertTrue(store.check_integrity()["ok"])
                 store.delete_quality_annotation("public-api", annotation["id"])
                 self.assertEqual(store.query_quality_annotations(quality_filter), [])

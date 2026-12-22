@@ -2,9 +2,6 @@ package db
 
 import (
 	"context"
-	"fmt"
-
-	"github.com/EEG-DB/eegdb-storage/internal/query"
 )
 
 func (db *Database) QueryChannelFloat32Range(ctx context.Context, studyID string, channelID uint16, startTime, endTime int64) ([]float32, error) {
@@ -67,38 +64,6 @@ func (db *Database) QueryChannelInt64ByIndex(ctx context.Context, studyID string
 		return nil, err
 	}
 	return db.signalReads.queryMergedInt64(ctx, studyID, channelID, startIndex, endIndex)
-}
-
-// QueryChannelDownsample returns downsampled int16 channel data.
-func (db *Database) QueryChannelDownsample(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64, factor int, method string) ([]int16, float64, error) {
-	if factor < 1 {
-		return nil, 0, fmt.Errorf("downsample factor must be positive")
-	}
-	spans, err := db.QueryChannelSpansByIndex(ctx, studyID, channelID, startIndex, endIndex)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(spans) > 1 || len(spans) == 1 && spans[0].StartIndex != startIndex {
-		return nil, 0, fmt.Errorf("cannot downsample across missing samples")
-	}
-	var samples []int16
-	if len(spans) > 0 {
-		samples = spans[0].Values
-	}
-	out, err := query.DownsampleInt16(samples, factor, method)
-	if err != nil {
-		return nil, 0, err
-	}
-	channel, err := db.store.GetChannelDefinition(ctx, studyID, channelID)
-	if err != nil {
-		return nil, 0, err
-	}
-	rate := channel.SampleRate
-	if rate <= 0 {
-		rate = 512
-	}
-	effective := rate / float64(factor)
-	return out, effective, nil
 }
 
 // AppendEvents merges events into study metadata.

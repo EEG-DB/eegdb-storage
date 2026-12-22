@@ -62,6 +62,5 @@ type ChannelResult struct {
 	SampleCount int                 `json:"sample_count"`
 	DataType    string              `json:"data_type"`
 	Unit        string              `json:"unit,omitempty"`
-	References  []uint16            `json:"references,omitempty"`
 	Samples     SampleValues        `json:"samples"`
 }

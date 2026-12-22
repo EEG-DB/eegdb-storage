@@ -269,36 +269,8 @@ type QueryEventsFilter struct {
 	Source     string
 }
 
-// EventSourceFromQuality identifies artifact events mirrored from quality scans.
+// EventSourceFromQuality identifies historical artifact events from earlier releases.
 const EventSourceFromQuality = "quality_detector"
-
-// Trial groups all events that share a trial_id into an experiment trial view.
-type Trial struct {
-	TrialID        string            `json:"trial_id"`
-	StartUS        int64             `json:"start_us"`
-	EndUS          int64             `json:"end_us"`
-	Stimulus       *Event            `json:"stimulus,omitempty"`
-	Response       *Event            `json:"response,omitempty"`
-	Markers        []Event           `json:"markers,omitempty"`
-	Artifacts      []Event           `json:"artifacts,omitempty"`
-	Events         []Event           `json:"events"`
-	ReactionTimeUS *int64            `json:"reaction_time_us,omitempty"`
-	Correct        *bool             `json:"correct,omitempty"`
-	Condition      string            `json:"condition,omitempty"`
-	Attributes     map[string]string `json:"attributes,omitempty"`
-}
-
-// QueryTrialsFilter filters computed trials.
-type QueryTrialsFilter struct {
-	TrialID      string
-	StartUS      int64
-	EndUS        int64
-	StimulusCode string
-	ResponseCode string
-	Condition    string
-	Correct      *bool
-	HasArtifact  *bool
-}
 
 // Study represents a single EEG recording entity
 type Study struct {

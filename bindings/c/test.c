@@ -74,24 +74,6 @@ static int wait_snapshot(eegdb_storage_client *client, uint64_t job) {
   return fail("snapshot timeout", NULL);
 }
 
-static int wait_quality(eegdb_storage_client *client, uint64_t job) {
-  for (int i = 0; i < 1000; ++i) {
-    char *json = NULL, *error = NULL;
-    int done = 0;
-    if (eegdb_storage_client_scan_quality_poll(
-            client, job, &json, &done, &error) != EEGDB_STORAGE_OK)
-      return fail("poll quality", error);
-    if (done) {
-      int bad = json == NULL || strstr(json, "study_id") == NULL;
-      eegdb_storage_client_free(json);
-      return bad ? fail("quality result", NULL) : 0;
-    }
-    eegdb_storage_client_free(json);
-    pause_poll();
-  }
-  return fail("quality timeout", NULL);
-}
-
 static int wait_integrity(eegdb_storage_client *client, uint64_t job) {
   for (int i = 0; i < 1000; ++i) {
     char *json = NULL, *error = NULL;
@@ -303,18 +285,6 @@ int main(int argc, char **argv) {
                                                         &error);
   if (expect_error(status, &error, "cancel missing snapshot") != 0) return 1;
 
-  CHECK(eegdb_storage_client_scan_quality_json(client, "c-api", "{}", &json,
-                                                &error),
-        "sync quality");
-  if (strstr(json, "study_id") == NULL) return fail("quality JSON", NULL);
-  eegdb_storage_client_free(json);
-  CHECK(eegdb_storage_client_scan_quality_start(client, "c-api", "{}", &job,
-                                                 &error),
-        "start quality");
-  if (wait_quality(client, job) != 0) return 1;
-  status = eegdb_storage_client_cancel_quality_scan(client, UINT64_MAX, &error);
-  if (expect_error(status, &error, "cancel missing quality") != 0) return 1;
-
   CHECK(eegdb_storage_client_annotations_json(client,
         "{\"op\":\"create_set\",\"study_id\":\"c-api\",\"info\":{\"name\":\"Research\"},\"labels\":[]}",
         &json, &error), "create annotation set");
@@ -351,11 +321,6 @@ int main(int argc, char **argv) {
   CHECK(eegdb_storage_client_quality_summaries_json(client, "c-api", &json,
                                                      &error),
         "quality summaries");
-  eegdb_storage_client_free(json);
-  CHECK(eegdb_storage_client_quality_score_json(
-            client, "{\"study_id\":\"c-api\"}", &json, &error),
-        "quality score");
-  if (strstr(json, "score") == NULL) return fail("quality score JSON", NULL);
   eegdb_storage_client_free(json);
   CHECK(eegdb_storage_client_delete_quality_annotation(
             client, "c-api", annotation_id, &error),

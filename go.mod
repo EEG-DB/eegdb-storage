@@ -7,7 +7,6 @@ require (
 	github.com/bwmarrin/snowflake v0.3.0
 	github.com/eegdb/go-edflib v0.1.0
 	github.com/stretchr/testify v1.11.1
-	gonum.org/v1/gonum v0.16.0
 	modernc.org/sqlite v1.46.1
 )
 

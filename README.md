@@ -83,9 +83,9 @@ func main() {
 }
 ```
 
-索引区间使用 `[start, end)`。同一目录应由一个进程持有，使用后关闭 `Store`。公共 API 还包含事件、质量分析、完整性检查和备份。
+索引区间使用 `[start, end)`。同一目录应由一个进程持有，使用后关闭 `Store`。公共 API 还包含事件、质量标注、完整性检查和备份。
 
-Index ranges use `[start, end)`. A database directory should be held by one process at a time. Close `Store` when finished. The public API also covers events, quality analysis, integrity checks, and backup.
+Index ranges use `[start, end)`. A database directory should be held by one process at a time. Close `Store` when finished. The public API also covers events, quality annotations, integrity checks, and backup.
 
 ### 批量读取 / Batch reads
 
@@ -132,7 +132,7 @@ Go Store API / bindings/native（C ABI）
     ├── internal/meta（SQLite 元数据和事务）
     ├── internal/engine（WAL、MemTable、恢复）
     ├── internal/sstable（.edb 文件、块和索引）
-    ├── internal/query、quality（查询和质量分析）
+    ├── internal/query（查询结果类型）
     └── internal/coldstorage、maintenance（冷存储和检查）
 ```
 
@@ -167,7 +167,7 @@ The SQLite table saves Study, Properties, Channels, Events, SSTable referencing,
 1. **打开与恢复：** `storage.Open` 调用 `internal/db.Open`，打开 `meta/`、`wal/`、`sstables/`，加载元数据并恢复 WAL。<br>**Opens and recovers:** `storage.Open` Call `internal/db.Open`, open `meta/`, `wal/`, `sstables/`, loads metadata and restores WAL.
 2. **写入：** `CreateStudy` 保存 Study 和通道；`WriteContinuousBatch` 写入 WAL 与 MemTable；`Flush` 构建 `.edb`，发布文件引用和写入水位，再推进 WAL checkpoint。<br>**writes:** `CreateStudy` Saves Study and Channels; `WriteContinuousBatch` Writes WAL and Memtable; `Flush` Builds `.edb` by publishing documents referencing and writing water levels to advance the Wall checkpoint.
 3. **读取：** 查询使用 SQLite 中的文件引用定位 SSTable，结合活跃 MemTable，按索引读取并解码相关数据块。<br>**Reads:** query uses SSTable, a file reference in SQLite, to read and decode relevant data blocks by index, in conjunction with active Memtable.
-4. **维护：** compaction 合并层级文件；删除和保留策略先变更元数据，再由 GC 清理文件。导出和质量分析分别由对应内部包处理。<br>**maintenance:** integration level files; removal and retention policies change metadata before GC clears the file. Export and quality analysis are processed by corresponding in-house packages, respectively.
+4. **维护：** compaction 合并层级文件；删除和保留策略先变更元数据，再由 GC 清理文件。导出和质量标注分别由对应内部包处理。<br>**maintenance:** integration level files; removal and retention policies change metadata before GC clears the file. Export and quality annotations are processed by corresponding in-house packages, respectively.
 
 并发和读取可见性见 [docs/CONCURRENCY.md](docs/CONCURRENCY.md)。构建语言绑定可运行 `./scripts/build_c_sdk.sh` 或 `./scripts/build_python_wheel.sh`。
 

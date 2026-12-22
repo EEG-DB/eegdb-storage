@@ -9,9 +9,9 @@ static void AssertPublicApiSurface()
         "CreateStudyJson",
         "UpdateStudyJson", "DeleteStudy",
         "GetStudyJson", "ListStudiesJson", "AppendEventsJson", "QueryEventsJson", "AnnotationsJson",
-        "QueryStudySignalSnapshotJson", "QueryStudySignalSnapshotAsync", "ScanQualityJson",
-        "ScanQualityAsync", "QueryQualityAnnotationsJson", "QueryQualityOverviewJson",
-        "QualityScoreJson", "AddQualityAnnotationJson", "UpdateQualityAnnotationJson",
+        "QueryStudySignalSnapshotJson", "QueryStudySignalSnapshotAsync",
+        "QueryQualityAnnotationsJson", "QueryQualityOverviewJson",
+        "AddQualityAnnotationJson", "UpdateQualityAnnotationJson",
         "DeleteQualityAnnotation", "QualitySummariesJson", "WriteInt16", "WriteFloat32",
         "WriteInt24", "WriteFloat64", "WriteInt64", "ReadInt16", "ReadFloat32", "ReadInt24",
         "ReadFloat64", "ReadInt64", "Flush", "CheckIntegrityJson", "CheckIntegrityAsync",
@@ -107,9 +107,6 @@ try
         if (!storage.QueryQualityAnnotationsJson(qualityFilter).Contains("flatline") ||
             !storage.QueryQualityOverviewJson(qualityFilter).Contains("summaries") ||
             !storage.QualitySummariesJson("csharp-smoke").Contains("csharp-smoke") ||
-            !storage.QualityScoreJson(qualityFilter).Contains("score") ||
-            !storage.ScanQualityJson("csharp-smoke").Contains("scanned_channels") ||
-            !storage.ScanQualityAsync("csharp-smoke").GetAwaiter().GetResult().Contains("scanned_channels") ||
             !storage.CheckIntegrityJson().Contains("\"ok\":true") ||
             !storage.CheckIntegrityAsync().GetAwaiter().GetResult().Contains("\"ok\":true"))
             throw new Exception("C# quality or integrity API mismatch");

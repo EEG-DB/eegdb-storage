@@ -42,27 +42,6 @@ func TestChunkIteratorWindows(t *testing.T) {
 	assert.Equal(t, []int16{0, 1, 2, 3}, chunks[0].Samples)
 }
 
-func TestQueryChannelRereferenceByIndex(t *testing.T) {
-	db := openTestDB(t)
-	study := mustCreateStudy(t, db, &domain.Study{
-		Channels: []domain.ChannelDef{
-			{ChannelID: 0, Label: "F3", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 512, PhysicalMin: -32768, PhysicalMax: 32767, Unit: "uV"},
-			{ChannelID: 1, Label: "M1", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 512, PhysicalMin: -32768, PhysicalMax: 32767, Unit: "uV"},
-			{ChannelID: 2, Label: "M2", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 512, PhysicalMin: -32768, PhysicalMax: 32767, Unit: "uV"},
-		},
-	})
-	require.NoError(t, db.WriteSample(context.Background(), study.StudyID, 0, 0, 100))
-	require.NoError(t, db.WriteSample(context.Background(), study.StudyID, 1, 0, 20))
-	require.NoError(t, db.WriteSample(context.Background(), study.StudyID, 2, 0, 40))
-	require.NoError(t, db.FlushMemTable(context.Background(), study.StudyID))
-
-	got, unit, err := db.QueryChannelRereferenceByIndex(context.Background(), study.StudyID, 0, []uint16{1, 2}, 0, 1)
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, "uV", unit)
-	assert.InDelta(t, 70, got[0], 0.01)
-}
-
 func TestPhysicalConversion(t *testing.T) {
 	phys := domain.Int16SamplesToPhysical([]int16{0}, -500, 500)
 	assert.InDelta(t, 0, phys[0], 0.01)
@@ -129,23 +108,4 @@ func TestRetentionPolicy(t *testing.T) {
 	data, err := os.ReadFile(auditPath)
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "retention_delete")
-}
-
-func TestRereferenceSparseIntersection(t *testing.T) {
-	db := openTestDB(t)
-	ctx := context.Background()
-	ch := domain.ChannelDef{SampleRate: 10, DataType: domain.DataTypeADC_RAW_INT16, PhysicalMin: -32768, PhysicalMax: 32767, Unit: "uV"}
-	ref := ch
-	ref.ChannelID = 1
-	id := mustCreateStudy(t, db, &domain.Study{Channels: []domain.ChannelDef{ch, ref}}).StudyID
-	_, err := db.WriteSampleBatch(ctx, id, 0, []uint64{0, 1, 2, 3}, []int16{10, 20, 30, 40})
-	require.NoError(t, err)
-	_, err = db.WriteSampleBatch(ctx, id, 1, []uint64{0, 2, 3}, []int16{1, 3, 4})
-	require.NoError(t, err)
-	got, _, err := db.QueryChannelRereferenceByIndex(ctx, id, 0, []uint16{1}, 0, 4)
-	require.NoError(t, err)
-	require.Equal(t, []float64{9, 27, 36}, got)
-	ref.SampleRate = 9
-	_, _, err = ch.Rereference([]domain.ChannelDef{ref}, nil, 0)
-	require.Error(t, err)
 }

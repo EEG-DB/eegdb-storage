@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/EEG-DB/eegdb-storage/internal/quality"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,10 +17,10 @@ func TestQualityReviewPreservesRecordingOrigin(t *testing.T) {
 	id := st.StudyID
 	_, err := d.WriteContinuousBatch(ctx, id, 0, 512, domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: make([]int16, 128)})
 	require.NoError(t, err)
-	opts := quality.DefaultDetectorOptions()
-	opts.WindowSamples = 128
-	opts.FlatlineMinSamples = 64
-	_, err = d.Quality().ScanQuality(ctx, id, opts)
+	cid := uint16(0)
+	// Earlier releases wrote these events. They remain historical records.
+	require.NoError(t, d.Events().AppendEvents(ctx, id, []domain.Event{{Onset: origin.UnixMicro() + 4_000_000, Duration: 1000000, Type: domain.EventTypeArtifact, Code: "flatline", Source: domain.EventSourceFromQuality}}))
+	_, err = d.Quality().AddQualityAnnotation(ctx, domain.QualityAnnotation{StudyID: id, Source: domain.QualitySourceAuto, ChannelID: &cid, StartIndex: 512, EndIndex: 640, StartTimeUS: 4000000, EndTimeUS: 5000000, Type: domain.QualityTypeFlatline, Severity: domain.QualitySeverityBad, Confidence: 1})
 	require.NoError(t, err)
 	show := func() (string, int64) {
 		events, err := d.Events().QueryEvents(ctx, id, domain.QueryEventsFilter{Type: domain.EventTypeArtifact})
@@ -44,6 +43,8 @@ func TestQualityReviewPreservesRecordingOrigin(t *testing.T) {
 	deleted, err := d.TransferToken(ctx, id)
 	require.NoError(t, err)
 	require.NotEqual(t, after, deleted)
+	_, tsDeleted := show()
+	require.Equal(t, tsBefore, tsDeleted)
 	require.Equal(t, origin.UnixMicro()+4_000_000, tsBefore)
 	require.Equal(t, tsBefore, tsAfter)
 }

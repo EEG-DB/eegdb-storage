@@ -173,31 +173,6 @@ func TestFloat32BatchPersistsAfterReopen(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
-func TestQueryChannelDownsample(t *testing.T) {
-	db := openTestDB(t)
-	study := mustCreateStudy(t, db, &domain.Study{
-		Channels: []domain.ChannelDef{
-			{ChannelID: 0, Label: "F3", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 512},
-		},
-	})
-
-	samples := make([]int16, 5120)
-	for i := range samples {
-		samples[i] = int16(i % 256)
-	}
-	indices := make([]uint64, len(samples))
-	for i := range indices {
-		indices[i] = uint64(i)
-	}
-	_, err := db.WriteSampleBatch(context.Background(), study.StudyID, 0, indices, samples)
-	require.NoError(t, err)
-
-	got, rate, err := db.QueryChannelDownsample(context.Background(), study.StudyID, 0, 0, 5120, 8, "mean")
-	require.NoError(t, err)
-	assert.Equal(t, 640, len(got))
-	assert.InDelta(t, 64.0, rate, 0.01)
-}
-
 func TestQueryEventsFilter(t *testing.T) {
 	db := openTestDB(t)
 	study := mustCreateStudy(t, db, &domain.Study{})

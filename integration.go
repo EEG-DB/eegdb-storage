@@ -10,7 +10,6 @@ import (
 	"github.com/EEG-DB/eegdb-storage/internal/idgen"
 	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/EEG-DB/eegdb-storage/internal/maintenance"
-	"github.com/EEG-DB/eegdb-storage/internal/quality"
 	"github.com/EEG-DB/eegdb-storage/internal/query"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 )
@@ -19,8 +18,6 @@ import (
 type (
 	SampleValues          = query.SampleValues
 	ChannelResult         = query.ChannelResult
-	PSDResult             = query.PSDResult
-	FrequencyBand         = query.Band
 	IntegrityCheckOptions = maintenance.CheckOptions
 	IntegrityCheckIssue   = maintenance.CheckIssue
 	SSTableReader         = sstable.Reader
@@ -34,33 +31,26 @@ type (
 )
 
 const (
-	AuditActionCreateStudy        = coreaudit.ActionCreateStudy
-	AuditActionUpdateStudy        = coreaudit.ActionUpdateStudy
-	AuditActionDeleteStudy        = coreaudit.ActionDeleteStudy
-	AuditActionListStudies        = coreaudit.ActionListStudies
-	AuditActionGetStudy           = coreaudit.ActionGetStudy
-	AuditActionSearchStudies      = coreaudit.ActionSearchStudies
-	AuditActionQueryChannel       = coreaudit.ActionQueryChannel
-	AuditActionQueryChannels      = coreaudit.ActionQueryChannels
-	AuditActionQueryEvents        = coreaudit.ActionQueryEvents
-	AuditActionWriteEvents        = coreaudit.ActionWriteEvents
-	AuditActionReplaceEvents      = coreaudit.ActionReplaceEvents
-	AuditActionWriteSamples       = coreaudit.ActionWriteSamples
-	AuditActionFlushStudy         = coreaudit.ActionFlushStudy
-	AuditActionCompactStudy       = coreaudit.ActionCompactStudy
-	AuditActionQueryTrials        = coreaudit.ActionQueryTrials
-	AuditActionQueryEpochs        = coreaudit.ActionQueryEpochs
-	AuditActionQueryERP           = coreaudit.ActionQueryERP
-	AuditActionQueryPSD           = coreaudit.ActionQueryPSD
-	AuditActionQueryQuality       = coreaudit.ActionQueryQuality
-	AuditActionQueryQualityScore  = coreaudit.ActionQueryQualityScore
-	AuditActionQueryQualityScores = coreaudit.ActionQueryQualityScores
-	AuditActionExportArrow        = coreaudit.ActionExportArrow
-	AuditActionAddQuality         = coreaudit.ActionAddQuality
-	AuditActionUpdateQuality      = coreaudit.ActionUpdateQuality
-	AuditActionDeleteQuality      = coreaudit.ActionDeleteQuality
-	AuditActionScanQuality        = coreaudit.ActionScanQuality
-	AuditActionRetentionDelete    = coreaudit.ActionRetentionDelete
+	AuditActionCreateStudy     = coreaudit.ActionCreateStudy
+	AuditActionUpdateStudy     = coreaudit.ActionUpdateStudy
+	AuditActionDeleteStudy     = coreaudit.ActionDeleteStudy
+	AuditActionListStudies     = coreaudit.ActionListStudies
+	AuditActionGetStudy        = coreaudit.ActionGetStudy
+	AuditActionSearchStudies   = coreaudit.ActionSearchStudies
+	AuditActionQueryChannel    = coreaudit.ActionQueryChannel
+	AuditActionQueryChannels   = coreaudit.ActionQueryChannels
+	AuditActionQueryEvents     = coreaudit.ActionQueryEvents
+	AuditActionWriteEvents     = coreaudit.ActionWriteEvents
+	AuditActionReplaceEvents   = coreaudit.ActionReplaceEvents
+	AuditActionWriteSamples    = coreaudit.ActionWriteSamples
+	AuditActionFlushStudy      = coreaudit.ActionFlushStudy
+	AuditActionCompactStudy    = coreaudit.ActionCompactStudy
+	AuditActionQueryQuality    = coreaudit.ActionQueryQuality
+	AuditActionExportArrow     = coreaudit.ActionExportArrow
+	AuditActionAddQuality      = coreaudit.ActionAddQuality
+	AuditActionUpdateQuality   = coreaudit.ActionUpdateQuality
+	AuditActionDeleteQuality   = coreaudit.ActionDeleteQuality
+	AuditActionRetentionDelete = coreaudit.ActionRetentionDelete
 )
 
 var (
@@ -72,24 +62,17 @@ var (
 	ErrLimitExceeded   = errdefs.ErrLimitExceeded
 )
 
-func NotFound(resource, id string) error          { return errdefs.NotFound(resource, id) }
-func AlreadyExists(resource, id string) error     { return errdefs.AlreadyExists(resource, id) }
-func InvalidArgument(message string) error        { return errdefs.InvalidArgument(message) }
-func Conflict(message string) error               { return errdefs.Conflict(message) }
-func Busy(message string) error                   { return errdefs.Busy(message) }
-func LimitExceeded(message string) error          { return errdefs.LimitExceeded(message) }
-func Int16Values(values []int16) SampleValues     { return query.Int16Values(values) }
-func Int24Values(values []int32) SampleValues     { return query.Int24Values(values) }
-func Float32Values(values []float32) SampleValues { return query.Float32Values(values) }
-func Float64Values(values []float64) SampleValues { return query.Float64Values(values) }
-func Int64Values(values []int64) SampleValues     { return query.Int64Values(values) }
-func WelchPSD(samples []float64, rate, window, overlap, fmin, fmax float64) (PSDResult, error) {
-	return query.WelchPSD(samples, rate, window, overlap, fmin, fmax)
-}
-func DownsampleInt16(samples []int16, factor int, method string) ([]int16, error) {
-	return query.DownsampleInt16(samples, factor, method)
-}
-func DefaultQualityDetectorOptions() QualityDetectorOptions { return quality.DefaultDetectorOptions() }
+func NotFound(resource, id string) error                    { return errdefs.NotFound(resource, id) }
+func AlreadyExists(resource, id string) error               { return errdefs.AlreadyExists(resource, id) }
+func InvalidArgument(message string) error                  { return errdefs.InvalidArgument(message) }
+func Conflict(message string) error                         { return errdefs.Conflict(message) }
+func Busy(message string) error                             { return errdefs.Busy(message) }
+func LimitExceeded(message string) error                    { return errdefs.LimitExceeded(message) }
+func Int16Values(values []int16) SampleValues               { return query.Int16Values(values) }
+func Int24Values(values []int32) SampleValues               { return query.Int24Values(values) }
+func Float32Values(values []float32) SampleValues           { return query.Float32Values(values) }
+func Float64Values(values []float64) SampleValues           { return query.Float64Values(values) }
+func Int64Values(values []int64) SampleValues               { return query.Int64Values(values) }
 func OpenSSTableReader(path string) (*SSTableReader, error) { return sstable.NewReader(path) }
 func InitStudyIDGenerator(nodeID int64) error               { return idgen.InitIDGenerator(nodeID) }
 

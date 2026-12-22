@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
@@ -69,68 +68,6 @@ func (it *ChunkIterator) Next(ctx context.Context) (Chunk, bool, error) {
 	start := it.nextIndex
 	it.nextIndex += uint64(it.stride)
 	return Chunk{StartIndex: start, Samples: samples}, true, nil
-}
-
-// QueryChannelRereferenceByIndex returns target channel physical values after
-// subtracting the average physical value of one or more reference channels.
-func (db *Database) QueryChannelRereferenceByIndex(ctx context.Context, studyID string, channelID uint16, referenceIDs []uint16, startIndex, endIndex uint64) ([]float64, string, error) {
-	if len(referenceIDs) == 0 {
-		return nil, "", errdefs.InvalidArgument("at least one reference channel is required")
-	}
-	study, err := db.GetStudyMetadata(ctx, studyID)
-	if err != nil {
-		return nil, "", err
-	}
-	targetDef, ok := findChannelDef(study.Channels, channelID)
-	if !ok {
-		return nil, "", errdefs.NotFound("channel", fmt.Sprintf("%s/%d", studyID, channelID))
-	}
-	if targetDef.DataType != domain.DataTypeADC_RAW_INT16 {
-		return nil, "", errdefs.InvalidArgument(fmt.Sprintf("rereference requires int16 channel %d", channelID))
-	}
-
-	span := domain.IndexRange{Start: startIndex, End: endIndex}
-	ranges := map[uint16]domain.IndexRange{channelID: span}
-	refs := make([]domain.ChannelDef, 0, len(referenceIDs))
-	for _, id := range referenceIDs {
-		ch, ok := findChannelDef(study.Channels, id)
-		if !ok {
-			return nil, "", errdefs.NotFound("reference channel", fmt.Sprintf("%s/%d", studyID, id))
-		}
-		ranges[id] = span
-		refs = append(refs, ch)
-	}
-	batches, err := db.QueryChannelsByIndex(ctx, studyID, ranges)
-	if err != nil {
-		return nil, "", err
-	}
-	out, _, err := targetDef.Rereference(refs, batches, startIndex)
-	if err != nil {
-		return nil, "", errdefs.InvalidArgument(err.Error())
-	}
-	unit := targetDef.Unit
-	if unit == "" {
-		unit = "uV"
-	}
-	return out, unit, nil
-}
-
-// QueryChannelRereferenceRange reads a time range in microseconds and applies
-// query-time re-referencing.
-func (db *Database) QueryChannelRereferenceRange(ctx context.Context, studyID string, channelID uint16, referenceIDs []uint16, startTime, endTime int64) ([]float64, string, error) {
-	study, err := db.GetStudyMetadata(ctx, studyID)
-	if err != nil {
-		return nil, "", err
-	}
-	targetDef, ok := findChannelDef(study.Channels, channelID)
-	if !ok {
-		return nil, "", errdefs.NotFound("channel", fmt.Sprintf("%s/%d", studyID, channelID))
-	}
-	startIndex, endIndex, err := targetDef.TimeRange(startTime, endTime)
-	if err != nil {
-		return nil, "", err
-	}
-	return db.QueryChannelRereferenceByIndex(ctx, studyID, channelID, referenceIDs, startIndex, endIndex)
 }
 
 func findChannelDef(channels []domain.ChannelDef, channelID uint16) (domain.ChannelDef, bool) {

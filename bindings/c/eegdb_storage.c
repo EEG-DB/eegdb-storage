@@ -203,52 +203,6 @@ int eegdb_storage_client_cancel_signal_snapshot(eegdb_storage_client *client,
                                                            job_id, error);
 }
 
-int eegdb_storage_client_scan_quality_json(eegdb_storage_client *client,
-                                           const char *study_id,
-                                           const char *options_json,
-                                           char **json, char **error) {
-  if (json != NULL) *json = NULL;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (study_id == NULL || json == NULL)
-    return invalid_argument(error, "study ID and JSON output are required");
-  return eegdb_storage_scan_quality_json(client->handle, (char *)study_id,
-                                         (char *)options_json, json, error);
-}
-
-int eegdb_storage_client_scan_quality_start(eegdb_storage_client *client,
-                                            const char *study_id,
-                                            const char *options_json,
-                                            uint64_t *job_id, char **error) {
-  if (job_id != NULL) *job_id = 0;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (study_id == NULL || job_id == NULL)
-    return invalid_argument(error, "study ID and job output are required");
-  return eegdb_storage_scan_quality_start(client->handle, (char *)study_id,
-                                           (char *)options_json, job_id, error);
-}
-
-int eegdb_storage_client_scan_quality_poll(eegdb_storage_client *client,
-                                           uint64_t job_id, char **result_json,
-                                           int *done, char **error) {
-  if (result_json != NULL) *result_json = NULL;
-  if (done != NULL) *done = 0;
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  if (result_json == NULL || done == NULL)
-    return invalid_argument(error, "result and completion outputs are required");
-  return eegdb_storage_scan_quality_poll(client->handle, job_id, result_json,
-                                          done, error);
-}
-
-int eegdb_storage_client_cancel_quality_scan(eegdb_storage_client *client,
-                                             uint64_t job_id, char **error) {
-  if (error != NULL) *error = NULL;
-  if (require_client(client, error) != 0) return -1;
-  return eegdb_storage_cancel_quality_scan(client->handle, job_id, error);
-}
-
 #define DEFINE_FILTER_JSON_WRAPPER(wrapper, native)                           \
   int wrapper(eegdb_storage_client *client, const char *filter_json,          \
               char **json, char **error) {                                    \
@@ -264,8 +218,6 @@ DEFINE_FILTER_JSON_WRAPPER(eegdb_storage_client_query_quality_annotations_json,
                            eegdb_storage_query_quality_annotations_json)
 DEFINE_FILTER_JSON_WRAPPER(eegdb_storage_client_query_quality_overview_json,
                            eegdb_storage_query_quality_overview_json)
-DEFINE_FILTER_JSON_WRAPPER(eegdb_storage_client_quality_score_json,
-                           eegdb_storage_quality_score_json)
 
 int eegdb_storage_client_quality_summaries_json(eegdb_storage_client *client,
                                                 const char *study_id,

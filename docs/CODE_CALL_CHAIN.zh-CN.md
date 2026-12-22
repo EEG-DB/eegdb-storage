@@ -10,9 +10,9 @@ This is based on the current source code. Only embedded storage, LSM, EDF/EDB, m
 
 ## 项目边界 / Project boundary
 
-`eegdb-storage`是一个可嵌入的存储项目,它拥有本地的EEG数据,元数据,WAL恢复,不可变的EDB片段,收缩,质量分析,维护,备份和冷藏集成.
+`eegdb-storage`是一个可嵌入的存储项目,它拥有本地的EEG数据,元数据,WAL恢复,不可变的EDB片段,收缩,质量标注,维护,备份和冷藏集成.
 
-`eegdb-storage` is an embeddable storage project. It owns local EEG data, metadata, WAL recovery, immutable EDB segments, compaction, quality analysis, maintenance, backup, and cold-storage integration.
+`eegdb-storage` is an embeddable storage project. It owns local EEG data, metadata, WAL recovery, immutable EDB segments, compaction, quality annotations, maintenance, backup, and cold-storage integration.
 
 工程不拥有网络收听器, HTTP 或 TCP 协议, 服务器配置, 访问令牌, 用户认证, 或数据库授权。 这些能力属于 `eegdb` 服务器, 该服务器会消耗此模块 。
 
@@ -261,7 +261,7 @@ The new table is released and retired from service by the same metadata update. 
 
 <a id="11-事件trial-与质量链"></a>
 
-## 11. 事件、Trial 与质量链 / Events, Trial and the Quality Chain
+## 11. 事件和质量标注 / Events and quality annotations
 
 事件链：
 
@@ -275,31 +275,14 @@ AppendEvents
 QueryEvents
   -> 过滤 Study、类型和时间范围
 
-QueryTrials
-  -> 读取事件
-  -> 按 stimulus/response 配对和窗口规则生成 Trial
+AddQualityAnnotation / UpdateQualityAnnotation / DeleteQualityAnnotation
+  -> 保存标注，在同一事务内更新汇总计数
+
+QueryQualityOverview
+  -> 从同一快照读取标注和汇总
 ```
 
-质量链：
-
-Quality chain:
-
-```text
-ScanQuality
-  -> 分窗口读取信号
-  -> quality detector 生成自动 annotation
-  -> 替换当前自动检测结果
-  -> 同步 artifact events
-  -> 更新 quality summaries
-
-QualityScore / QueryQualityOverview
-  -> 读取 annotation + summary
-  -> 按 Study/通道/范围聚合并评分
-```
-
-人工 annotation 通过 Add/Update/Delete 单独维护；自动扫描不会覆盖人工记录。
-
-Manual annotation is maintained separately through Add/Update/Delete; automated scanning does not overwhelm manual records.
+Studio 从原始信号与事件构建 Trial、计算频谱、检测伪迹并评分。Storage 不运行分析任务。历史质量标注和原有伪迹事件分别保存，编辑标注不会重写事件。
 
 <a id="12-完整性备份与恢复"></a>
 
@@ -349,9 +332,9 @@ Time-consuming operation with an arcade job chain:
   -> 触发该 job 的 context cancel
 ```
 
-当前异步覆盖 信号快照、质量扫描和完整性检查。所有绑定最终进入同一 `Store` 实现，不各自复制 LSM 或文件格式逻辑。
+当前异步覆盖 信号快照和完整性检查。所有绑定最终进入同一 `Store` 实现，不各自复制 LSM 或文件格式逻辑。
 
-Current step over signal snapshots, mass scans and completeness checks. All bindings eventually enter the same `Store` and do not copy LSM or file format logic separately.
+Current step over signal snapshots and completeness checks. All bindings eventually enter the same `Store` and do not copy LSM or file format logic separately.
 
 <a id="14-阅读顺序"></a>
 

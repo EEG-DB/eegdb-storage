@@ -23,7 +23,7 @@ var dbLog = logging.L("db")
 // Database is the top-level database handle.
 //
 // Database coordinates the metadata and signal-storage core. Events,
-// quality analysis, maintenance, and process operations are exposed through
+// quality annotations, maintenance, and process operations are exposed through
 // dedicated services.
 type Database struct {
 	dataDir        string
@@ -140,7 +140,7 @@ func Open(opts Options) (result *Database, err error) {
 	db.quality = &Quality{
 		store:          store,
 		operationMu:    &db.opMu,
-		transferTokens: &db.transferTokens, querySpans: db.QueryChannelSpansByIndex,
+		transferTokens: &db.transferTokens,
 	}
 	db.maintenance = &Maintenance{
 		dataDir:                           db.dataDir,

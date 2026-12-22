@@ -29,7 +29,7 @@ func TestCanceledContextStopsLongOperationsBeforeWork(t *testing.T) {
 	_, err = database.Events().QueryEvents(ctx, "missing", domain.QueryEventsFilter{})
 	require.ErrorIs(t, err, context.Canceled)
 
-	_, err = database.Quality().QualityScore(ctx, domain.QueryQualityFilter{})
+	_, err = database.Quality().QueryQualityAnnotations(ctx, domain.QueryQualityFilter{})
 	require.ErrorIs(t, err, context.Canceled)
 
 	err = database.Maintenance().CompactStudy(ctx, "missing")

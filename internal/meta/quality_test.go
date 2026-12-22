@@ -79,36 +79,21 @@ func TestStoreQualityAnnotationsAndSummaries(t *testing.T) {
 	assert.Equal(t, domain.QualityTypeDropout, remaining[0].Type)
 }
 
-func TestReplaceQualityScanRollsBackAnnotationsAndEventsTogether(t *testing.T) {
+func TestQualityWritesDoNotGenerateArtifacts(t *testing.T) {
+	ctx := t.Context()
 	store := openTestStore(t)
 	study := makeTestStudy("quality_atomic")
-	require.NoError(t, store.Create(context.Background(), study))
-	algorithm, version := "detector", "1"
-	oldAnnotation := domain.QualityAnnotation{
-		Type: domain.QualityTypeFlatline, Severity: domain.QualitySeverityBad,
-		StartIndex: 1, EndIndex: 5,
-	}
-	oldAnnotation.StartTimeUS, oldAnnotation.EndTimeUS = 1000, 5000
-	require.NoError(t, store.ReplaceQualityScan(
-		context.Background(), study.StudyID, algorithm, version,
-		[]domain.QualityAnnotation{oldAnnotation},
-	))
-
-	invalidAnnotation := oldAnnotation
-	invalidAnnotation.Type = domain.QualityTypeDropout
-	invalidAnnotation.Metrics = map[string]interface{}{"invalid": func() {}}
-	err := store.ReplaceQualityScan(
-		context.Background(), study.StudyID, algorithm, version,
-		[]domain.QualityAnnotation{invalidAnnotation},
-	)
+	require.NoError(t, store.Create(ctx, study))
+	mark := domain.QualityAnnotation{StudyID: study.StudyID, Source: domain.QualitySourceAuto, Type: domain.QualityTypeFlatline, Severity: domain.QualitySeverityBad, StartIndex: 1, EndIndex: 5, StartTimeUS: 1000, EndTimeUS: 5000}
+	_, err := store.AddQualityAnnotation(ctx, mark)
+	require.NoError(t, err)
+	mark.Metrics = map[string]any{"invalid": func() {}}
+	_, err = store.AddQualityAnnotation(ctx, mark)
 	require.Error(t, err)
-
-	annotations, err := store.QueryQualityAnnotations(context.Background(), domain.QueryQualityFilter{StudyID: study.StudyID})
+	annotations, err := store.QueryQualityAnnotations(ctx, domain.QueryQualityFilter{StudyID: study.StudyID})
 	require.NoError(t, err)
 	require.Len(t, annotations, 1)
-	assert.Equal(t, domain.QualityTypeFlatline, annotations[0].Type)
-	events, err := store.QueryEvents(context.Background(), study.StudyID, domain.QueryEventsFilter{Source: domain.EventSourceFromQuality})
+	events, err := store.QueryEvents(ctx, study.StudyID, domain.QueryEventsFilter{})
 	require.NoError(t, err)
-	require.Len(t, events, 1)
-	assert.Equal(t, oldAnnotation.Type, events[0].Code)
+	require.Empty(t, events)
 }
