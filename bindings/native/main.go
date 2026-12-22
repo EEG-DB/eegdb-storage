@@ -22,9 +22,10 @@ import (
 
 var handles = struct {
 	sync.Mutex
-	next   uint64
-	stores map[uint64]*storage.Store
-}{stores: make(map[uint64]*storage.Store)}
+	next     uint64
+	stores   map[uint64]*storage.Store
+	catalogs map[uint64]*storage.Catalog
+}{catalogs: make(map[uint64]*storage.Catalog), stores: make(map[uint64]*storage.Store)}
 
 var edbHandles = struct {
 	sync.Mutex
@@ -63,6 +64,22 @@ var signalSnapshots = struct {
 func fail(out **C.char, err error) C.int {
 	if out != nil {
 		*out = C.CString(err.Error())
+	}
+	switch {
+	case errors.Is(err, storage.ErrInvalidArgument):
+		return -2
+	case errors.Is(err, storage.ErrNotFound):
+		return -3
+	case errors.Is(err, storage.ErrConflict), errors.Is(err, storage.ErrAlreadyExists), errors.Is(err, storage.ErrStudyChanged):
+		return -4
+	case errors.Is(err, storage.ErrLimitExceeded):
+		return -5
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return -6
+	case errors.Is(err, storage.ErrCatalogUnavailable), errors.Is(err, storage.ErrCatalogMismatch):
+		return -7
+	case errors.Is(err, storage.ErrClosed):
+		return -8
 	}
 	return -1
 }
@@ -225,10 +242,14 @@ func eegdb_storage_open(path *C.char, out *C.uint64_t, errOut **C.char) C.int {
 	if err != nil {
 		return fail(errOut, err)
 	}
+	return registerStore(s, nil, out)
+}
+func registerStore(s *storage.Store, c *storage.Catalog, out *C.uint64_t) C.int {
 	handles.Lock()
 	handles.next++
 	id := handles.next
 	handles.stores[id] = s
+	handles.catalogs[id] = c
 	handles.Unlock()
 	*out = C.uint64_t(id)
 	return 0
@@ -238,6 +259,8 @@ func eegdb_storage_open(path *C.char, out *C.uint64_t, errOut **C.char) C.int {
 func eegdb_storage_close(id C.uint64_t, errOut **C.char) C.int {
 	handles.Lock()
 	s := handles.stores[uint64(id)]
+	c := handles.catalogs[uint64(id)]
+	delete(handles.catalogs, uint64(id))
 	delete(handles.stores, uint64(id))
 	handles.Unlock()
 	if s == nil {
@@ -245,7 +268,11 @@ func eegdb_storage_close(id C.uint64_t, errOut **C.char) C.int {
 	}
 	cancelIntegrityChecksForStore(uint64(id))
 	cancelSignalSnapshotsForStore(uint64(id))
-	if err := s.Close(); err != nil {
+	err := s.Close()
+	if c != nil {
+		err = errors.Join(err, c.Close())
+	}
+	if err != nil {
 		return fail(errOut, err)
 	}
 	return 0

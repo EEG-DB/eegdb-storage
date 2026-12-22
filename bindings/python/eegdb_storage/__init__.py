@@ -10,7 +10,9 @@ import time
 
 
 class StorageError(RuntimeError):
-    pass
+    def __init__(self, message, code=-1):
+        super().__init__(message)
+        self.code = code
 
 
 def _unsigned(value, bits, name):
@@ -20,7 +22,7 @@ def _unsigned(value, bits, name):
 
 
 class Storage:
-    def __init__(self, path, library_path=None):
+    def __init__(self, path, library_path=None, *, catalog=None):
         if os.name == "nt":
             name = "eegdb-storage.dll"
         elif os.uname().sysname == "Darwin":
@@ -37,6 +39,9 @@ class Storage:
         ptr = ctypes.c_void_p
         err = ctypes.POINTER(ptr)
         self._lib.eegdb_storage_open.argtypes = [ctypes.c_char_p, ctypes.POINTER(u64), err]
+        self._lib.eegdb_storage_open_with_catalog.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(u64), err]
+        self._lib.eegdb_storage_research_json.argtypes = [u64, ctypes.c_char_p, err, err]
+        self._lib.eegdb_storage_windows.argtypes = [u64, ctypes.c_char_p, err, err, ctypes.POINTER(size), err]
         self._lib.eegdb_storage_close.argtypes = [u64, err]
         self._lib.eegdb_storage_create_study_json.argtypes = [u64, ctypes.c_char_p, err]
         self._lib.eegdb_storage_update_study_json.argtypes = [u64, ctypes.c_char_p, err]
@@ -76,7 +81,12 @@ class Storage:
             getattr(self._lib, f"eegdb_storage_{function}").restype = ctypes.c_int
         self._handle = u64()
         error = ptr()
-        self._check(self._lib.eegdb_storage_open(os.fsencode(Path(path)), ctypes.byref(self._handle), ctypes.byref(error)), error)
+        args = [os.fsencode(Path(path))]
+        opener = self._lib.eegdb_storage_open
+        if catalog is not None:
+            args.append(os.fsencode(Path(catalog)))
+            opener = self._lib.eegdb_storage_open_with_catalog
+        self._check(opener(*args, ctypes.byref(self._handle), ctypes.byref(error)), error)
 
     def _check(self, result, error):
         if result == 0:
@@ -86,7 +96,7 @@ class Storage:
         finally:
             if error.value:
                 self._lib.eegdb_storage_free(error)
-        raise StorageError(message)
+        raise StorageError(message, result)
 
     def _id(self):
         if not self._handle.value:
@@ -134,6 +144,36 @@ class Storage:
         finally:
             if result.value:
                 self._lib.eegdb_storage_free(result)
+
+    def research(self, op, **fields):
+        """Run a metadata operation. See docs/RESEARCH.md for the request schema."""
+        payload = json.dumps(dict(op=op, **fields), allow_nan=False).encode()
+        return self._json_result(self._lib.eegdb_storage_research_json, payload)
+
+    def read_windows(self, windows, snapshot_id="", *, limit=0, timeout_ms=0):
+        """Return ordered windows with packed samples and explicit coverage spans."""
+        import struct
+        payload = json.dumps(dict(windows=windows, snapshot_id=snapshot_id,
+                                  limit=limit, timeout_ms=timeout_ms)).encode()
+        meta, buf, error = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+        size = ctypes.c_size_t()
+        self._check(self._lib.eegdb_storage_windows(
+            self._id(), payload, ctypes.byref(meta), ctypes.byref(buf),
+            ctypes.byref(size), ctypes.byref(error)), error)
+        try:
+            result = json.loads(ctypes.string_at(meta))
+            data = ctypes.string_at(buf, size.value) if size.value else b""
+            formats = dict(int16="h", int24="i", int64="q", float32="f", float64="d", physical="d")
+            for window in result:
+                for c in window["channels"]:
+                    fmt = formats[c["data_type"]]
+                    c["samples"] = list(struct.unpack_from(
+                        f"<{c['sample_count']}{fmt}", data, c.pop("byte_offset")))
+                    c["spans"] = c["spans"] or []
+            return result
+        finally:
+            self._lib.eegdb_storage_free(meta)
+            self._lib.eegdb_storage_free(buf)
 
     def transfer_token(self, study_id):
         return self._json_result(self._lib.eegdb_storage_transfer_token_json, study_id.encode("utf-8"))

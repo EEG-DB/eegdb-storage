@@ -27,7 +27,7 @@ static int fail(const char *message, char *error) {
   } while (0)
 
 static int expect_error(int status, char **error, const char *message) {
-  if (status != EEGDB_STORAGE_ERROR || *error == NULL)
+  if (status >= 0 || *error == NULL)
     return fail(message, *error);
   eegdb_storage_client_free(*error);
   *error = NULL;
@@ -285,6 +285,19 @@ int main(int argc, char **argv) {
                                                         &error);
   if (expect_error(status, &error, "cancel missing snapshot") != 0) return 1;
 
+  CHECK(eegdb_storage_client_research_json(client,
+      "{\"op\":\"link\",\"study_id\":\"c-api\",\"issuer\":\"site\",\"identifier\":\"1\"}",
+      &json, &error), "link study");
+  if (!strstr(json, "person_id")) return fail("person", NULL);
+  eegdb_storage_client_free(json);
+  void *packed = NULL;
+  size_t bytes = 0;
+  CHECK(eegdb_storage_client_windows(client,
+      "{\"windows\":[{\"study_id\":\"c-api\",\"channels\":[0],\"idx_start\":0,\"idx_end\":3}]}",
+      &json, &packed, &bytes, &error), "packed samples");
+  if (bytes != 6 || !strstr(json, "\"byte_offset\":0")) return fail("window", NULL);
+  eegdb_storage_client_free(packed);
+  eegdb_storage_client_free(json);
   CHECK(eegdb_storage_client_annotations_json(client,
         "{\"op\":\"create_set\",\"study_id\":\"c-api\",\"info\":{\"name\":\"Research\"},\"labels\":[]}",
         &json, &error), "create annotation set");

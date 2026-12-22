@@ -11,7 +11,7 @@ from eegdb_storage import EDBFile, Storage
 class StorageTest(unittest.TestCase):
     def test_public_api_surface_is_accounted_for(self):
         expected_storage = {
-            "close", "create_study", "read_array", "write_array",
+            "research", "read_windows", "close", "create_study", "read_array", "write_array",
             "update_study", "delete_study", "get_study", "signal_coverage", "transfer_token", "list_studies",
             "create_annotation_set", "list_annotation_sets", "update_annotation_set",
             "delete_annotation_set", "add_annotation", "batch_add_annotations",
@@ -121,6 +121,33 @@ class StorageTest(unittest.TestCase):
                 self.assertEqual(restored["labels"], [])
                 store.delete_annotation_set("s", sid)
                 self.assertEqual(store.list_annotation_sets("s"), [])
+
+    def test_research(self):
+        from eegdb_storage import StorageError
+        with tempfile.TemporaryDirectory() as root:
+            with Storage(Path(root)/"db", catalog=Path(root)/"people") as store:
+                store.create_study(dict(study_id="a", channels=[
+                    dict(channel_id=0, label="A", sample_rate=256, data_type=5)]))
+                store.write_int64("a", 0, 0, [0, (1 << 60) + 1])
+                store.write_int64("a", 0, 3, [-1])
+                store.research("link", study_id="a", issuer="test", identifier="1")
+                v = store.research("create", study_id="a", name="set", labels=[])
+                store.research("publish", study_id="a", set_id=v["set_id"], revision=1)
+                req = dict(name="test", version="a", members=[dict(
+                    study_id="a", split="test", set_id=v["set_id"], revision=1)])
+                snapshot = store.research("freeze", **req)["snapshot_id"]
+                with self.assertRaises(StorageError) as err:
+                    store.research("freeze", **req)
+                self.assertEqual(err.exception.code, -4)
+                windows = [dict(study_id="a", channels=[0], idx_start=0, idx_end=4)]
+                live = store.read_windows(windows)
+                self.assertEqual(live[0]["channels"][0]["samples"], [0, (1 << 60) + 1, -1])
+                store.delete_study("a")
+            with Storage(Path(root)/"db") as store:
+                self.assertEqual(store.read_windows(windows, snapshot), live)
+                self.assertEqual(store.research("manifest", snapshot_id=snapshot)["members"][0]["revision"], 1)
+            with self.assertRaises(StorageError):
+                store.read_windows(windows)
 
     def test_complete_public_api_workflow(self):
         with tempfile.TemporaryDirectory() as path:

@@ -34,6 +34,11 @@ static int require_client(eegdb_storage_client *client, char **error) {
 
 int eegdb_storage_client_open(const char *path, eegdb_storage_client **out,
                               char **error) {
+  return eegdb_storage_client_open_with_catalog(path, NULL, out, error);
+}
+
+int eegdb_storage_client_open_with_catalog(const char *path, const char *catalog,
+                                            eegdb_storage_client **out, char **error) {
   uint64_t handle = 0;
   eegdb_storage_client *client;
   if (out != NULL) {
@@ -49,9 +54,11 @@ int eegdb_storage_client_open(const char *path, eegdb_storage_client **out,
   if (client == NULL) {
     return invalid_argument(error, "allocate storage client");
   }
-  if (eegdb_storage_open((char *)path, &handle, error) != 0) {
+  int status = catalog ? eegdb_storage_open_with_catalog((char *)path, (char *)catalog, &handle, error)
+                       : eegdb_storage_open((char *)path, &handle, error);
+  if (status != 0) {
     free(client);
-    return -1;
+    return status;
   }
   client->handle = handle;
   *out = client;
@@ -242,6 +249,18 @@ int eegdb_storage_client_quality_summaries_json(eegdb_storage_client *client,
     return native(client->handle, (char *)annotation_json, json, error);     \
   }
 
+int eegdb_storage_client_windows(eegdb_storage_client *client, const char *request,
+                                 char **json, void **samples, size_t *bytes, char **error) {
+  if (error) *error = NULL;
+  if (json) *json = NULL;
+  if (samples) *samples = NULL;
+  if (bytes) *bytes = 0;
+  if (require_client(client, error) != 0) return -1;
+  return eegdb_storage_windows(client->handle, (char *)request, json, samples, bytes, error);
+}
+
+DEFINE_ANNOTATION_JSON_WRAPPER(eegdb_storage_client_research_json,
+                               eegdb_storage_research_json)
 DEFINE_ANNOTATION_JSON_WRAPPER(eegdb_storage_client_annotations_json,
                                eegdb_storage_annotations_json)
 DEFINE_ANNOTATION_JSON_WRAPPER(eegdb_storage_client_add_quality_annotation_json,

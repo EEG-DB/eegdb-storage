@@ -8,7 +8,7 @@ static void AssertPublicApiSurface()
     {
         "CreateStudyJson",
         "UpdateStudyJson", "DeleteStudy",
-        "GetStudyJson", "ListStudiesJson", "AppendEventsJson", "QueryEventsJson", "AnnotationsJson",
+        "GetStudyJson", "ListStudiesJson", "AppendEventsJson", "QueryEventsJson", "AnnotationsJson", "ResearchJson", "ReadWindows",
         "QueryStudySignalSnapshotJson", "QueryStudySignalSnapshotAsync",
         "QueryQualityAnnotationsJson", "QueryQualityOverviewJson",
         "AddQualityAnnotationJson", "UpdateQualityAnnotationJson",
@@ -127,6 +127,11 @@ try
 
     using (var storage = new Storage(directory))
     {
+        var link = storage.ResearchJson("""{"op":"link","study_id":"csharp-smoke","issuer":"site","identifier":"1"}""");
+        var window = storage.ReadWindows("""{"windows":[{"study_id":"csharp-smoke","channels":[0],"idx_start":0,"idx_end":4}]}""");
+        if (!link.Contains("person_id") || !window.Metadata.Contains("byte_offset") ||
+            !window.Samples.SequenceEqual(new byte[] {1, 0, 254, 255, 3, 0, 252, 255}))
+            throw new Exception("Research window failed");
         storage.DeleteStudy("csharp-smoke");
         if (storage.ListStudiesJson() != "[]") throw new Exception("C# delete mismatch");
     }

@@ -13,15 +13,29 @@ typedef struct eegdb_edb_reader eegdb_edb_reader;
 
 enum {
   EEGDB_STORAGE_OK = 0,
-  EEGDB_STORAGE_ERROR = -1
+  EEGDB_STORAGE_ERROR = -1,
+  EEGDB_STORAGE_INVALID = -2,
+  EEGDB_STORAGE_NOT_FOUND = -3,
+  EEGDB_STORAGE_CONFLICT = -4,
+  EEGDB_STORAGE_LIMIT = -5,
+  EEGDB_STORAGE_CANCELLED = -6,
+  EEGDB_STORAGE_CATALOG = -7,
+  EEGDB_STORAGE_CLOSED = -8
 };
 
-/* Functions return EEGDB_STORAGE_OK on success and EEGDB_STORAGE_ERROR on
+/* Functions return EEGDB_STORAGE_OK on success and a negative code on
  * failure. Error strings and
  * returned JSON/sample buffers are owned by the caller and released with
  * eegdb_storage_client_free(). */
 int eegdb_storage_client_open(const char *path, eegdb_storage_client **out,
                               char **error);
+int eegdb_storage_client_open_with_catalog(const char *path, const char *catalog,
+                                            eegdb_storage_client **out, char **error);
+int eegdb_storage_client_research_json(eegdb_storage_client *client,
+                                       const char *request, char **json, char **error);
+/* Packed little-endian samples. Channel byte offsets are in the returned JSON. */
+int eegdb_storage_client_windows(eegdb_storage_client *client, const char *request,
+                                 char **json, void **samples, size_t *bytes, char **error);
 int eegdb_storage_client_close(eegdb_storage_client **client, char **error);
 void eegdb_storage_client_free(void *ptr);
 

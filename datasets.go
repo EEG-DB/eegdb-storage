@@ -40,3 +40,8 @@ func (s *Store) Backup(ctx context.Context, dest string) (*BackupManifest, error
 func (s *Store) DeleteDataset(ctx context.Context, id string) error {
 	return useErr(s, func(d *db.Database) error { return d.DeleteDataset(ctx, id) })
 }
+
+// Collect reclaims unreferenced archives and runs the normal storage GC.
+func (s *Store) Collect(ctx context.Context) error {
+	return useErr(s, func(d *db.Database) error { return d.Maintenance().RunStorageGC(ctx) })
+}

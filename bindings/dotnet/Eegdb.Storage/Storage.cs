@@ -8,10 +8,14 @@ public sealed class Storage : IDisposable
     private ulong handle;
     private bool disposed;
 
-    public Storage(string path)
+    public Storage(string path, string? catalog = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        Check(Native.Open(path, out handle, out var error), error);
+        IntPtr error;
+        int status = catalog == null
+            ? Native.Open(path, out handle, out error)
+            : Native.OpenWithCatalog(path, catalog, out handle, out error);
+        Check(status, error);
     }
 
     public void CreateStudyJson(string json)
@@ -108,6 +112,26 @@ public sealed class Storage : IDisposable
             }
         }
         catch { }
+    }
+
+    public string AnnotationsJson(string request) => RequestJson(Native.AnnotationsJson, request);
+    public string ResearchJson(string request) => RequestJson(Native.ResearchJson, request);
+
+    public (string Metadata, byte[] Samples) ReadWindows(string request)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(request);
+        Check(Native.Windows(Handle, request, out var meta, out var data, out var size, out var error), error);
+        try
+        {
+            var json = DecodeJson(meta);
+            var samples = new byte[ArrayCount(size)];
+            if (samples.Length > 0) Marshal.Copy(data, samples, 0, samples.Length);
+            return (json, samples);
+        }
+        finally
+        {
+            if (data != IntPtr.Zero) Native.Free(data);
+        }
     }
 
     public string QueryQualityAnnotationsJson(string filterJson)
@@ -420,9 +444,11 @@ public sealed class Storage : IDisposable
         if (status == 0) return;
         try
         {
-            throw new InvalidOperationException(error == IntPtr.Zero
+            var failure = new InvalidOperationException(error == IntPtr.Zero
                 ? "EEGDB storage operation failed."
                 : Marshal.PtrToStringUTF8(error) ?? "EEGDB storage operation failed.");
+            failure.Data["StorageCode"] = status;
+            throw failure;
         }
         finally
         {
@@ -433,6 +459,18 @@ public sealed class Storage : IDisposable
     private static class Native
     {
         private const string Library = "eegdb-storage";
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_open_with_catalog", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int OpenWithCatalog([MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string catalog, out ulong handle, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_research_json", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ResearchJson(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string request,
+            out IntPtr result, out IntPtr error);
+
+        [DllImport(Library, EntryPoint = "eegdb_storage_windows", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int Windows(ulong handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string request,
+            out IntPtr meta, out IntPtr samples, out nuint size, out IntPtr error);
 
         [DllImport(Library, EntryPoint = "eegdb_storage_open", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out ulong handle, out IntPtr error);

@@ -80,7 +80,7 @@ func (d *Database) Freeze(ctx context.Context, operator string, req meta.Dataset
 				return nil, err
 			}
 			m.Layer = v.Layer
-			m.Labels, err = json.Marshal(v.Labels)
+			m.Labels, err = meta.MarshalLabels(v.Labels)
 			if err != nil {
 				return nil, err
 			}

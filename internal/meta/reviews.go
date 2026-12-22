@@ -293,12 +293,12 @@ func encodeLabels(ctx context.Context, tx *sql.Tx, study string, labels []domain
 	if err != nil {
 		return nil, err
 	}
-	return marshalLabels(normalized)
+	return MarshalLabels(normalized)
 }
 
 // Protobuf v1 carries free text in attributes. Use the same representation
 // for HTTP, task submissions, and frozen manifests without mutating Storage.
-func marshalLabels(labels []domain.Annotation) (json.RawMessage, error) {
+func MarshalLabels(labels []domain.Annotation) (json.RawMessage, error) {
 	var copied bool
 	for i, l := range labels {
 		if l.Description == "" {
@@ -319,7 +319,7 @@ func marshalLabels(labels []domain.Annotation) (json.RawMessage, error) {
 func version(r domain.AnnotationRevision, owner, published string) (AnnotationVersion, error) {
 	v := AnnotationVersion{Layer: r.Layer, SetID: r.SetID, Revision: r.Revision, Name: r.Name, CreatedAt: r.CreatedAt, Owner: owner, PublishedAt: published}
 	if r.Labels != nil {
-		raw, err := marshalLabels(r.Labels)
+		raw, err := MarshalLabels(r.Labels)
 		if err != nil {
 			return v, err
 		}
