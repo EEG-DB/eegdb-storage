@@ -45,3 +45,19 @@ func (s *Store) DeleteDataset(ctx context.Context, id string) error {
 func (s *Store) Collect(ctx context.Context) error {
 	return useErr(s, func(d *db.Database) error { return d.Maintenance().RunStorageGC(ctx) })
 }
+
+// RestoreStandalone restores a private copy, retaining the original instance ID
+// unless clone is true. Unresolved shared assignments require human review.
+func RestoreStandalone(ctx context.Context, source, dest string, clone bool) (*BackupManifest, error) {
+	return db.RestoreStandalone(ctx, source, dest, clone)
+}
+
+// BackupDeployment captures leased databases and their shared identity registry.
+func BackupDeployment(ctx context.Context, catalog *Catalog, databases map[string]*Database, dest string) error {
+	return db.BackupDeployment(ctx, catalog, databases, dest)
+}
+
+// RestoreDeployment verifies the group before exposing it under an empty root.
+func RestoreDeployment(ctx context.Context, src, dest string) error {
+	return db.RestoreDeployment(ctx, src, dest)
+}

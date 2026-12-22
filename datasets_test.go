@@ -2,10 +2,14 @@ package storage_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	storage "github.com/EEG-DB/eegdb-storage"
 	"github.com/stretchr/testify/require"
@@ -150,4 +154,113 @@ func TestFrozenCorruptionAndCancellation(t *testing.T) {
 	report, err := s.CheckIntegrity(t.Context(), false)
 	require.NoError(t, err)
 	require.False(t, report.OK)
+}
+
+func TestPrivateRecovery(t *testing.T) {
+	ctx := t.Context()
+	c := openRegistry(t, t.TempDir())
+	s, req := frozenFixture(t, t.TempDir(), c)
+	d, err := s.Freeze(ctx, "test", req, 0)
+	require.NoError(t, err)
+	original, err := s.People().LookupPerson(ctx, "a")
+	require.NoError(t, err)
+	backup := t.TempDir()
+	manifest, err := s.Backup(ctx, backup)
+	require.NoError(t, err)
+	raw, err := os.ReadFile(filepath.Join(backup, "manifest.json"))
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), original.PersonID)
+	for _, clone := range []bool{false, true} {
+		dest := t.TempDir()
+		_, err = storage.RestoreStandalone(ctx, backup, dest, clone)
+		require.NoError(t, err)
+		copy := openStudyStore(t, dest, nil)
+		id, err := copy.Identity()
+		require.NoError(t, err)
+		require.Empty(t, id.CatalogID)
+		require.Equal(t, clone, id.InstanceID != manifest.Identity.InstanceID)
+		a, err := copy.People().LookupPerson(ctx, "a")
+		require.NoError(t, err)
+		b, err := copy.People().LookupPerson(ctx, "b")
+		require.NoError(t, err)
+		require.NotEmpty(t, a.PersonID)
+		require.NotEqual(t, original.PersonID, a.PersonID)
+		require.Equal(t, a.PersonID, b.PersonID)
+		got, err := copy.Manifest(ctx, d.SnapshotID)
+		require.NoError(t, err)
+		require.Equal(t, *d, got)
+	}
+}
+
+// A second SQLite connection reserves the writer. Once the final .edb
+// appears the child cannot publish until we release it. Kill it in this gap.
+func TestCrashBeforePublication(t *testing.T) {
+	if dir := os.Getenv("EEGDB_FREEZE_TEST_ROOT"); dir != "" {
+		s := openStudyStore(t, dir, nil)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "ready"), nil, 0600))
+		var start [1]byte
+		_, err := os.Stdin.Read(start[:])
+		require.NoError(t, err)
+		_, err = s.Freeze(t.Context(), "op", storage.DatasetRequest{Name: "set", Version: "v1", Members: []storage.Selection{{StudyID: "a", Split: "train"}}}, 0)
+		t.Fatalf("child did not stop at publication: %v", err)
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	s, req := frozenFixture(t, dir, nil)
+	fp, err := s.Fingerprint(ctx, "a")
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCrashBeforePublication$")
+	child.Env = append(os.Environ(), "EEGDB_FREEZE_TEST_ROOT="+dir)
+	pipe, err := child.StdinPipe()
+	require.NoError(t, err)
+	defer pipe.Close()
+	require.NoError(t, child.Start())
+	defer func() {
+		if child.ProcessState == nil {
+			child.Process.Kill()
+			child.Wait()
+		}
+	}()
+	exists := func(path string) func() bool { return func() bool { _, err := os.Stat(path); return err == nil } }
+	require.Eventually(t, exists(filepath.Join(dir, "ready")), 10*time.Second, 10*time.Millisecond)
+	lock, err := sql.Open("sqlite", filepath.Join(dir, "meta", "meta.db"))
+	require.NoError(t, err)
+	defer lock.Close()
+	conn, err := lock.Conn(ctx)
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+	require.NoError(t, err)
+	_, err = pipe.Write([]byte{1})
+	require.NoError(t, err)
+	file := filepath.Join(dir, "snapshots", fp.SignalSHA256+".edb")
+	require.Eventually(t, exists(file), 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, child.Process.Kill())
+	require.Error(t, child.Wait())
+	_, err = conn.ExecContext(ctx, "ROLLBACK")
+	require.NoError(t, err)
+	s = openStudyStore(t, dir, nil)
+	require.NoFileExists(t, file)
+	list, err := s.ListDatasets(ctx)
+	require.NoError(t, err)
+	require.Empty(t, list)
+	req.Members = req.Members[:1]
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := s.Freeze(ctx, "op", req, 0); errs <- err }()
+	}
+	successes := 0
+	for range 2 {
+		err := <-errs
+		if err == nil {
+			successes++
+		} else {
+			require.True(t, errors.Is(err, storage.ErrBusy) || errors.Is(err, storage.ErrConflict), "%v", err)
+		}
+	}
+	require.Equal(t, 1, successes)
+	list, err = s.ListDatasets(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
 }

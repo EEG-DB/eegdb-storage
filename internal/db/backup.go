@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -21,10 +22,12 @@ const backupManifestName = "manifest.json"
 
 // BackupManifest describes a portable single-node EEGDB directory backup.
 type BackupManifest struct {
-	Version       int          `json:"version"`
-	CreatedAt     time.Time    `json:"created_at"`
-	SourceDataDir string       `json:"source_data_dir"`
-	Files         []BackupFile `json:"files"`
+	Identity      meta.DatabaseIdentity `json:"identity"`
+	Links         *meta.ScopedLinks     `json:"links,omitempty"`
+	Version       int                   `json:"version"`
+	CreatedAt     time.Time             `json:"created_at"`
+	SourceDataDir string                `json:"source_data_dir"`
+	Files         []BackupFile          `json:"files"`
 }
 
 // BackupFile records one copied file in a backup.
@@ -44,7 +47,10 @@ func (m *Maintenance) Backup(ctx context.Context, destDir string) (*BackupManife
 	}
 	m.operationMu.Lock()
 	defer m.operationMu.Unlock()
+	return m.backupLocked(ctx, destDir, nil)
+}
 
+func (m *Maintenance) backupLocked(ctx context.Context, destDir string, image *meta.Catalog) (*BackupManifest, error) {
 	if err := ensureEmptyDir(destDir); err != nil {
 		return nil, err
 	}
@@ -69,7 +75,12 @@ func (m *Maintenance) Backup(ctx context.Context, destDir string) (*BackupManife
 	if err := os.MkdirAll(dataDest, 0755); err != nil {
 		return nil, err
 	}
+	links, err := m.store.BackupLinks(ctx, image)
+	if err != nil {
+		return nil, err
+	}
 	manifest := &BackupManifest{
+		Identity: m.store.Identity(), Links: links,
 		Version:       1,
 		CreatedAt:     time.Now().UTC(),
 		SourceDataDir: m.dataDir,
@@ -88,6 +99,15 @@ func (m *Maintenance) Backup(ctx context.Context, destDir string) (*BackupManife
 
 // RestoreBackup restores a backup into an empty data directory.
 func RestoreBackup(ctx context.Context, backupDir, destDataDir string) (*BackupManifest, error) {
+	return restore(ctx, backupDir, destDataDir, false, false, nil)
+}
+
+// RestoreStandalone creates a private registry from the included study groups.
+func RestoreStandalone(ctx context.Context, backupDir, destDataDir string, clone bool) (*BackupManifest, error) {
+	return restore(ctx, backupDir, destDataDir, true, clone, nil)
+}
+
+func restore(ctx context.Context, backupDir, destDataDir string, standalone, clone bool, catalog *meta.Catalog) (*BackupManifest, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -121,7 +141,31 @@ func RestoreBackup(ctx context.Context, backupDir, destDataDir string) (*BackupM
 	if err := copyRestoreTree(ctx, srcData, stage); err != nil {
 		return nil, err
 	}
-	if err := relocateBackup(ctx, stage, manifest.SourceDataDir, destDataDir); err != nil {
+	if err := relocateBackup(ctx, stage, manifest.SourceDataDir, stage); err != nil {
+		return nil, fmt.Errorf("stage backup: %w", err)
+	}
+	st, err := meta.NewStoreWithCatalog(filepath.Join(stage, "meta"), catalog)
+	if err != nil {
+		return nil, err
+	}
+	if st.Identity() != manifest.Identity {
+		err = fmt.Errorf("database identity mismatch for %s", manifest.Identity.InstanceID)
+	} else if standalone {
+		err = st.Localize(ctx, manifest.Links, clone)
+	} else if catalog != nil {
+		var links *meta.ScopedLinks
+		links, err = st.BackupLinks(ctx, nil)
+		if err == nil && !reflect.DeepEqual(links, manifest.Links) {
+			err = fmt.Errorf("identity assignments differ for %s", manifest.Identity.InstanceID)
+		}
+	}
+	if err = errors.Join(err, st.Close()); err != nil {
+		return nil, err
+	}
+	if err := verifyRestoredDataDir(ctx, stage); err != nil {
+		return nil, err
+	}
+	if err := relocateBackup(ctx, stage, stage, destDataDir); err != nil {
 		return nil, fmt.Errorf("relocate backup: %w", err)
 	}
 	entries, err := os.ReadDir(stage)
@@ -137,9 +181,6 @@ func RestoreBackup(ctx context.Context, backupDir, destDataDir string) (*BackupM
 		}
 	}
 	if err := os.Rename(filepath.Join(stage, "meta"), filepath.Join(destDataDir, "meta")); err != nil {
-		return nil, err
-	}
-	if err := verifyRestoredDataDir(ctx, destDataDir); err != nil {
 		return nil, err
 	}
 	return manifest, nil
@@ -261,6 +302,9 @@ func copyBackupTree(ctx context.Context, srcRoot, dstRoot string, manifest *Back
 		if err != nil {
 			return err
 		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("invalid backup object: %s", src)
+		}
 		sum, err := copyFileWithHash(ctx, src, dst, info.Mode())
 		if err != nil {
 			return err
@@ -308,6 +352,9 @@ func copyRestoreTree(ctx context.Context, srcRoot, dstRoot string) error {
 		if err != nil {
 			return err
 		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("invalid backup object: %s", src)
+		}
 		_, err = copyFileWithHash(ctx, src, dst, info.Mode())
 		return err
 	})
@@ -317,6 +364,9 @@ func verifyBackupFiles(ctx context.Context, backupDir string, manifest *BackupMa
 	for _, file := range manifest.Files {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if !filepath.IsLocal(filepath.FromSlash(file.Path)) {
+			return fmt.Errorf("invalid backup path %q", file.Path)
 		}
 		path := filepath.Join(backupDir, "data", filepath.FromSlash(file.Path))
 		info, err := os.Stat(path)

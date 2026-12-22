@@ -41,6 +41,7 @@ func eegdb_storage_open_with_catalog(path, dir *C.char, out *C.uint64_t, errOut 
 }
 
 type researchRequest struct {
+	Clone bool `json:"clone"`
 	storage.Identifier
 	storage.Resolution
 	storage.DatasetRequest
@@ -150,6 +151,8 @@ func (r researchRequest) run(ctx context.Context, s *storage.Store) (any, error)
 		return s.WindowCost(ctx, r.Snapshot, r.Windows)
 	case "backup":
 		return s.Backup(ctx, r.Dest)
+	case "restore_standalone":
+		return storage.RestoreStandalone(ctx, r.Path, r.Dest, r.Clone)
 	case "restore":
 		return storage.RestoreBackup(ctx, r.Path, r.Dest)
 	case "collect":
