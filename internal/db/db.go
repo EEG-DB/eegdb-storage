@@ -27,6 +27,8 @@ var dbLog = logging.L("db")
 // dedicated services.
 type Database struct {
 	dataDir        string
+	directoryLock  *os.File
+	opened         bool
 	opts           Options
 	store          *meta.Store
 	coldStore      coldstorage.Backend
@@ -71,17 +73,48 @@ func Open(opts Options) (result *Database, err error) {
 	if opts.MemTableCount < 2 {
 		return nil, fmt.Errorf("memtable count must be at least 2")
 	}
-	if err := os.MkdirAll(opts.DataDir, 0755); err != nil {
+	created := false
+	if _, statErr := os.Stat(opts.DataDir); os.IsNotExist(statErr) {
+		created = true
+	}
+	if err := os.MkdirAll(opts.DataDir, 0700); err != nil {
 		return nil, fmt.Errorf("create data dir: %w", err)
 	}
+	if created {
+		if err := os.Chmod(opts.DataDir, 0700); err != nil {
+			return nil, fmt.Errorf("secure data directory: %w", err)
+		}
+	}
+	if err := os.Chmod(opts.DataDir, 0700); err != nil {
+		return nil, fmt.Errorf("secure data directory: %w", err)
+	}
+	directoryLock, err := lockDatabaseDirectory(opts.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	lockTransferred := false
+	defer func() {
+		if !lockTransferred {
+			if e := unlockDatabaseDirectory(directoryLock); e != nil {
+				err = errors.Join(err, e)
+			}
+		}
+	}()
 
 	metaDir := filepath.Join(opts.DataDir, "meta")
 	walDir := filepath.Join(opts.DataDir, "wal")
 	sstableDir := filepath.Join(opts.DataDir, "sstables")
 
 	for _, dir := range []string{metaDir, walDir, sstableDir} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(dir, 0700); err != nil {
 			return nil, fmt.Errorf("create subdir: %w", err)
+		}
+		info, err := os.Stat(dir)
+		if err != nil {
+			return nil, err
+		}
+		if !created && info.Mode().Perm()&0077 != 0 {
+			return nil, fmt.Errorf("database directory %s is accessible to other users. Restrict permissions to owner only", dir)
 		}
 	}
 
@@ -96,10 +129,11 @@ func Open(opts Options) (result *Database, err error) {
 	}
 
 	db := &Database{
-		dataDir: opts.DataDir,
-		opts:    opts,
-		store:   store,
-		wal:     wal,
+		dataDir:       opts.DataDir,
+		directoryLock: directoryLock,
+		opts:          opts,
+		store:         store,
+		wal:           wal,
 		memtables: engine.NewMemTableManager(
 			wal,
 			sstableDir,
@@ -111,9 +145,11 @@ func Open(opts Options) (result *Database, err error) {
 			opts.MemTableCount,
 		).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.FlushAutoWindowDuration),
 		logger:       dbLog,
+		opened:       true,
 		sstableFiles: sstable.FileStore{},
 		background:   newBackgroundWorkers(),
 	}
+	lockTransferred = true
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, db.closeResources(false))
@@ -278,6 +314,12 @@ func (db *Database) closeResources(flush bool) error {
 		if err := db.store.Close(); err != nil {
 			db.logger.Warn("meta store close error", "err", err)
 			errs = append(errs, fmt.Errorf("close metadata store: %w", err))
+		}
+	}
+	if db.opened {
+		db.opened = false
+		if err := unlockDatabaseDirectory(db.directoryLock); err != nil {
+			errs = append(errs, fmt.Errorf("release database lock: %w", err))
 		}
 	}
 	db.logger.Info("database closed")

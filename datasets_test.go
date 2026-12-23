@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -263,4 +264,96 @@ func TestCrashBeforePublication(t *testing.T) {
 	list, err = s.ListDatasets(ctx)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
+}
+
+func TestFrozenArchiveSubstitution(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	s, req := frozenFixture(t, dir, nil)
+	d, err := s.Freeze(ctx, "op", req, 0)
+	require.NoError(t, err)
+	m := d.Members[0]
+	path := filepath.Join(dir, "snapshots", m.SignalSHA+".edb")
+	require.NoError(t, os.Rename(filepath.Join(dir, "snapshots", d.Members[1].SignalSHA+".edb"), path))
+	lo, hi := uint64(0), uint64(6)
+	windows := []storage.SignalWindow{{StudyID: m.StudyID, Channels: []uint16{0}, IndexStart: &lo, IndexEnd: &hi}}
+	for _, kind := range []string{"swapped", "missing"} {
+		if kind == "missing" {
+			require.NoError(t, os.Remove(path))
+		}
+		_, err = s.ReadWindows(ctx, d.SnapshotID, windows, 1, 1)
+		require.ErrorIs(t, err, storage.ErrLimitExceeded)
+		got, err := s.ReadWindows(ctx, d.SnapshotID, windows, 0, 0)
+		require.Nil(t, got)
+		require.ErrorIs(t, err, storage.ErrConflict)
+		require.ErrorContains(t, err, "snapshot "+d.SnapshotID+" study a archive "+m.SignalSHA)
+		if kind == "swapped" {
+			require.ErrorContains(t, err, "identity mismatch")
+		}
+		report, err := s.CheckIntegrity(ctx, true)
+		require.NoError(t, err)
+		require.False(t, report.OK)
+	}
+}
+
+func TestPrivateRecoveryRequiresCompleteMapping(t *testing.T) {
+	ctx := t.Context()
+	s, _ := frozenFixture(t, t.TempDir(), openRegistry(t, t.TempDir()))
+	backup := t.TempDir()
+	m, err := s.Backup(ctx, backup)
+	require.NoError(t, err)
+	delete(m.Links.Groups, "duplicate")
+	for _, rev := range [][]string{nil, {"duplicate", "a"}, {"duplicate", "duplicate"}, {"duplicate", "foreign"}, {"duplicate"}} {
+		m.Links.Review = rev
+		raw, err := json.Marshal(m)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(backup, "manifest.json"), raw, 0600))
+		dest := t.TempDir()
+		_, err = storage.RestoreStandalone(ctx, backup, dest, true)
+		if len(rev) != 1 {
+			require.ErrorContains(t, err, "study")
+			entries, err := os.ReadDir(dest)
+			require.NoError(t, err)
+			require.Empty(t, entries)
+			continue
+		}
+		require.NoError(t, err)
+		copy := openStudyStore(t, dest, nil)
+		pending, err := copy.People().LookupPerson(ctx, "duplicate")
+		require.NoError(t, err)
+		require.Equal(t, "unassigned", pending.State)
+	}
+}
+
+func TestFrozenMetadataDamage(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	s, req := frozenFixture(t, dir, nil)
+	d, err := s.Freeze(ctx, "op", req, 0)
+	require.NoError(t, err)
+	req.Version = "2"
+	_, err = s.Freeze(ctx, "op", req, 0)
+	require.NoError(t, err)
+	db, err := sql.Open("sqlite", filepath.Join(dir, "meta", "meta.db"))
+	require.NoError(t, err)
+	defer db.Close()
+	// Damage only one manifest. Both versions use the same physical files.
+	var raw string
+	require.NoError(t, db.QueryRow("SELECT manifest FROM datasets WHERE id=?", d.SnapshotID).Scan(&raw))
+	_, err = db.Exec("UPDATE datasets SET manifest=? WHERE id=?", strings.Replace(raw, "train", "test", 1), d.SnapshotID)
+	require.NoError(t, err)
+	_, err = s.Manifest(ctx, d.SnapshotID)
+	require.ErrorIs(t, err, storage.ErrConflict)
+	require.ErrorContains(t, err, d.SnapshotID)
+	_, err = s.Backup(ctx, t.TempDir())
+	require.ErrorContains(t, err, d.SnapshotID)
+	_, err = db.Exec("UPDATE datasets SET manifest=? WHERE id=?", raw, d.SnapshotID)
+	require.NoError(t, err)
+	_, err = db.Exec("DELETE FROM dataset_members WHERE study='a'")
+	require.NoError(t, err)
+	require.ErrorIs(t, s.Collect(ctx), storage.ErrConflict)
+	file := filepath.Join(dir, "snapshots", d.Members[0].SignalSHA+".edb")
+	require.FileExists(t, file)
+	require.NoError(t, s.Close())
+	_, err = storage.Open(dir)
+	require.ErrorIs(t, err, storage.ErrConflict)
+	require.FileExists(t, file)
 }

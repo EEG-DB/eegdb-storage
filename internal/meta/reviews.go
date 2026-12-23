@@ -91,7 +91,7 @@ func (a Reviews) CreateTask(ctx context.Context, name string, annotators []strin
 		}
 		seen := map[string]bool{a.actor: true}
 		for _, actor := range annotators {
-			if actor == "" || actor != strings.TrimSpace(actor) || seen[actor] {
+			if !validText(actor, 128) || actor != strings.TrimSpace(actor) || seen[actor] {
 				return ReviewTask{}, errdefs.InvalidArgument("reviewer and annotators must be distinct accounts")
 			}
 			seen[actor] = true
@@ -274,14 +274,15 @@ func (a Reviews) PublishConsensus(ctx context.Context, id string) (AnnotationVer
 }
 
 type AnnotationVersion struct {
-	Layer       *domain.AnnotationLayer `json:"layer,omitempty"`
-	SetID       string                  `json:"set_id"`
-	Revision    int64                   `json:"revision"`
-	Name        string                  `json:"name"`
-	Owner       string                  `json:"owner"`
-	CreatedAt   string                  `json:"created_at"`
-	PublishedAt string                  `json:"published_at,omitempty"`
-	Labels      json.RawMessage         `json:"labels,omitempty"`
+	Layer          *domain.AnnotationLayer `json:"layer,omitempty"`
+	SetID          string                  `json:"set_id"`
+	Revision       int64                   `json:"revision"`
+	SignalRevision int64                   `json:"signal_revision"`
+	Name           string                  `json:"name"`
+	Owner          string                  `json:"owner"`
+	CreatedAt      string                  `json:"created_at"`
+	PublishedAt    string                  `json:"published_at,omitempty"`
+	Labels         json.RawMessage         `json:"labels,omitempty"`
 }
 
 func encodeLabels(ctx context.Context, tx *sql.Tx, study string, labels []domain.Annotation) (json.RawMessage, error) {
@@ -317,7 +318,7 @@ func MarshalLabels(labels []domain.Annotation) (json.RawMessage, error) {
 }
 
 func version(r domain.AnnotationRevision, owner, published string) (AnnotationVersion, error) {
-	v := AnnotationVersion{Layer: r.Layer, SetID: r.SetID, Revision: r.Revision, Name: r.Name, CreatedAt: r.CreatedAt, Owner: owner, PublishedAt: published}
+	v := AnnotationVersion{Layer: r.Layer, SetID: r.SetID, Revision: r.Revision, SignalRevision: r.SignalRevision, Name: r.Name, CreatedAt: r.CreatedAt, Owner: owner, PublishedAt: published}
 	if r.Labels != nil {
 		raw, err := MarshalLabels(r.Labels)
 		if err != nil {
@@ -420,7 +421,7 @@ func (a Reviews) publish(ctx context.Context, tx *sql.Tx, r domain.AnnotationRev
 	return version(r, a.actor, now)
 }
 
-const visibleRevisions = `SELECT r.set_id,r.revision,r.created_at,r.metadata,o.owner,coalesce(p.published_at,'')
+const visibleRevisions = `SELECT r.set_id,r.revision,r.created_at,r.signal_revision,r.metadata,o.owner,coalesce(p.published_at,'')
  FROM annotation_revisions r JOIN annotation_sets s USING(set_id) JOIN annotation_owners o USING(set_id)
  LEFT JOIN annotation_publications p ON p.set_id=r.set_id AND p.revision=r.revision
  WHERE s.study_id=? AND (o.owner=? OR p.revision IS NOT NULL)`
@@ -429,7 +430,8 @@ func (a Reviews) Version(ctx context.Context, id string, revision int64) (Annota
 	return reviewOp(ctx, a, false, func(tx *sql.Tx) (AnnotationVersion, error) {
 		var owner, published, info, created, set string
 		var rev int64
-		err := tx.QueryRowContext(ctx, visibleRevisions+" AND r.set_id=? AND (?=0 OR r.revision=?) ORDER BY r.revision DESC LIMIT 1", a.study, a.actor, id, revision, revision).Scan(&set, &rev, &created, &info, &owner, &published)
+		var signalRevision int64
+		err := tx.QueryRowContext(ctx, visibleRevisions+" AND r.set_id=? AND (?=0 OR r.revision=?) ORDER BY r.revision DESC LIMIT 1", a.study, a.actor, id, revision, revision).Scan(&set, &rev, &created, &signalRevision, &info, &owner, &published)
 		if err != nil {
 			return AnnotationVersion{}, projectionNotFound(err, "annotation version", id)
 		}
@@ -437,6 +439,7 @@ func (a Reviews) Version(ctx context.Context, id string, revision int64) (Annota
 		if err != nil {
 			return AnnotationVersion{}, err
 		}
+		r.SignalRevision = signalRevision
 		return version(r, owner, published)
 	})
 }
@@ -452,7 +455,7 @@ func (a Reviews) History(ctx context.Context, id string) ([]AnnotationVersion, e
 		for rows.Next() {
 			var r domain.AnnotationRevision
 			var info, owner, published string
-			if err := rows.Scan(&r.SetID, &r.Revision, &r.CreatedAt, &info, &owner, &published); err != nil {
+			if err := rows.Scan(&r.SetID, &r.Revision, &r.CreatedAt, &r.SignalRevision, &info, &owner, &published); err != nil {
 				return nil, err
 			}
 			if err := json.Unmarshal([]byte(info), &r.AnnotationSetInfo); err != nil {

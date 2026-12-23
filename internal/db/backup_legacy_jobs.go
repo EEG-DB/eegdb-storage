@@ -36,7 +36,7 @@ func saveLegacyJob(dataDir string, job *legacyImportJob) error {
 	if err := validateLegacyImportJobID(job.JobID); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(importJobsDir(dataDir), 0755); err != nil {
+	if err := os.MkdirAll(importJobsDir(dataDir), 0700); err != nil {
 		return err
 	}
 	path := filepath.Join(importJobsDir(dataDir), job.JobID+".json")

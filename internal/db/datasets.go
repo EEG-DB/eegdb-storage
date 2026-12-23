@@ -3,10 +3,10 @@ package db
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,6 +69,13 @@ func (d *Database) Freeze(ctx context.Context, operator string, req meta.Dataset
 			return nil, err
 		}
 		tokens[sid] = token
+		state, _, err := d.IngestState(ctx, sid)
+		if err != nil {
+			return nil, err
+		}
+		if state != "ready" {
+			return nil, errdefs.Conflict("study import is " + state + ": " + sid)
+		}
 		study, err := d.GetStudyMetadata(ctx, sid)
 		if err != nil {
 			return nil, err
@@ -78,6 +85,9 @@ func (d *Database) Freeze(ctx context.Context, operator string, req meta.Dataset
 			v, err := d.store.Published(ctx, sel)
 			if err != nil {
 				return nil, err
+			}
+			if v.SignalRevision != study.SignalRevision {
+				return nil, errdefs.Conflict("annotation revision is based on an older signal: " + sid)
 			}
 			m.Layer = v.Layer
 			m.Labels, err = meta.MarshalLabels(v.Labels)
@@ -130,14 +140,18 @@ func (d *Database) Freeze(ctx context.Context, operator string, req meta.Dataset
 			}
 			path = tmp
 		}
-		if err := verifyArchive(ctx, path, *m); err != nil {
-			return nil, fmt.Errorf("%w: archive %s: %w", errdefs.ErrConflict, m.SignalSHA, err)
+		if err := verifyArchive(ctx, dataset.SnapshotID, path, *m, false); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, err
 		}
 	}
 	raw, err := json.Marshal(dataset)
 	if err != nil {
 		return nil, err
 	}
+	digest := sha256.Sum256(raw)
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
 	for sid, token := range tokens {
@@ -162,7 +176,7 @@ func (d *Database) Freeze(ctx context.Context, operator string, req meta.Dataset
 			return nil, err
 		}
 	}
-	if err := d.store.PublishDataset(ctx, req, *dataset, operator, subjects, raw); err != nil {
+	if err := d.store.PublishDataset(ctx, req, *dataset, operator, subjects, raw, digest); err != nil {
 		return nil, err
 	}
 	return dataset, nil
@@ -181,6 +195,9 @@ func (d *Database) copySignal(ctx context.Context, path string, m meta.Member, w
 	w, err := sstable.NewWriter(path, domain.DefaultWindowDurationMs)
 	if err != nil {
 		return err
+	}
+	if err := w.WriteArchiveID(m.SignalSHA); err != nil {
+		return errors.Join(err, w.Close())
 	}
 	channels := frozenStudy(m).Channels
 	if err := w.WriteChannelDirectory(channels); err != nil {
@@ -249,6 +266,7 @@ func collectArchives(ctx context.Context, s *meta.Store, root string) error {
 	if err != nil {
 		return err
 	}
+	validated := false
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".edb") {
 			continue
@@ -258,6 +276,20 @@ func collectArchives(ctx context.Context, s *meta.Store, root string) error {
 		raw, err := hex.DecodeString(hash)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != hash || name == hash && refs[hash] {
 			continue
+		}
+		// An absent row may be index damage, not an expired snapshot.
+		// Validate published manifests once, only when reclaiming final files.
+		if name == hash && !validated {
+			datasets, err := s.DatasetList(ctx)
+			if err != nil {
+				return err
+			}
+			for _, dataset := range datasets {
+				if _, err := s.Manifest(ctx, dataset.SnapshotID); err != nil {
+					return err
+				}
+			}
+			validated = true
 		}
 		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
 			return err

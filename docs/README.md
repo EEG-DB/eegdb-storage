@@ -1,5 +1,6 @@
 # 嵌入式存储 / Embedded storage
 
+当前格式为 Storage schema 8。每个数据库目录由 Storage 加锁并限制默认权限。Study 持久化 `ingest_state` 和 `signal_revision`，冻结只接受 `ready` Study，标注修订必须对应当前信号修订。独立库与服务端 Catalog 的交接通过重新导入原始记录完成。
 [Go 快速使用 / Go quick start](../README.md) · [C](../bindings/c/README.md) · [Python](../bindings/python/README.md) · [.NET](../bindings/dotnet/README.md)
 
 - [存储路径 / Storage paths](CODE_CALL_CHAIN.zh-CN.md)

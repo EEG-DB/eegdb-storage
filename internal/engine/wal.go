@@ -60,7 +60,7 @@ func walDirectoryName(id string) string {
 // NewWAL creates a new WAL manager
 func NewWAL(basePath string) (*WAL, error) {
 	walLogger.Debug("creating WAL", "base_path", basePath)
-	if err := os.MkdirAll(basePath, 0755); err != nil {
+	if err := os.MkdirAll(basePath, 0700); err != nil {
 		walLogger.Error("create wal dir failed", "base_path", basePath, "err", err)
 		return nil, fmt.Errorf("create wal dir: %w", err)
 	}
@@ -278,7 +278,7 @@ func (w *WAL) RemoveStudy(studyID string) error {
 
 func (w *WAL) openWalFile(studyID string) (*walFile, error) {
 	studyDir := filepath.Join(w.basePath, walDirectoryName(studyID))
-	if err := os.MkdirAll(studyDir, 0755); err != nil {
+	if err := os.MkdirAll(studyDir, 0700); err != nil {
 		return nil, fmt.Errorf("create study wal dir: %w", err)
 	}
 
@@ -640,7 +640,7 @@ func (w *WAL) checkpointUpToLocked(studyID string, sequence uint64) error {
 	defer logging.StartTimer(walLogger, "checkpoint", "study_id", studyID, "sequence", sequence)()
 	walLogger.Info("checkpointing WAL", "study_id", studyID, "sequence", sequence)
 	studyDir := filepath.Join(w.basePath, walDirectoryName(studyID))
-	if err := os.MkdirAll(studyDir, 0755); err != nil {
+	if err := os.MkdirAll(studyDir, 0700); err != nil {
 		return fmt.Errorf("create study wal dir: %w", err)
 	}
 	current, err := readCheckpoint(studyDir)
@@ -738,7 +738,7 @@ func (w *WAL) EnsureCheckpoint(studyID string, published uint64) error {
 	if err != nil || current >= published {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 	return writeCheckpoint(dir, published)
@@ -763,7 +763,7 @@ func writeCheckpoint(studyDir string, seq uint64) error {
 	buf := make([]byte, 8)
 	binary.LittleEndian.PutUint64(buf, seq)
 	tmp := checkpointPath(studyDir) + ".tmp"
-	if err := os.WriteFile(tmp, buf, 0644); err != nil {
+	if err := os.WriteFile(tmp, buf, 0600); err != nil {
 		return fmt.Errorf("write checkpoint tmp: %w", err)
 	}
 	if err := os.Rename(tmp, checkpointPath(studyDir)); err != nil {

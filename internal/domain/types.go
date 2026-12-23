@@ -286,8 +286,10 @@ type Study struct {
 	PatientID           string               `json:"patient_id"`
 	Channels            []ChannelDef         `json:"channels"`
 	Events              []Event              `json:"events,omitempty"`
-	DataRecordDurSec    float64              `json:"data_record_dur_sec,omitempty"`   // EDF data record duration (seconds)
-	RecordStartTime     time.Time            `json:"record_start_time,omitempty"`     // EDF recording start (UTC)
+	DataRecordDurSec    float64              `json:"data_record_dur_sec,omitempty"` // EDF data record duration (seconds)
+	RecordStartTime     time.Time            `json:"record_start_time,omitempty"`   // EDF recording start (UTC)
+	IngestState         string               `json:"ingest_state,omitempty"`
+	SignalRevision      int64                `json:"signal_revision"`
 	SourceFileFormat    string               `json:"source_file_format,omitempty"`    // edf|edfplus|bdf|bdfplus (from EDFlib, not extension)
 	SourceFormatWarning string               `json:"source_format_warning,omitempty"` // set when extension mismatches content
 	SourceFile          *SourceFileMetadata  `json:"source_file,omitempty"`

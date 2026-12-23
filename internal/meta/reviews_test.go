@@ -2,6 +2,7 @@ package meta
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
@@ -171,4 +172,42 @@ func TestReviewAtomicPublication(t *testing.T) {
 	require.Equal(t, decided.Consensus, v.Labels)
 	_, err = reviewer.Revise(ctx, v.SetID, 1, []domain.Annotation{})
 	require.ErrorIs(t, err, errdefs.ErrConflict)
+	_, err = reviewer.store.SaveAnnotationRevision(ctx, "s", v.SetID, 1, sampleLabels("change"))
+	require.ErrorIs(t, err, errdefs.ErrConflict)
+	_, err = reviewer.store.RestoreAnnotationRevision(ctx, "s", v.SetID, 1, 1)
+	require.ErrorIs(t, err, errdefs.ErrConflict)
+	require.ErrorIs(t, reviewer.store.DeleteAnnotationSet(ctx, "s", v.SetID), errdefs.ErrConflict)
+	require.ErrorIs(t, reviewer.store.UpdateAnnotationSet(ctx, "s", v.SetID, domain.AnnotationSetInfo{Name: "change"}), errdefs.ErrConflict)
+
+}
+
+func TestReviewRejectsUnusableAssignee(t *testing.T) {
+	a := annotationFixture(t)
+	_, err := a.CreateTask(t.Context(), "blind", []string{"b", strings.Repeat("x", 129)})
+	require.ErrorIs(t, err, errdefs.ErrInvalidArgument)
+	tasks, err := a.Tasks(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, tasks)
+}
+
+func TestReviewDirectAndScopedRevisionRace(t *testing.T) {
+	a := annotationFixture(t)
+	ctx := t.Context()
+	v, err := a.Create(ctx, "marks", sampleLabels("first"))
+	require.NoError(t, err)
+	published, err := a.Publish(ctx, v.SetID, 1)
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	var direct, scoped error
+	wg.Go(func() { _, direct = a.store.SaveAnnotationRevision(ctx, "s", v.SetID, 1, sampleLabels("direct")) })
+	wg.Go(func() { _, scoped = a.Revise(ctx, v.SetID, 1, sampleLabels("scoped")) })
+	wg.Wait()
+	if direct != nil {
+		direct, scoped = scoped, direct
+	}
+	require.NoError(t, direct)
+	require.ErrorIs(t, scoped, errdefs.ErrConflict)
+	old, err := a.Version(ctx, v.SetID, 1)
+	require.NoError(t, err)
+	require.Equal(t, published, old)
 }

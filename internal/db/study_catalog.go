@@ -85,6 +85,15 @@ func (db *Database) createStudy(ctx context.Context, study *storage.StudyRecord)
 	return nil
 }
 
+func (db *Database) IngestState(ctx context.Context, studyID string) (string, string, error) {
+	return db.store.IngestState(ctx, studyID)
+}
+func (db *Database) SetIngestState(ctx context.Context, studyID, state, detail string) error {
+	db.opMu.Lock()
+	defer db.opMu.Unlock()
+	return db.store.SetIngestState(ctx, studyID, state, detail)
+}
+
 // GetStudy retrieves a domain study by ID.
 func (db *Database) GetStudy(ctx context.Context, studyID string) (*domain.Study, error) {
 	record, err := db.GetStudyRecord(ctx, studyID)
@@ -110,7 +119,16 @@ func (db *Database) GetStudyRecord(ctx context.Context, studyID string) (*storag
 
 // GetStudyMetadata returns the public catalog projection of a study.
 func (db *Database) GetStudyMetadata(ctx context.Context, studyID string) (*domain.StudyMetadata, error) {
-	return db.store.GetStudyMetadata(ctx, studyID)
+	m, err := db.store.GetStudyMetadata(ctx, studyID)
+	if err != nil {
+		return nil, err
+	}
+	state, _, err := db.store.IngestState(ctx, studyID)
+	if err != nil {
+		return nil, err
+	}
+	m.IngestState = state
+	return m, nil
 }
 
 // UpdateStudy updates a study.
@@ -239,15 +257,25 @@ func (db *Database) FindStudies(ctx context.Context, attrs map[string]string) ([
 
 // FindStudyMetadata finds public study projections by attributes.
 func (db *Database) FindStudyMetadata(ctx context.Context, attrs map[string]string) ([]*domain.StudyMetadata, error) {
-	if len(attrs) == 0 {
-		return []*domain.StudyMetadata{}, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return db.store.ListStudyMetadata(ctx, attrs)
+	items, err := db.store.ListStudyMetadata(ctx, attrs)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		item.IngestState, _, err = db.store.IngestState(ctx, item.StudyID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 
 // ListStudyMetadata returns the active catalog in ListStudies order.
 func (db *Database) ListStudyMetadata(ctx context.Context) ([]*domain.StudyMetadata, error) {
-	return db.store.ListStudyMetadata(ctx, nil)
+	return db.FindStudyMetadata(ctx, nil)
 }
 
 // ListStudies returns all study IDs.

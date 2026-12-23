@@ -108,9 +108,15 @@ for id, values := range samples {
 
 ## 数据与边界 / Data and responsibilities
 
-Go 的 [人员登记接口](docs/PEOPLE.md) 支持独立库和共享 Catalog。元数据版本 5 需要新建数据库，无法直接打开旧库或恢复旧格式备份。参见[冻结、窗口与恢复](docs/RESEARCH.md)。
+### 当前本地库行为
 
-The Go [identity registry](docs/PEOPLE.md) supports standalone and shared databases. Schema 5 requires a new database. See [research operations](docs/RESEARCH.md) for snapshot, binding and recovery examples.
+Storage 在打开数据库时锁定数据目录。同一目录只能由一个进程写入，数据库目录和元数据文件默认仅当前用户可访问。Study 持久化导入状态。Studio 上传时先标记为 importing，成功 flush 后标记为 ready，只有 ready Study 可以冻结。断点恢复会先重新进入 importing。
+
+独立 Storage 库与服务器共享 Catalog 的身份范围不同，不能直接挂接到现有服务端 Catalog。将录音导入服务器时，在 Studio 连接服务端后重新导入原始 EDF、BDF、FIF 或 BIDS 数据。导入会创建服务端 Study 和信号数据。随后在服务端重新登记受试者归属。标注可先从 Studio 导出 JSON，再导入服务端并核对时间范围。身份映射不会自动从独立本地库合并到共享登记。
+
+Go 的 [人员登记接口](docs/PEOPLE.md) 支持独立库和共享 Catalog。元数据版本 8 需要新建数据库，无法直接打开旧库或恢复旧格式备份。参见[冻结、窗口与恢复](docs/RESEARCH.md)。
+
+The Go [identity registry](docs/PEOPLE.md) supports standalone and shared databases. Schema 8 requires a new database. See [research operations](docs/RESEARCH.md) for snapshot, binding and recovery examples.
 
 - `Store` 独占数据库目录，维护 SQLite 元数据、WAL、MemTable 和不可变 EDB 段。`OpenEDB` 仅打开一个只读段。跨文件、未刷盘样本及标注请通过数据库读取。
 - `SignalCoverage` 描述通道实际覆盖。需要在一次操作中保留所有通道的类型和缺口时使用 `QueryStudySignalSnapshot`。批量返回的紧凑数组不能单独区分缺失位置与真实零值。
@@ -119,6 +125,6 @@ The Go [identity registry](docs/PEOPLE.md) supports standalone and shared databa
 
 `Store` owns a database directory with SQLite metadata, WAL, MemTables and immutable EDB segments. Open one read-only segment with `OpenEDB`. Use the database for cross-file queries, unflushed data and annotations. `SignalCoverage` describes occupied ranges. `QueryStudySignalSnapshot` preserves typed spans across channels in one operation. Packed values alone cannot locate gaps.
 
-Working labels, saved revisions, quality marks and acquisition events have separate lifecycles. Storage owns registration, review and frozen datasets. The server controls permissions and budgets. Studio handles file conversion, quality detection and signal analysis. The EDF/BDF importer under `test/bench/internal/ingest` serves benchmark workloads. For source builds, add Storage and Codec to the parent workspace with `go work use ./eegdb-storage ./eegdb-codec`. Verify the checkout with `go test ./...`.
+Working labels, saved revisions, quality marks and acquisition events have separate lifecycles. Saved annotation revisions retain the signal revision from which they were created. Storage owns registration, review and frozen datasets. The server controls permissions and budgets. Studio handles file conversion, quality detection and signal analysis. The EDF/BDF importer under `test/bench/internal/ingest` serves benchmark workloads. For source builds, add Storage and Codec to the parent workspace with `go work use ./eegdb-storage ./eegdb-codec`. Verify the checkout with `go test ./...`.
 
 [文档 / Documentation](docs/README.md) · [C](bindings/c/README.md) · [Python](bindings/python/README.md) · [.NET](bindings/dotnet/README.md)

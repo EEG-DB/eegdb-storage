@@ -3,8 +3,10 @@ package meta
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -44,9 +46,12 @@ func NewStoreWithCatalog(basePath string, catalog *Catalog) (*Store, error) {
 		catalogID = catalog.id
 	}
 	storeLog.Debug("creating store", "base_path", basePath)
-	if err := os.MkdirAll(basePath, 0755); err != nil {
+	if err := os.MkdirAll(basePath, 0700); err != nil {
 		storeLog.Error("create store dir failed", "base_path", basePath, "err", err)
 		return nil, fmt.Errorf("create store dir: %w", err)
+	}
+	if err := os.Chmod(basePath, 0700); err != nil {
+		return nil, fmt.Errorf("secure metadata directory: %w", err)
 	}
 
 	db, err := openMetaDB(basePath, catalogID)
@@ -55,6 +60,10 @@ func NewStoreWithCatalog(basePath string, catalog *Catalog) (*Store, error) {
 		return nil, err
 	}
 
+	if err := os.Chmod(filepath.Join(basePath, "meta.db"), 0600); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("secure metadata file: %w", err)
+	}
 	s := &Store{basePath: basePath, db: db, catalog: catalog}
 	if err := db.QueryRowContext(context.Background(), "SELECT instance_id,catalog_id FROM database_identity WHERE singleton=1").Scan(&s.identity.InstanceID, &s.identity.CatalogID); err != nil {
 		db.Close()
@@ -151,6 +160,58 @@ func (s *Store) Get(ctx context.Context, studyID string) (*storage.StudyRecord, 
 		return nil, err
 	}
 	return study, nil
+}
+
+// IngestState reports whether a Study is complete enough for research use.
+func (s *Store) IngestState(ctx context.Context, studyID string) (string, string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var state, detail string
+	err := s.db.QueryRowContext(ctx, "SELECT ingest_state,ingest_error FROM studies WHERE study_id=? AND deletion_state='active'", studyID).Scan(&state, &detail)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", errdefs.NotFound("study", studyID)
+	}
+	return state, detail, err
+}
+func (s *Store) SetIngestState(ctx context.Context, studyID, state, detail string) error {
+	if state != "importing" && state != "ready" && state != "failed" {
+		return errdefs.InvalidArgument("invalid ingest state")
+	}
+	if len(detail) > 512 {
+		return errdefs.InvalidArgument("ingest error exceeds 512 bytes")
+	}
+	if state != "failed" {
+		detail = ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, "UPDATE studies SET ingest_state=?,ingest_error=?,updated_at=? WHERE study_id=? AND deletion_state='active'", state, detail, time.Now().UTC().Format(time.RFC3339Nano), studyID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		return errdefs.NotFound("study", studyID)
+	}
+	return nil
+}
+
+// AdvanceSignalRevision invalidates annotation bindings after a signal write.
+func (s *Store) AdvanceSignalRevision(ctx context.Context, studyID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, "UPDATE studies SET signal_revision=signal_revision+1 WHERE study_id=? AND deletion_state='active'", studyID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errdefs.NotFound("study", studyID)
+	}
+	return nil
 }
 
 // Update updates an existing study.

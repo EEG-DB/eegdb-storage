@@ -8,7 +8,7 @@ import (
 	sqliteinfra "github.com/EEG-DB/eegdb-storage/internal/sqlite"
 )
 
-const schemaVersion = 5
+const schemaVersion = 8
 
 const currentSchema = `
 CREATE TABLE database_identity (
@@ -32,7 +32,10 @@ CREATE TABLE IF NOT EXISTS studies (
     record_start_time   TEXT NOT NULL DEFAULT '',
     source_file_format   TEXT NOT NULL DEFAULT '',
     source_format_warning TEXT NOT NULL DEFAULT '',
-    deletion_state TEXT NOT NULL DEFAULT 'active'
+    deletion_state TEXT NOT NULL DEFAULT 'active',
+    ingest_state TEXT NOT NULL DEFAULT 'ready' CHECK(ingest_state IN ('importing','ready','failed')),
+    ingest_error TEXT NOT NULL DEFAULT '',
+    signal_revision INTEGER NOT NULL DEFAULT 0 CHECK(signal_revision >= 0)
 );
 
 
@@ -163,6 +166,7 @@ CREATE TABLE annotation_revisions (
     set_id TEXT NOT NULL REFERENCES annotation_sets(set_id) ON DELETE CASCADE,
     revision INTEGER NOT NULL CHECK(revision > 0),
     created_at TEXT NOT NULL,
+    signal_revision INTEGER NOT NULL CHECK(signal_revision >= 0),
     metadata TEXT NOT NULL CHECK(json_valid(metadata)), labels TEXT NOT NULL CHECK(json_type(labels)='array'),
     PRIMARY KEY(set_id,revision)
 );

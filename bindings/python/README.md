@@ -4,6 +4,10 @@ Python 绑定通过打包的原生库打开本地 EEGDB 数据库目录。需要
 
 The Python binding opens a local EEGDB storage directory through a bundled native library. Use a wheel built for your operating system and architecture with Python 3.10 or newer.
 
+通过 [科研接口](../../docs/RESEARCH.md) 冻结和读取快照。`read_windows(windows, snapshot_id, packed=True)` 在每个通道返回小端字节串 `samples_le`，按 `spans` 还原有效位置。省略 `packed` 时，`samples` 为 Python 列表。
+
+`set_ingest_state(study_id, state, detail="")` 用于记录导入生命周期。状态只能是 `importing`、`ready` 或 `failed`。只有 `ready` Study 可以冻结。
+
 <a id="build-and-install"></a>
 
 ## 构建与安装 / Build and install

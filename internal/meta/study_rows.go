@@ -42,8 +42,8 @@ func insertStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) 
 		`INSERT INTO studies(
 			study_id, name, created_at, updated_at, start_index, end_index, num_samples,
 			subject_id, patient_id, data_record_dur_sec, record_start_time,
-			source_file_format, source_format_warning
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			source_file_format, source_format_warning, ingest_state
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		study.StudyID,
 		study.Name,
 		createdAt.UTC().Format(time.RFC3339Nano),
@@ -57,6 +57,12 @@ func insertStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) 
 		formatStudyTime(study.RecordStartTime),
 		study.SourceFileFormat,
 		study.SourceFormatWarning,
+		func() string {
+			if study.IngestState == "" {
+				return "ready"
+			}
+			return study.IngestState
+		}(),
 	); err != nil {
 		return fmt.Errorf("insert study: %w", err)
 	}
@@ -217,7 +223,7 @@ func loadStudyWithState(ctx context.Context, q studyExecutor, studyID string, ac
 const studyBaseSelect = `
 		SELECT study_id, name, created_at, start_index, end_index, num_samples,
 		       subject_id, patient_id, data_record_dur_sec, record_start_time,
-		       source_file_format, source_format_warning
+		       source_file_format, source_format_warning, ingest_state, signal_revision
 		FROM studies`
 
 type studyScanner interface{ Scan(...any) error }
@@ -244,11 +250,13 @@ func scanStudyBase(row studyScanner) (*storage.StudyRecord, error) {
 		recordStartTime     string
 		sourceFileFormat    string
 		sourceFormatWarning string
+		ingestState         string
+		signalRevision      int64
 	)
 	err := row.Scan(&studyID,
 		&name, &createdAt, &startIndex, &endIndex, &numSamples,
 		&subjectID, &patientID, &dataRecordDurSec, &recordStartTime,
-		&sourceFileFormat, &sourceFormatWarning,
+		&sourceFileFormat, &sourceFormatWarning, &ingestState, &signalRevision,
 	)
 	if err != nil {
 		return nil, err
@@ -269,6 +277,8 @@ func scanStudyBase(row studyScanner) (*storage.StudyRecord, error) {
 		SubjectID: subjectID, PatientID: patientID, DataRecordDurSec: dataRecordDurSec,
 		RecordStartTime: recordTime, SourceFileFormat: sourceFileFormat,
 		SourceFormatWarning: sourceFormatWarning,
+		IngestState:         ingestState,
+		SignalRevision:      signalRevision,
 	}}, nil
 }
 

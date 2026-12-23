@@ -19,6 +19,10 @@ Use the `Eegdb.Storage/Eegdb.Storage.csproj` project as a reference. Keep the na
 
 [科研标注、显式版本保存与恢复 / Research annotation API](../../docs/ANNOTATIONS.md)
 
+[`ResearchJson`、`ReadWindows` 和错误码 / Research, packed windows and status codes](../../docs/RESEARCH.md#binding-contract)
+
+`ResearchJson` 支持 `ingest_state` 操作。省略 `state` 时读取状态，传入 `importing`、`ready` 或 `failed` 时更新状态。`detail` 最多 512 字节。
+
 ## 生命周期 / Lifetime
 
 一个数据库目录由一个进程独占。按通道索引读取半开区间，INT24 使用有符号 32 位容器。通过 `Storage.AnnotationsJson` 管理工作标签和版本。使用完毕后释放数据库和文件句柄。

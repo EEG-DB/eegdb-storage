@@ -62,26 +62,59 @@ func (s *Store) BackupLinks(ctx context.Context, image *Catalog) (*ScopedLinks, 
 	})
 }
 
+// A scoped export partitions every active study into a confirmed group or
+// pending review. Check both directions before creating any private identity.
+func (links *ScopedLinks) validate(studies []string) error {
+	remaining := make(map[string]bool, len(studies))
+	for _, id := range studies {
+		remaining[id] = true
+	}
+	for id, group := range links.Groups {
+		if !remaining[id] || group == "" || links.Groups[group] != group {
+			return fmt.Errorf("invalid identity group for study %q", id)
+		}
+		delete(remaining, id)
+	}
+	for _, id := range links.Review {
+		if !remaining[id] {
+			return fmt.Errorf("invalid or duplicate review for study %q", id)
+		}
+		delete(remaining, id)
+	}
+	for id := range remaining {
+		return fmt.Errorf("missing identity mapping for study %q", id)
+	}
+	return nil
+}
+
 // Localize is only used on isolated restoration staging files. The caller
 // closes the metadata store immediately after this transaction.
 func (s *Store) Localize(ctx context.Context, links *ScopedLinks, clone bool) error {
+	if s.identity.CatalogID != "" {
+		if links == nil {
+			return ErrCatalogUnavailable
+		}
+		studies, err := s.List(ctx)
+		if err != nil {
+			return err
+		}
+		if err := links.validate(studies); err != nil {
+			return err
+		}
+	} else if links != nil {
+		return fmt.Errorf("unexpected shared identity mapping for standalone database")
+	}
 	return s.db.Update(ctx, func(tx *sql.Tx) error {
 		scope := s.identity.InstanceID
 		if clone {
 			scope = rand.Text()
 		}
 		if s.identity.CatalogID != "" {
-			if links == nil {
-				return ErrCatalogUnavailable
-			}
 			if err := createRegistry(ctx, tx); err != nil {
 				return err
 			}
 			people := map[string]string{}
 			for sid, group := range links.Groups {
-				if group == "" || links.Groups[group] != group {
-					return fmt.Errorf("invalid identity group for %s", sid)
-				}
 				if people[group] == "" {
 					people[group] = rand.Text()
 					if _, err := tx.ExecContext(ctx, "INSERT INTO persons(id,digest) VALUES(?,randomblob(32))", people[group]); err != nil {

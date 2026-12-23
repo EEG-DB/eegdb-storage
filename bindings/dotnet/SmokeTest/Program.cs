@@ -37,11 +37,48 @@ AssertPublicApiSurface();
 if (args is ["--fixture", var path])
 {
     using var fixture = new Storage(path);
-    var data = fixture.ReadWindows("""{"windows":[{"study_id":"shared","channels":[0],"idx_start":4294967300,"idx_end":4294967304}]}""");
-    if (!data.Samples.SequenceEqual(new byte[] {0, 0, 254, 255, 7, 0}) ||
-        !data.Metadata.Contains("\"start\":4294967303") ||
-        !fixture.ResearchJson("""{"op":"list"}""").Contains("\"version\":\"v1\""))
-        throw new Exception("Shared fixture mismatch");
+    var cancelled = new CancellationToken(canceled: true);
+    try
+    {
+        fixture.CheckIntegrityAsync(cancellationToken: cancelled).GetAwaiter().GetResult();
+        throw new Exception("Integrity check did not cancel");
+    }
+    catch (OperationCanceledException ex) when (ex.CancellationToken == cancelled) { }
+    if (JsonNode.Parse(fixture.CheckIntegrityJson())!["ok"]!.GetValue<bool>() != true)
+        throw new Exception("Integrity check failed after cancellation");
+    var request = JsonNode.Parse("""{"windows":[{"study_id":"shared","channels":[0],"idx_start":4294967300,"idx_end":4294967304}]}""")!;
+    void ExpectFailure(int code)
+    {
+        try { fixture.ReadWindows(request.ToJsonString()); }
+        catch (InvalidOperationException ex) when (Equals(ex.Data["StorageCode"], code)) { return; }
+        throw new Exception($"Missing storage error {code}");
+    }
+    ExpectFailure(-3);
+    var versions = JsonNode.Parse(fixture.ResearchJson("""{"op":"list"}"""))!.AsArray();
+    if (versions.Count != 2) throw new Exception("Missing fixture versions");
+    for (int rev = 1; rev <= 2; rev++)
+    {
+        var summary = versions.Single(v => v!["version"]!.GetValue<string>() == $"v{rev}")!;
+        var id = summary["snapshot_id"]!.GetValue<string>();
+        var manifest = new JsonObject { ["op"] = "manifest", ["snapshot_id"] = id };
+        var member = JsonNode.Parse(fixture.ResearchJson(manifest.ToJsonString()))!["members"]![0]!;
+        var label = member["labels"]![0]!;
+        if (member["split"]!.GetValue<string>() != "test" || member["study_id"]!.GetValue<string>() != "shared" ||
+            member["revision"]!.GetValue<int>() != rev || member["layer"]!["layer_id"]!.GetValue<string>() != "events" ||
+            label["label"]!.GetValue<string>() != (rev == 1 ? "First" : "Second") ||
+            label["channel_id"]!.GetValue<int>() != 0 || label["start_us"]!.GetValue<long>() != 0 ||
+            (rev == 1 ? label["confidence"]?.GetValue<double>() != 0 : label.AsObject().ContainsKey("confidence")))
+            throw new Exception("Frozen label mismatch");
+        request["snapshot_id"] = id;
+        request["limit"] = 3;
+        ExpectFailure(-5);
+        request["limit"] = 4;
+        var data = fixture.ReadWindows(request.ToJsonString());
+        var spans = JsonNode.Parse(data.Metadata)![0]!["channels"]![0]!["spans"];
+        if (!data.Samples.SequenceEqual(new byte[] {0, 0, 254, 255, 7, 0}) ||
+            !JsonNode.DeepEquals(spans, JsonNode.Parse("""[{"start":4294967300,"end":4294967302},{"start":4294967303,"end":4294967304}]""")))
+            throw new Exception("Shared fixture sample mismatch");
+    }
     return;
 }
 

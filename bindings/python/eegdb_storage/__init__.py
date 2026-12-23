@@ -150,8 +150,16 @@ class Storage:
         payload = json.dumps(dict(op=op, **fields), allow_nan=False).encode()
         return self._json_result(self._lib.eegdb_storage_research_json, payload)
 
-    def read_windows(self, windows, snapshot_id="", *, limit=0, timeout_ms=0):
-        """Return ordered windows with packed samples and explicit coverage spans."""
+    def set_ingest_state(self, study_id, state, detail=""):
+        """Set an import lifecycle state for a Study."""
+        return self.research("ingest_state", study_id=study_id, state=state, detail=detail)
+
+    def ingest_state(self, study_id):
+        """Return the import lifecycle state and detail for a Study."""
+        return self.research("ingest_state", study_id=study_id)
+
+    def read_windows(self, windows, snapshot_id="", *, limit=0, timeout_ms=0, packed=False):
+        """Return ordered windows. With packed=True, each channel has samples_le bytes instead of a list."""
         import struct
         payload = json.dumps(dict(windows=windows, snapshot_id=snapshot_id,
                                   limit=limit, timeout_ms=timeout_ms)).encode()
@@ -167,8 +175,15 @@ class Storage:
             for window in result:
                 for c in window["channels"]:
                     fmt = formats[c["data_type"]]
-                    c["samples"] = list(struct.unpack_from(
-                        f"<{c['sample_count']}{fmt}", data, c.pop("byte_offset")))
+                    start = c.pop("byte_offset")
+                    count = c["sample_count"]
+                    if packed:
+                        end = start + count * struct.calcsize("<" + fmt)
+                        if not 0 <= start <= end <= len(data):
+                            raise StorageError("invalid native sample buffer range")
+                        c["samples_le"] = data[start:end]
+                    else:
+                        c["samples"] = list(struct.unpack_from(f"<{count}{fmt}", data, start))
                     c["spans"] = c["spans"] or []
             return result
         finally:

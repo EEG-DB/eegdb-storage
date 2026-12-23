@@ -27,10 +27,11 @@ type AnnotationSet struct {
 
 type AnnotationRevision struct {
 	AnnotationSetInfo
-	SetID     string       `json:"set_id"`
-	Revision  int64        `json:"revision"`
-	CreatedAt string       `json:"created_at"`
-	Labels    []Annotation `json:"labels"`
+	SetID          string       `json:"set_id"`
+	Revision       int64        `json:"revision"`
+	SignalRevision int64        `json:"signal_revision"`
+	CreatedAt      string       `json:"created_at"`
+	Labels         []Annotation `json:"labels"`
 }
 
 type AnnotationFilter struct {

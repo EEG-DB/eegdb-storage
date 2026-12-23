@@ -30,6 +30,9 @@ func (db *Database) WriteSample(ctx context.Context, studyID string, channelID u
 	if err := db.validateWriteTarget(ctx, studyID, channelID, domain.DataTypeADC_RAW_INT16); err != nil {
 		return err
 	}
+	if err := db.store.AdvanceSignalRevision(ctx, studyID); err != nil {
+		return err
+	}
 	if err := db.memtables.Write(studyID, channelID, sampleIndex, value); err != nil {
 		db.logger.Error("write sample failed", "study_id", studyID, "channel_id", channelID, "err", err)
 		return err
@@ -52,6 +55,11 @@ func (db *Database) WriteSampleBatch(ctx context.Context, studyID string, channe
 	if err := db.validateWriteTarget(ctx, studyID, channelID, domain.DataTypeADC_RAW_INT16); err != nil {
 		return 0, err
 	}
+	if len(values) > 0 {
+		if err := db.store.AdvanceSignalRevision(ctx, studyID); err != nil {
+			return 0, err
+		}
+	}
 	return db.memtables.WriteBatch(studyID, channelID, sampleIndices, values)
 }
 
@@ -68,6 +76,11 @@ func (db *Database) WriteContinuousBatch(ctx context.Context, studyID string, ch
 	}
 	if err := db.validateWriteTarget(ctx, studyID, channelID, batch.DataType); err != nil {
 		return 0, err
+	}
+	if batch.Count() > 0 {
+		if err := db.store.AdvanceSignalRevision(ctx, studyID); err != nil {
+			return 0, err
+		}
 	}
 	if batch.DataType == domain.DataTypeADC_RAW_INT16 {
 		values := batch.Int16

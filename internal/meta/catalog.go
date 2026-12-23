@@ -52,6 +52,10 @@ func OpenCatalog(dir string) (*Catalog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCatalogUnavailable, err)
 	}
+	if err = os.Chmod(path, 0600); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%w: secure catalog: %w", ErrCatalogUnavailable, err)
+	}
 	c := &Catalog{db: db, path: path}
 	err = db.Update(ctx, func(tx *sql.Tx) error {
 		var version int

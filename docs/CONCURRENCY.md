@@ -1,6 +1,6 @@
 # 并发与一致性 / Concurrency and consistency
 
-一个数据库目录只由一个进程打开。在进程内共享数据库实例。与关闭操作协调，避免在其他线程使用原生句柄时释放句柄。
+一个数据库目录只由一个进程打开。Storage 在 Unix 使用文件锁，在 Windows 使用目录锁文件，第二个进程会在 `Open` 时失败。在进程内共享数据库实例。与关闭操作协调，避免在其他线程使用原生句柄时释放句柄。
 
 ## 可见性
 
@@ -17,7 +17,7 @@
 
 ## English
 
-Open a directory in one process and coordinate handle shutdown with callers. The per-study MemTable manager orders accepted writes by WAL sequence. Later writes win at overlapping indices. Reads begun after acknowledgement observe that write or a replacement. Concurrent reads may see either state. A batch is one ordered operation. Separate channels, metadata, events and labels have independent commit boundaries.
+Open a directory in one process. Storage uses a file lock on Unix and a lock file on Windows, so a second process fails during `Open`. Coordinate handle shutdown with callers. The per-study MemTable manager orders accepted writes by WAL sequence. Later writes win at overlapping indices. Reads begun after acknowledgement observe that write or a replacement. Concurrent reads may see either state. A batch is one ordered operation. Separate channels, metadata, events and labels have independent commit boundaries.
 
 Flush switches generations and waits for captured generations to publish. A segment becomes visible before its MemTable is released. Readers capture memory before resolving file references. For a stable view, `QueryStudySignalSnapshot` holds the database operation lock across all channels of one study. It preserves types and gaps while blocking writes, compaction, deletion and storage GC. Equal indices can correspond to different times across sampling rates.
 

@@ -316,6 +316,9 @@ func (s *Store) QueryAnnotations(ctx context.Context, study, id string, f domain
 // atomically, including [] for an explicitly empty revision.
 func snapshot(ctx context.Context, tx *sql.Tx, set domain.AnnotationSet, labels []domain.Annotation) (domain.AnnotationRevision, error) {
 	v := domain.AnnotationRevision{SetID: set.SetID, Revision: set.Revision + 1, AnnotationSetInfo: set.AnnotationSetInfo, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	if err := tx.QueryRowContext(ctx, "SELECT signal_revision FROM studies WHERE study_id=?", set.StudyID).Scan(&v.SignalRevision); err != nil {
+		return v, err
+	}
 	var err error
 	if labels == nil {
 		v.Labels, err = queryLabels(ctx, tx, set.SetID, domain.AnnotationFilter{})
@@ -336,7 +339,7 @@ func snapshot(ctx context.Context, tx *sql.Tx, set domain.AnnotationSet, labels 
 	if err != nil {
 		return v, err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO annotation_revisions(set_id,revision,created_at,metadata,labels) VALUES(?,?,?,?,?)", v.SetID, v.Revision, v.CreatedAt, string(meta), string(raw))
+	_, err = tx.ExecContext(ctx, "INSERT INTO annotation_revisions(set_id,revision,created_at,signal_revision,metadata,labels) VALUES(?,?,?,?,?,?)", v.SetID, v.Revision, v.CreatedAt, v.SignalRevision, string(meta), string(raw))
 	if err != nil {
 		return v, err
 	}
@@ -379,7 +382,7 @@ func (s *Store) GetAnnotationRevision(ctx context.Context, study, id string, rev
 func (s *Store) AnnotationHistory(ctx context.Context, study, id string) ([]domain.AnnotationRevision, error) {
 	vs := []domain.AnnotationRevision{}
 	err := s.annotationTx(ctx, study, id, false, func(tx *sql.Tx, _ domain.AnnotationSet) error {
-		rows, err := tx.QueryContext(ctx, `SELECT r.set_id,r.revision,r.created_at,r.metadata FROM annotation_revisions r
+		rows, err := tx.QueryContext(ctx, `SELECT r.set_id,r.revision,r.created_at,r.signal_revision,r.metadata FROM annotation_revisions r
  JOIN annotation_sets a ON a.set_id=r.set_id WHERE a.study_id=? AND (?='' OR r.set_id=?) ORDER BY r.set_id,r.revision DESC`, study, id, id)
 		if err != nil {
 			return err
@@ -388,7 +391,7 @@ func (s *Store) AnnotationHistory(ctx context.Context, study, id string) ([]doma
 		for rows.Next() {
 			var v domain.AnnotationRevision
 			var info string
-			if err = rows.Scan(&v.SetID, &v.Revision, &v.CreatedAt, &info); err != nil {
+			if err = rows.Scan(&v.SetID, &v.Revision, &v.CreatedAt, &v.SignalRevision, &info); err != nil {
 				return err
 			}
 			if err = json.Unmarshal([]byte(info), &v.AnnotationSetInfo); err != nil {
@@ -404,7 +407,7 @@ func (s *Store) AnnotationHistory(ctx context.Context, study, id string) ([]doma
 func readRevision(ctx context.Context, tx *sql.Tx, id string, revision int64) (domain.AnnotationRevision, error) {
 	var v domain.AnnotationRevision
 	var raw, info string
-	err := tx.QueryRowContext(ctx, "SELECT set_id,revision,created_at,metadata,labels FROM annotation_revisions WHERE set_id=? AND revision=?", id, revision).Scan(&v.SetID, &v.Revision, &v.CreatedAt, &info, &raw)
+	err := tx.QueryRowContext(ctx, "SELECT set_id,revision,created_at,signal_revision,metadata,labels FROM annotation_revisions WHERE set_id=? AND revision=?", id, revision).Scan(&v.SetID, &v.Revision, &v.CreatedAt, &v.SignalRevision, &info, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, errdefs.NotFound("annotation revision", id)
 	}

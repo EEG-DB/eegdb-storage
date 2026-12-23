@@ -1,4 +1,5 @@
 import os
+import struct
 from pathlib import Path
 import tempfile
 import threading
@@ -27,7 +28,7 @@ class StorageTest(unittest.TestCase):
             "read_int64_chunks", "write_int16", "read_int16", "write_int24",
             "read_int24", "write_float32", "read_float32", "write_float64",
             "read_float64", "write_int64", "read_int64", "flush",
-            "check_integrity",
+            "check_integrity", "ingest_state", "set_ingest_state",
         }
         expected_edb = {
             "channels", "read_int16", "read_int24", "read_float32",
@@ -43,6 +44,31 @@ class StorageTest(unittest.TestCase):
         }
         self.assertEqual(actual_storage, expected_storage)
         self.assertEqual(actual_edb, expected_edb)
+
+    def test_ingest_state_persists_and_blocks_freeze(self):
+        with tempfile.TemporaryDirectory() as path:
+            with Storage(path) as store:
+                store.create_study({
+                    "study_id": "ingest", "name": "import lifecycle",
+                    "channels": [{"channel_id": 0, "label": "C3", "sample_rate": 256, "data_type": 1}],
+                })
+                store.write_int16("ingest", 0, 0, [1, 2, 3])
+                store.research("link", study_id="ingest", issuer="test", identifier="p1")
+                store.set_ingest_state("ingest", "importing")
+                with self.assertRaises(Exception) as caught:
+                    store.research("freeze", name="import", version="1",
+                                   members=[dict(study_id="ingest", split="train")])
+                self.assertEqual(caught.exception.code, -4)
+                store.set_ingest_state("ingest", "failed", "source read failed")
+            with Storage(path) as store:
+                self.assertEqual(store.ingest_state("ingest"),
+                                 dict(state="failed", detail="source read failed"))
+                store.set_ingest_state("ingest", "ready")
+                self.assertEqual(store.ingest_state("ingest"), dict(state="ready", detail=""))
+                store.flush("ingest")
+                snapshot = store.research("freeze", name="import", version="1",
+                                         members=[dict(study_id="ingest", split="train")])
+                self.assertTrue(snapshot["snapshot_id"])
 
     def test_write_flush_reopen_read(self):
         with tempfile.TemporaryDirectory() as path:
@@ -142,6 +168,9 @@ class StorageTest(unittest.TestCase):
                 windows = [dict(study_id="a", channels=[0], idx_start=0, idx_end=4)]
                 live = store.read_windows(windows)
                 self.assertEqual(live[0]["channels"][0]["samples"], [0, (1 << 60) + 1, -1])
+                packed = store.read_windows(windows, snapshot, packed=True)[0]["channels"][0]
+                self.assertEqual(packed["samples_le"], struct.pack("<3q", 0, (1 << 60) + 1, -1))
+                self.assertEqual(packed["spans"], live[0]["channels"][0]["spans"])
                 store.delete_study("a")
             with Storage(Path(root)/"db") as store:
                 self.assertEqual(store.read_windows(windows, snapshot), live)

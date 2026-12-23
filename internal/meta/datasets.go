@@ -1,20 +1,23 @@
 package meta
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 	"slices"
 	"strings"
+
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 )
 
 const datasetSchema = `
-CREATE TABLE datasets(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,version TEXT NOT NULL,operator TEXT NOT NULL,created TEXT NOT NULL,manifest TEXT NOT NULL,UNIQUE(name,version));
+CREATE TABLE datasets(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,version TEXT NOT NULL,operator TEXT NOT NULL,created TEXT NOT NULL,manifest TEXT NOT NULL,manifest_sha BLOB NOT NULL CHECK(length(manifest_sha)=32),UNIQUE(name,version));
 CREATE TABLE dataset_members(dataset TEXT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,study TEXT NOT NULL,signal_sha TEXT NOT NULL,PRIMARY KEY(dataset,study));
 CREATE INDEX archive_refs ON dataset_members(signal_sha);
 `
@@ -190,7 +193,7 @@ func (s *Store) Published(ctx context.Context, m Selection) (domain.AnnotationRe
 
 // PublishDataset runs under the final source barrier. Reserving the catalog
 // writer keeps other handles from changing identity until the local commit.
-func (s *Store) PublishDataset(ctx context.Context, req DatasetRequest, d Dataset, operator string, subjects []Subject, manifest []byte) error {
+func (s *Store) PublishDataset(ctx context.Context, req DatasetRequest, d Dataset, operator string, subjects []Subject, manifest []byte, digest [sha256.Size]byte) error {
 	_, err := registryLocked(ctx, s, true, func(r *registryTx) (struct{}, error) {
 		latest, err := r.subjects(ctx, req)
 		if err != nil {
@@ -200,7 +203,7 @@ func (s *Store) PublishDataset(ctx context.Context, req DatasetRequest, d Datase
 			return struct{}{}, errdefs.Conflict("person assignments changed during freeze")
 		}
 		commit := func(tx *sql.Tx) error {
-			res, err := tx.ExecContext(ctx, "INSERT INTO datasets VALUES(?,?,?,?,?,?) ON CONFLICT(name,version) DO NOTHING", d.SnapshotID, d.Name, d.Version, operator, d.Created, string(manifest))
+			res, err := tx.ExecContext(ctx, "INSERT INTO datasets VALUES(?,?,?,?,?,?,?) ON CONFLICT(name,version) DO NOTHING", d.SnapshotID, d.Name, d.Version, operator, d.Created, string(manifest), digest[:])
 			if err != nil {
 				return err
 			}
@@ -244,16 +247,20 @@ func (s *Store) DatasetList(ctx context.Context) ([]DatasetSummary, error) {
 func (s *Store) Manifest(ctx context.Context, id string) (Dataset, error) {
 	var d Dataset
 	err := s.db.View(ctx, func(tx *sql.Tx) error {
-		var raw []byte
-		var name, version string
-		if err := tx.QueryRowContext(ctx, "SELECT manifest,name,version FROM datasets WHERE id=?", id).Scan(&raw, &name, &version); err != nil {
+		var raw, expected []byte
+		var name, version, created string
+		if err := tx.QueryRowContext(ctx, "SELECT manifest,manifest_sha,name,version,created FROM datasets WHERE id=?", id).Scan(&raw, &expected, &name, &version, &created); err != nil {
 			return projectionNotFound(err, "dataset", id)
 		}
-		if err := json.Unmarshal(raw, &d); err != nil {
-			return err
+		digest := sha256.Sum256(raw)
+		if !bytes.Equal(expected, digest[:]) {
+			return errdefs.Conflict("manifest checksum mismatch for snapshot " + id)
 		}
-		if d.SnapshotID != id || d.Name != name || d.Version != version || len(d.Members) == 0 {
-			return fmt.Errorf("inconsistent dataset %s", id)
+		if err := json.Unmarshal(raw, &d); err != nil {
+			return fmt.Errorf("%w: invalid manifest for snapshot %s: %v", errdefs.ErrConflict, id, err)
+		}
+		if d.SnapshotID != id || d.Name != name || d.Version != version || d.Created != created || len(d.Members) == 0 {
+			return errdefs.Conflict("inconsistent dataset " + id)
 		}
 		rows, err := tx.QueryContext(ctx, "SELECT study,signal_sha FROM dataset_members WHERE dataset=? ORDER BY rowid", id)
 		if err != nil {
@@ -268,7 +275,7 @@ func (s *Store) Manifest(ctx context.Context, id string) (Dataset, error) {
 			}
 			bytes, err := hex.DecodeString(hash)
 			if err != nil || len(bytes) != 32 || i >= len(d.Members) || d.Members[i].StudyID != study || d.Members[i].SignalSHA != hash {
-				return fmt.Errorf("invalid archive reference %s/%s", id, study)
+				return errdefs.Conflict("invalid archive reference " + id + "/" + study)
 			}
 			i++
 		}
@@ -276,7 +283,7 @@ func (s *Store) Manifest(ctx context.Context, id string) (Dataset, error) {
 			return err
 		}
 		if i != len(d.Members) {
-			return fmt.Errorf("missing archive references in %s", id)
+			return errdefs.Conflict("missing archive references in " + id)
 		}
 		return nil
 	})

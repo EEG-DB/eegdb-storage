@@ -20,6 +20,8 @@ type StudyMetadata struct {
 	Channels            []ChannelDef
 	DataRecordDurSec    float64
 	RecordStartTime     time.Time
+	IngestState         string
+	SignalRevision      int64
 	SourceFileFormat    string
 	SourceFormatWarning string
 	SourceFile          *SourceFileProvenance
@@ -57,6 +59,8 @@ func (s *Study) Metadata() *StudyMetadata {
 		Channels:         append([]ChannelDef(nil), s.Channels...),
 		DataRecordDurSec: s.DataRecordDurSec, RecordStartTime: s.RecordStartTime,
 		SourceFileFormat: s.SourceFileFormat, SourceFormatWarning: s.SourceFormatWarning,
+		IngestState:    s.IngestState,
+		SignalRevision: s.SignalRevision,
 	}
 	if s.SourceFile != nil {
 		metadata.SourceFile = &SourceFileProvenance{

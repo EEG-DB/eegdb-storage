@@ -139,6 +139,19 @@ func RestoreBackup(ctx context.Context, backupDir, destDataDir string) (*BackupM
 	return db.RestoreBackup(ctx, backupDir, destDataDir)
 }
 
+// IngestState returns importing, ready or failed, plus a safe status detail.
+func (s *Store) IngestState(ctx context.Context, studyID string) (string, string, error) {
+	type result struct{ state, detail string }
+	r, err := use(s, func(core *db.Database) (result, error) {
+		a, b, e := core.IngestState(ctx, studyID)
+		return result{a, b}, e
+	})
+	return r.state, r.detail, err
+}
+func (s *Store) SetIngestState(ctx context.Context, studyID, state, detail string) error {
+	return useErr(s, func(core *db.Database) error { return core.SetIngestState(ctx, studyID, state, detail) })
+}
+
 // ReadBackupManifest reads backup metadata without restoring its contents.
 func ReadBackupManifest(backupDir string) (*BackupManifest, error) {
 	return db.ReadBackupManifest(backupDir)

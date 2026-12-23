@@ -72,7 +72,7 @@ func (m *Maintenance) backupLocked(ctx context.Context, destDir string, image *m
 	}
 
 	dataDest := filepath.Join(destDir, "data")
-	if err := os.MkdirAll(dataDest, 0755); err != nil {
+	if err := os.MkdirAll(dataDest, 0700); err != nil {
 		return nil, err
 	}
 	links, err := m.store.BackupLinks(ctx, image)
@@ -255,7 +255,7 @@ func ensureEmptyDir(dir string) error {
 	if !os.IsNotExist(err) {
 		return err
 	}
-	return os.MkdirAll(dir, 0755)
+	return os.MkdirAll(dir, 0700)
 }
 
 func isSubpath(parent, child string) bool {
@@ -297,7 +297,7 @@ func copyBackupTree(ctx context.Context, srcRoot, dstRoot string, manifest *Back
 		}
 		dst := filepath.Join(dstRoot, rel)
 		if d.IsDir() {
-			return os.MkdirAll(dst, 0755)
+			return os.MkdirAll(dst, 0700)
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -354,7 +354,7 @@ func copyRestoreTree(ctx context.Context, srcRoot, dstRoot string, manifest *Bac
 		}
 		dst := filepath.Join(dstRoot, rel)
 		if d.IsDir() {
-			return os.MkdirAll(dst, 0755)
+			return os.MkdirAll(dst, 0700)
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -425,7 +425,7 @@ func verifyRestoredDataDir(ctx context.Context, dataDir string) error {
 
 func writeBackupManifest(destDir string, manifest *BackupManifest) error {
 	path := filepath.Join(destDir, backupManifestName)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
@@ -436,7 +436,7 @@ func writeBackupManifest(destDir string, manifest *BackupManifest) error {
 }
 
 func copyFileWithHash(ctx context.Context, src, dst string, mode os.FileMode) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 		return "", err
 	}
 	in, err := os.Open(src)

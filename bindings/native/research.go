@@ -65,6 +65,8 @@ type researchRequest struct {
 	Dest       string                   `json:"dest"`
 	Limit      int                      `json:"limit"`
 	Timeout    int64                    `json:"timeout_ms"`
+	State      string                   `json:"state"`
+	Detail     string                   `json:"detail"`
 }
 
 func (r *researchRequest) parse(request *C.char) (context.Context, context.CancelFunc, error) {
@@ -135,6 +137,12 @@ func (r researchRequest) run(ctx context.Context, s *storage.Store) (any, error)
 		return a.PublishConsensus(ctx, r.Task)
 	case "fingerprint":
 		return s.Fingerprint(ctx, r.Study)
+	case "ingest_state":
+		if r.State == "" {
+			state, detail, err := s.IngestState(ctx, r.Study)
+			return map[string]string{"state": state, "detail": detail}, err
+		}
+		return struct{}{}, s.SetIngestState(ctx, r.Study, r.State, r.Detail)
 	case "duplicates":
 		return s.CheckDuplicates(ctx, r.Studies, r.Mode, r.Limit)
 	case "freeze":

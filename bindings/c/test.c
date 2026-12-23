@@ -74,13 +74,15 @@ static int wait_snapshot(eegdb_storage_client *client, uint64_t job) {
   return fail("snapshot timeout", NULL);
 }
 
-static int wait_integrity(eegdb_storage_client *client, uint64_t job) {
+static int wait_integrity(eegdb_storage_client *client, uint64_t job, int cancelling) {
   for (int i = 0; i < 1000; ++i) {
     char *json = NULL, *error = NULL;
     int done = 0;
-    if (eegdb_storage_client_check_integrity_poll(
-            client, job, &json, &done, &error) != EEGDB_STORAGE_OK)
-      return fail("poll integrity", error);
+    int status = eegdb_storage_client_check_integrity_poll(client, job, &json, &done, &error);
+    /* A short check can finish before the cancellation request arrives. */
+    if (cancelling && status == EEGDB_STORAGE_CANCELLED && done && !json)
+      return expect_error(status, &error, "cancel integrity");
+    if (status != EEGDB_STORAGE_OK) return fail("poll integrity", error);
     if (done) {
       int bad = json == NULL || strstr(json, "\"ok\":true") == NULL;
       eegdb_storage_client_free(json);
@@ -175,17 +177,55 @@ int main(int argc, char **argv) {
     CHECK(eegdb_storage_client_open(argv[2], &client, &error), "fixture");
     void *data = NULL;
     size_t bytes = 0;
-    CHECK(eegdb_storage_client_windows(client,
-        "{\"windows\":[{\"study_id\":\"shared\",\"channels\":[0],\"idx_start\":4294967300,\"idx_end\":4294967304}]}",
-        &json, &data, &bytes, &error), "fixture window");
+    CHECK(eegdb_storage_client_check_integrity_start(client, 0, &job, &error), "start check");
+    CHECK(eegdb_storage_client_cancel_integrity_check(client, job, &error), "cancel check");
+    if (wait_integrity(client, job, 1)) return 1;
+    status = eegdb_storage_client_cancel_integrity_check(client, job, &error);
+    if (expect_error(status, &error, "released check") != 0) return 1;
+    CHECK(eegdb_storage_client_check_integrity_start(client, 0, &job, &error), "restart check");
+    if (wait_integrity(client, job, 0)) return 1;
+    char *list = NULL;
+    CHECK(eegdb_storage_client_research_json(client, "{\"op\":\"list\"}", &list, &error), "fixture list");
+    const char *cursor = list, *prefix = "\"snapshot_id\":\"";
+    const char *windows = "\"windows\":[{\"study_id\":\"shared\",\"channels\":[0],"
+                          "\"idx_start\":4294967300,\"idx_end\":4294967304}]}";
     const unsigned char expected[] = {0, 0, 254, 255, 7, 0};
-    if (bytes != sizeof(expected) || memcmp(data, expected, bytes) ||
-        !strstr(json, "\"start\":4294967303")) return fail("fixture samples", NULL);
-    eegdb_storage_client_free(data);
-    eegdb_storage_client_free(json);
-    CHECK(eegdb_storage_client_research_json(client, "{\"op\":\"list\"}", &json, &error), "fixture list");
-    if (!strstr(json, "\"version\":\"v1\"")) return fail("fixture version", NULL);
-    eegdb_storage_client_free(json);
+    char request[512];
+    snprintf(request, sizeof(request), "{%s", windows);
+    status = eegdb_storage_client_windows(client, request, &json, &data, &bytes, &error);
+    if (status != EEGDB_STORAGE_NOT_FOUND || json || data || bytes)
+      return fail("deleted live study", error);
+    if (expect_error(status, &error, "live read error") != 0) return 1;
+    for (int rev = 2; rev >= 1; --rev) {
+      char id[64];
+      cursor = strstr(cursor, prefix);
+      if (!cursor || sscanf(cursor + strlen(prefix), "%63[A-Za-z0-9]", id) != 1)
+        return fail("fixture snapshot ID", NULL);
+      cursor += strlen(prefix);
+      snprintf(request, sizeof(request), "{\"op\":\"manifest\",\"snapshot_id\":\"%s\"}", id);
+      CHECK(eegdb_storage_client_research_json(client, request, &json, &error), "fixture manifest");
+      if (!strstr(json, "\"split\":\"test\"") || !strstr(json, "\"study_id\":\"shared\"") ||
+          !strstr(json, "\"layer_id\":\"events\"") || !strstr(json, "\"start_us\":0") ||
+          !strstr(json, rev == 1 ? "\"revision\":1" : "\"revision\":2") ||
+          !strstr(json, rev == 1 ? "\"label\":\"First\"" : "\"label\":\"Second\"") ||
+          (rev == 1 ? !strstr(json, "\"confidence\":0") : strstr(json, "\"confidence\"") != NULL))
+        return fail("frozen labels", NULL);
+      eegdb_storage_client_free(json);
+      snprintf(request, sizeof(request), "{\"snapshot_id\":\"%s\",\"limit\":3,%s", id, windows);
+      status = eegdb_storage_client_windows(client, request, &json, &data, &bytes, &error);
+      if (status != EEGDB_STORAGE_LIMIT || json || data || bytes) return fail("window limit", error);
+      if (expect_error(status, &error, "limit error") != 0) return 1;
+      snprintf(request, sizeof(request), "{\"snapshot_id\":\"%s\",%s", id, windows);
+      CHECK(eegdb_storage_client_windows(client, request, &json, &data, &bytes, &error), "fixture window");
+      if (bytes != sizeof(expected) || memcmp(data, expected, bytes) ||
+          !strstr(json, "\"channel_id\":0") ||
+          !strstr(json, "\"start\":4294967300,\"end\":4294967302") ||
+          !strstr(json, "\"start\":4294967303,\"end\":4294967304"))
+        return fail("fixture samples", NULL);
+      eegdb_storage_client_free(data);
+      eegdb_storage_client_free(json);
+    }
+    eegdb_storage_client_free(list);
     CHECK(eegdb_storage_client_close(&client, &error), "fixture close");
     return 0;
   }
@@ -193,6 +233,21 @@ int main(int argc, char **argv) {
     fprintf(stderr, "usage: %s DATABASE_DIRECTORY\n", argv[0]);
     return 2;
   }
+  char shared_path[4096], catalog_path[4096];
+  int shared_len = snprintf(shared_path, sizeof(shared_path), "%s-shared", argv[1]);
+  int catalog_len = snprintf(catalog_path, sizeof(catalog_path), "%s-catalog", argv[1]);
+  if (shared_len < 0 || (size_t)shared_len >= sizeof(shared_path) ||
+      catalog_len < 0 || (size_t)catalog_len >= sizeof(catalog_path))
+    return fail("shared catalog path too long", NULL);
+  CHECK(eegdb_storage_client_open_with_catalog(shared_path, catalog_path, &client, &error),
+        "open with catalog");
+  CHECK(eegdb_storage_client_research_json(client, "{\"op\":\"identity\"}", &json, &error),
+        "shared identity");
+  if (json == NULL || strstr(json, "catalog_id") == NULL)
+    return fail("shared catalog identity", NULL);
+  eegdb_storage_client_free(json);
+  json = NULL;
+  CHECK(eegdb_storage_client_close(&client, &error), "close shared store");
   status = eegdb_storage_client_list_studies_json(NULL, &json, &error);
   if (expect_error(status, &error, "null client contract") != 0) return 1;
   CHECK(eegdb_storage_client_open(argv[1], &client, &error), "open store");
@@ -363,7 +418,7 @@ int main(int argc, char **argv) {
   eegdb_storage_client_free(json);
   CHECK(eegdb_storage_client_check_integrity_start(client, 0, &job, &error),
         "start integrity");
-  if (wait_integrity(client, job) != 0) return 1;
+  if (wait_integrity(client, job, 0) != 0) return 1;
   status = eegdb_storage_client_cancel_integrity_check(client, UINT64_MAX,
                                                         &error);
   if (expect_error(status, &error, "cancel missing integrity") != 0) return 1;
