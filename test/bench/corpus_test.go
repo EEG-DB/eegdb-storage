@@ -18,7 +18,7 @@ import (
 
 	"github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-codec/pkg/wire"
-	storage "github.com/EEG-DB/eegdb-storage"
+	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 	fixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"

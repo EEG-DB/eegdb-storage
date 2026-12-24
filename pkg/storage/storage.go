@@ -286,6 +286,13 @@ func (s *Store) SignalCoverage(ctx context.Context, studyID string) (map[uint16]
 	return use(s, func(core *db.Database) (map[uint16][]IndexRange, error) { return core.SignalCoverage(ctx, studyID) })
 }
 
+// UpdateStudyMetadata edits descriptive fields without rewriting channels or samples.
+func (s *Store) UpdateStudyMetadata(ctx context.Context, id string, patch StudyMetadataUpdate) (*StudyMetadata, error) {
+	return use(s, func(core *db.Database) (*StudyMetadata, error) {
+		return core.UpdateStudyMetadata(ctx, id, patch)
+	})
+}
+
 func (s *Store) UpdateStudy(ctx context.Context, study *Study) error {
 	return useErr(s, func(core *db.Database) error { return core.UpdateStudy(ctx, study) })
 }

@@ -19,7 +19,7 @@ import (
 	"time"
 	"unsafe"
 
-	storage "github.com/EEG-DB/eegdb-storage"
+	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 )
 
 //export eegdb_storage_open_with_catalog
@@ -41,7 +41,8 @@ func eegdb_storage_open_with_catalog(path, dir *C.char, out *C.uint64_t, errOut 
 }
 
 type researchRequest struct {
-	Clone bool `json:"clone"`
+	Patch *storage.StudyMetadataUpdate `json:"patch"`
+	Clone bool                         `json:"clone"`
 	storage.Identifier
 	storage.Resolution
 	storage.DatasetRequest
@@ -137,6 +138,12 @@ func (r researchRequest) run(ctx context.Context, s *storage.Store) (any, error)
 		return a.PublishConsensus(ctx, r.Task)
 	case "fingerprint":
 		return s.Fingerprint(ctx, r.Study)
+	case "update_study_metadata":
+		if r.Patch == nil {
+			return nil, storage.ErrInvalidArgument
+		}
+		_, err := s.UpdateStudyMetadata(ctx, r.Study, *r.Patch)
+		return struct{}{}, err
 	case "ingest_state":
 		if r.State == "" {
 			state, detail, err := s.IngestState(ctx, r.Study)

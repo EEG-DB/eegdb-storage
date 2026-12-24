@@ -1,6 +1,6 @@
 # 标注层、工作标签与版本 / Layers, working labels and revisions
 
-每个 Study 可有多个同名标注集，用 `set_id` 区分。采集事件、质量信息与科研标注彼此独立，编辑标注只影响所属结果集。ERP 和质量评分由 Studio 计算。
+每个 Study 可有多个同名标注集，用 `set_id` 区分。采集事件、质量信息与科研标注彼此独立，编辑标注只影响所属结果集。下例演示编辑工作副本、保存修订以及从旧版恢复。若要让多位操作人分别提交结果，请使用[复核接口](research/reviews.md)。
 
 ## Python 示例
 
@@ -33,8 +33,8 @@ with Storage("./sleep") as db:
 - 单条增删改和批量添加立即写入工作内容，重新打开仍可继续编辑。批量添加中任一项失败会回滚整批。查询工作内容使用 `QueryAnnotations`，读取快照使用 `GetAnnotationRevision`。
 - 保存时省略 `labels` 或传 `null` 会保存当前工作内容。提供数组会先整体替换工作标签，再保存版本，传 `[]` 表示清空。恢复会用历史快照中的标注集信息和标签覆盖当前工作内容，并追加新版本。两种操作均在单个事务中完成。
 - `base_revision` 必须等于当前最新版本号。冲突返回 `ErrConflict`。工作内容由同一个库的调用者共享，基础版本号只检测已保存版本的变化，调用者需协调同一工作内容的编辑。每个保存版本同时记录创建时的 `signal_revision`。追加或重写信号后，旧标注仍可查询，但冻结时会被拒绝，直到重新检查并保存对应当前信号的版本。
-- 更新标注集信息会替换名称、描述、来源和属性。删除标注集会连同其所有历史版本一起删除。删除 Study 也会清理对应标注集。
-- Storage 只负责数据一致性。拥有本地数据库文件访问权的应用可读取所有标注，含服务端私有草稿。服务端负责账号、发布、权限和审核。请保护数据库目录和备份。
+- 更新标注集信息会替换名称、描述、来源和属性。删除未发布的标注集会清除其历史。已有发布记录的标注集不能直接删除。已发布共识集禁止改名、修订、恢复和删除。删除 Study 也会清理对应标注集。
+- Storage 管理归属、发布、盲标与共识事务。服务端负责认证、库权限和传入可信操作人。本地文件访问者能读取私人草稿，请保护目录和备份。
 
 ## 层与数据格式
 
@@ -50,7 +50,7 @@ with Storage("./sleep") as db:
 
 ## Go、C 和 .NET
 
-Go 从模块根包调用下表的 Store 方法。C 调用 `eegdb_storage_client_annotations_json(client, request_json, &json, &error)`，使用 `eegdb_storage_client_free` 释放返回字符串。.NET 调用 `Storage.AnnotationsJson(requestJson)`。两种绑定使用同一 JSON 请求格式。
+Go 从 `pkg/storage` 调用下表的 Store 方法。C 调用 `eegdb_storage_client_annotations_json(client, request_json, &json, &error)`，使用 `eegdb_storage_client_free` 释放返回字符串。.NET 调用 `Storage.AnnotationsJson(requestJson)`。两种绑定使用同一 JSON 请求格式。
 
 ```json
 {"op":"create_set","study_id":"s1","info":{"name":"review"},"labels":[]}
@@ -78,6 +78,8 @@ Go 从模块根包调用下表的 Store 方法。C 调用 `eegdb_storage_client_
 
 Within a study, set IDs distinguish results even when names match. An optional immutable layer defines global or channel scope, allowed time modes, exclusivity, epoch duration and label definitions. Its sets share rules. Epochs align to the grid and last exactly one epoch. Entire-record labels start at zero and Studio checks the end against the duration. Exclusive layers reject overlapping labels and equal starts on the same target. Use `definition_id` and `time_kind` for individual labels. Target at most one of a single channel, a channel list or derived leads. Each derivation records a common montage ID and version plus a lead ID, name and distinct inputs with finite nonzero weights.
 
-Use the Python example with an existing `s1` containing channel 0. Creation saves revision 1. Working edits are shared and do not append revisions. Save against the latest `base_revision` or handle `ErrConflict`. Omitting labels snapshots the working copy. Supplying an array replaces it atomically, including an empty array to clear it. Restore copies saved metadata and labels into a new head. Deleting a set removes its history.
+Use the Python example with an existing `s1` containing channel 0. Creation saves revision 1. Working edits are shared and do not append revisions. Save against the latest `base_revision` or handle `ErrConflict`. Omitting labels snapshots the working copy. Supplying an array replaces it atomically, including an empty array to clear it. Restore copies saved metadata and labels into a new head. Deleting an unpublished set removes its history. Sets with publications cannot be deleted directly. Published consensus is immutable.
 
-Use nonnegative relative microseconds, equal endpoints for points and half-open intervals otherwise. Preserve label IDs on update. Query by overlap, exact channel and label. Confidence is in [0,1]. The table maps Go calls to JSON operations for C and .NET. Use `study_id` and the relevant `set_id`. Free C results with `eegdb_storage_client_free`. Local access includes private drafts. Accounts, publication and review belong to the server.
+Use nonnegative relative microseconds, equal endpoints for points and half-open intervals otherwise. Preserve label IDs on update. Query by overlap, exact channel and label. Confidence is in [0,1]. The table maps Go calls to JSON operations for C and .NET. Use `study_id` and the relevant `set_id`. Free C results with `eegdb_storage_client_free`. Local access includes private drafts. Storage maintains ownership, publication and review. A server authenticates callers and enforces database grants.
+
+[下一步，发布与复核 / Publication](research/reviews.md) · [文档目录 / Guides](README.md)

@@ -1,5 +1,7 @@
 # 并发与一致性 / Concurrency and consistency
 
+如果一个线程正在向 C3 写入，另一个线程要读取 C3 和 C4，先确定是否需要跨通道的一致视图。不同[读取接口](engine/queries.md)对并发写入的可见性不同。
+
 一个数据库目录只由一个进程打开。Storage 在 Unix 使用文件锁，在 Windows 使用目录锁文件，第二个进程会在 `Open` 时失败。在进程内共享数据库实例。与关闭操作协调，避免在其他线程使用原生句柄时释放句柄。
 
 ## 可见性
@@ -22,3 +24,5 @@ Open a directory in one process. Storage uses a file lock on Unix and a lock fil
 Flush switches generations and waits for captured generations to publish. A segment becomes visible before its MemTable is released. Readers capture memory before resolving file references. For a stable view, `QueryStudySignalSnapshot` holds the database operation lock across all channels of one study. It preserves types and gaps while blocking writes, compaction, deletion and storage GC. Equal indices can correspond to different times across sampling rates.
 
 Compactions serialize per study and allow ongoing writes. Atomic reference replacement precedes deferred collection. Deletion coordinates with writes and flushing. File retirement and shutdown wait for readers. Reader leases are exclusive. The idle cache holds up to 16 readers and 128 MiB of file lengths, excluding active leases, parsed indexes and results. File identity, length and modification time are checked before reuse. Use the open instance for all database modifications.
+
+[Storage 文档 / Guides](README.md)

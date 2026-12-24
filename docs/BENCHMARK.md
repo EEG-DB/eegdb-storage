@@ -4,6 +4,8 @@
 
 Use `BenchmarkStorageWriteFlush` for production storage writes and persisted sizes. Whole-file comparisons, `BenchmarkStorageImport` and `TestImportCorpus` use a benchmark-only importer in temporary directories. These experiments bypass WAL and MemTable and measure file compression separately.
 
+[已有测量 / Results](COMPRESSION_V2.zh-CN.md) · [分组明细 / Cohorts](COMPRESSION_P0_P1.zh-CN.md) · [共享模型 / Huffman](SHARED_HUFFMAN.md)
+
 ## 整文件压缩对比 / Whole-file comparison
 
 ```bash

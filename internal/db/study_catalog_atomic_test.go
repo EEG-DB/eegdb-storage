@@ -101,3 +101,19 @@ func TestStaleStudyUpdatePreservesPublishedBounds(t *testing.T) {
 	require.Equal(t, uint64(3), got.EndIndex)
 	require.Equal(t, int64(3), got.NumSamples)
 }
+
+func TestPatchStudyIdentifiers(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	study := mustCreateStudy(t, database, &domain.Study{Name: "record", PatientID: "P01"})
+	subject, empty := "0001", ""
+	got, err := database.UpdateStudyMetadata(ctx, study.StudyID, domain.StudyMetadataUpdate{SubjectID: &subject})
+	require.NoError(t, err)
+	assert.Equal(t, "P01", got.PatientID)
+	assert.Equal(t, subject, got.SubjectID)
+	got, err = database.UpdateStudyMetadata(ctx, study.StudyID, domain.StudyMetadataUpdate{PatientID: &empty})
+	require.NoError(t, err)
+	assert.Empty(t, got.PatientID)
+	assert.Equal(t, subject, got.SubjectID)
+	assert.Equal(t, "record", got.Name)
+}

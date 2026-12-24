@@ -299,7 +299,10 @@ func (s *Store) PatchCatalog(ctx context.Context, id string, patch domain.StudyM
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.db.Update(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE studies SET name=COALESCE(?, name), updated_at=? WHERE study_id=? AND deletion_state=?", patch.Name, time.Now().UTC().Format(time.RFC3339Nano), id, DeletionActive)
+		result, err := tx.ExecContext(ctx, `UPDATE studies SET name=COALESCE(?, name),
+			subject_id=COALESCE(?, subject_id), patient_id=COALESCE(?, patient_id), updated_at=?
+			WHERE study_id=? AND deletion_state=?`, patch.Name, patch.SubjectID, patch.PatientID,
+			time.Now().UTC().Format(time.RFC3339Nano), id, DeletionActive)
 		if err != nil {
 			return err
 		}

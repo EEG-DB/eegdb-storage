@@ -1,15 +1,24 @@
-# 嵌入式存储 / Embedded storage
+# EEGDB Storage 使用指南 / Embedded database guides
 
-当前格式为 Storage schema 8。每个数据库目录由 Storage 加锁并限制默认权限。Study 持久化 `ingest_state` 和 `signal_revision`，冻结只接受 `ready` Study，标注修订必须对应当前信号修订。独立库与服务端 Catalog 的交接通过重新导入原始记录完成。
-[Go 快速使用 / Go quick start](../README.md) · [C](../bindings/c/README.md) · [Python](../bindings/python/README.md) · [.NET](../bindings/dotnet/README.md)
+第一次接入时，先[写入并读回三个样本](quickstart.md)，再用[数据模型](data-model.md)判断一个数字代表采样位置、相对时间还是采集时间。
 
-- [存储路径 / Storage paths](CODE_CALL_CHAIN.zh-CN.md)
-- [并发和一致性 / Concurrency and consistency](CONCURRENCY.md)
-- [人员登记 / Identity registry](PEOPLE.md)
-- [标注层与版本 / Annotation layers and revisions](ANNOTATIONS.md)
-- [共享 Huffman 模型 / Shared Huffman models](SHARED_HUFFMAN.md)
-- [基准与指标 / Benchmarks and metrics](BENCHMARK.md)
-- [EDB 体积和耗时 / EDB size and timing](COMPRESSION_V2.zh-CN.md)
-- [分组数据与算法分布 / Cohorts and codec distribution](COMPRESSION_P0_P1.zh-CN.md)
+## 应用开发 / Build an application
 
-[基准入口 / Benchmark suite](../test/bench/README.md) · [Codec](https://github.com/EEG-DB/eegdb-codec)
+| 我想做什么 / Task | 阅读顺序 / Guides |
+| --- | --- |
+| 在应用中打开数据库 / Embed | [Go](quickstart.md) · [Python](../bindings/python/README.md) · [C](../bindings/c/README.md) · [.NET](../bindings/dotnet/README.md) |
+| 保存与查询 / Record and read | [通道、事件与质量 / Model](data-model.md) → [窗口、标定与缺口 / Queries](engine/queries.md) |
+| 组织科研数据 / Prepare a cohort | [完整示例与绑定 / Workflow](RESEARCH.md) → [人员与 Catalog / People](PEOPLE.md) → [查重 / Fingerprints](research/fingerprint.md) |
+| 管理标签 / Manage labels | [工作区与版本 / Annotations](ANNOTATIONS.md) → [发布与盲标 / Reviews](research/reviews.md) |
+| 固定训练输入 / Freeze inputs | [冻结与复查 / Datasets](research/datasets.md) → [校验、备份与恢复 / Recovery](operations/backup.md) |
+
+## 引擎开发 / Understand the engine
+
+1. [架构与源码入口 / Architecture](architecture.md) 说明目录归属与模块分工。
+2. [LSM 写入和恢复 / Write path](engine/lsm.md) 追踪同一批数据从 WAL 到 L0、压实和回收。
+3. [EDB 文件 / Segment layout](engine/edb.md) 解释通道、块、索引和 Codec 的关系。
+4. [并发与一致性 / Consistency](CONCURRENCY.md) 定义读写可见性、句柄和文件回收边界。
+
+[已有基准资料 / Benchmarks](BENCHMARK.md) · [测试目录 / Test suite](../test/bench/README.md)
+
+[返回项目 / Storage](../README.md) · [系统架构 / System](https://github.com/EEG-DB/.github/blob/main/docs/architecture.md)

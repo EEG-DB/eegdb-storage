@@ -14,7 +14,7 @@ import (
 	"io"
 	"strings"
 
-	storage "github.com/EEG-DB/eegdb-storage"
+	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 )
 
 // The JSON envelope is shared by the C, Python and .NET bindings.

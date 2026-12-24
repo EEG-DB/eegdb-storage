@@ -43,8 +43,10 @@ type SourceFileProvenance struct {
 // StudyMetadataUpdate contains the user-managed fields that may be changed.
 // Channels are intentionally absent because signal schemas are immutable.
 type StudyMetadataUpdate struct {
-	Name       *string
-	Attributes *StudyAttrs
+	Name       *string     `json:"name,omitempty"`
+	SubjectID  *string     `json:"subject_id,omitempty"`
+	PatientID  *string     `json:"patient_id,omitempty"`
+	Attributes *StudyAttrs `json:"attributes,omitempty"`
 }
 
 // Metadata returns a detached public catalog projection.

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/EEG-DB/eegdb-codec/pkg/codec"
-	storage "github.com/EEG-DB/eegdb-storage"
+	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 )
 
 var compressionOutput = flag.String("compression-output", "", "append file benchmark measurements to this JSONL file")

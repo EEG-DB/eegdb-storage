@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 
 	eegcodec "github.com/EEG-DB/eegdb-codec/pkg/codec"
-	domain "github.com/EEG-DB/eegdb-storage"
+	domain "github.com/EEG-DB/eegdb-storage/pkg/storage"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 	"github.com/EEG-DB/eegdb-storage/test/bench/internal/ingest"
 	"github.com/eegdb/go-edflib"

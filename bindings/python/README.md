@@ -1,5 +1,7 @@
 # eegdb-storage for Python
 
+第一次使用先打开临时库，再运行[完整的合成数据示例](../../docs/RESEARCH.md)。下面的 NumPy 片段适合已有记录的应用。
+
 Python 绑定通过打包的原生库打开本地 EEGDB 数据库目录。需要 Python 3.10 或更新版本，以及匹配操作系统和架构的 wheel。
 
 The Python binding opens a local EEGDB storage directory through a bundled native library. Use a wheel built for your operating system and architecture with Python 3.10 or newer.
@@ -70,3 +72,5 @@ with Storage("./recording-db") as store:
 稀疏通道请结合覆盖区间定位样本。使用 Studio 连接远程数据库。
 
 For sparse channels, consult coverage to place samples. Use Studio for remote database connections.
+
+[Storage 文档 / Guides](../../docs/README.md)

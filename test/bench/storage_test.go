@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/EEG-DB/eegdb-codec/pkg/codec"
-	storage "github.com/EEG-DB/eegdb-storage"
+	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 	fixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
