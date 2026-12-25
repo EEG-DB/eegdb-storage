@@ -147,3 +147,28 @@ func TestWALExistingMixedCaseDirectory(t *testing.T) {
 	require.Len(t, records, 1)
 	require.Equal(t, int16(11), records[0].Value)
 }
+
+func TestChannelWindowReplay(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWAL(dir)
+	require.NoError(t, err)
+	x := make([]int16, batchLimit+1)
+	x[batchLimit] = 42
+	writes := []domain.ChannelWrite{
+		{ChannelID: 7, StartIndex: 123, Samples: domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: x}},
+		{ChannelID: 3, StartIndex: 77, Samples: domain.SampleBatch{DataType: domain.DataTypeFLOAT32, Float32: []float32{-2, 3}}},
+	}
+	last, err := w.appendChannels("window", writes, nil)
+	require.NoError(t, err)
+	require.Equal(t, uint64(len(x)+2), last)
+	require.NoError(t, w.Close())
+	w, err = NewWAL(dir)
+	require.NoError(t, err)
+	defer w.Close()
+	var got []domain.ChannelWrite
+	err = w.recoverBatches("window", func(b walBatch) {
+		got = append(got, domain.ChannelWrite{ChannelID: b.channel, StartIndex: b.start, Samples: b.samples})
+	})
+	require.NoError(t, err)
+	require.Equal(t, writes, got)
+}

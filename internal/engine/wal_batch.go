@@ -49,23 +49,49 @@ func (w *WAL) appendBatch(study string, ch uint16, start uint64, indices []uint6
 	if count == 0 {
 		return 0, nil
 	}
+	if indices == nil {
+		if err := (domain.ChannelWrite{StartIndex: start, Samples: b}).Validate(); err != nil {
+			return 0, err
+		}
+	}
+	return w.appendChannels(study, []domain.ChannelWrite{{ChannelID: ch, StartIndex: start, Samples: b}}, indices)
+}
+
+// appendChannels preserves WB01 frame boundaries so recovery can replay a
+// complete prefix of an interrupted window. Only single-channel calls use indices.
+func (w *WAL) appendChannels(study string, writes []domain.ChannelWrite, indices []uint64) (uint64, error) {
 	if len(study) > 1024 {
 		return 0, fmt.Errorf("WAL study ID too long")
 	}
-	if indices == nil && uint64(count) > math.MaxUint64-start {
-		return 0, fmt.Errorf("WAL sample index overflow")
-	}
-	for _, v := range b.Int24 {
-		if v < -8388608 || v > 8388607 {
-			return 0, fmt.Errorf("WAL sample outside INT24 range")
+	total := 0
+	for _, ch := range writes {
+		n := ch.Samples.Count()
+		if n > math.MaxInt-total {
+			return 0, fmt.Errorf("WAL sample count overflow")
 		}
+		total += n
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	wf, last, err := w.prepareLocked(study, count)
+	wf, last, err := w.prepareLocked(study, total)
 	if err != nil {
 		return 0, err
 	}
+	for _, ch := range writes {
+		last, err = w.writeFramesLocked(wf, study, last, ch, indices)
+		if err != nil {
+			return 0, err
+		}
+	}
+	if err := w.commitLocked(study, wf); err != nil {
+		return 0, err
+	}
+	return last, nil
+}
+
+func (w *WAL) writeFramesLocked(wf *walFile, study string, last uint64, write domain.ChannelWrite, indices []uint64) (uint64, error) {
+	ch, start, b := write.ChannelID, write.StartIndex, write.Samples
+	count := b.Count()
 	for off := 0; off < count; {
 		n := min(batchLimit, count-off)
 		flags := byte(0)
@@ -137,9 +163,6 @@ func (w *WAL) appendBatch(study string, ch uint16, start uint64, indices []uint6
 		last += uint64(n)
 		w.lastSeq[study] = last
 		off += n
-	}
-	if err := w.commitLocked(study, wf); err != nil {
-		return 0, err
 	}
 	return last, nil
 }

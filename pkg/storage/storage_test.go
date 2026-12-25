@@ -75,3 +75,47 @@ func TestReadChannelsByIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteChannelsValidatesBeforeWriting(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	study := &Study{StudyID: "window", Name: "window", Channels: []ChannelDef{
+		{ChannelID: 0, Label: "A", DataType: DataTypeADC_RAW_INT16, SampleRate: 128},
+		{ChannelID: 1, Label: "B", DataType: DataTypeADC_RAW_INT24, SampleRate: 256},
+	}}
+	if err = s.CreateStudy(ctx, study); err != nil {
+		t.Fatal(err)
+	}
+	a := ChannelWrite{ChannelID: 0, Samples: SampleBatch{DataType: DataTypeADC_RAW_INT16, Int16: []int16{4}}}
+	b := ChannelWrite{ChannelID: 1, Samples: SampleBatch{DataType: DataTypeADC_RAW_INT24, Int24: []int32{3, 5}}}
+	revision := func() int64 {
+		m, err := s.core.GetStudyMetadata(ctx, "window")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.SignalRevision
+	}
+	before := revision()
+	for _, bad := range []ChannelWrite{a, {ChannelID: 1, Samples: a.Samples}, {ChannelID: 2, Samples: b.Samples}, {ChannelID: 1, StartIndex: ^uint64(0), Samples: b.Samples}, {ChannelID: 1, Samples: SampleBatch{DataType: DataTypeADC_RAW_INT24, Int24: []int32{1 << 23}}}} {
+		if err = s.WriteChannels(ctx, "window", []ChannelWrite{a, bad}); err == nil {
+			t.Fatal("invalid group accepted")
+		}
+	}
+	if revision() != before {
+		t.Fatal("rejected group changed revision")
+	}
+	if err = s.WriteChannels(ctx, "window", []ChannelWrite{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	if revision() != before+1 {
+		t.Fatal("expected one revision per window")
+	}
+	got, err := s.ReadChannelsByIndex(ctx, "window", map[uint16]IndexRange{0: {End: 1}, 1: {End: 2}})
+	if err != nil || !slices.Equal(got[0].Int16, a.Samples.Int16) || !slices.Equal(got[1].Int24, b.Samples.Int24) {
+		t.Fatalf("read: %v %v", got, err)
+	}
+}

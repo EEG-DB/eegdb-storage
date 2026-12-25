@@ -237,15 +237,25 @@ func eegdb_edb_read_int64(id C.uint64_t, channel C.uint16_t, start C.uint64_t, e
 
 //export eegdb_storage_open
 func eegdb_storage_open(path *C.char, out *C.uint64_t, errOut **C.char) C.int {
+	return openStandalone(path, out, errOut, storage.Open)
+}
+
+//export eegdb_storage_open_for_import
+func eegdb_storage_open_for_import(path *C.char, out *C.uint64_t, errOut **C.char) C.int {
+	return openStandalone(path, out, errOut, storage.OpenForImport)
+}
+
+func openStandalone(path *C.char, out *C.uint64_t, errOut **C.char, open func(string) (*storage.Store, error)) C.int {
 	if path == nil || out == nil {
 		return fail(errOut, errors.New("path and handle output are required"))
 	}
-	s, err := storage.Open(C.GoString(path))
+	s, err := open(C.GoString(path))
 	if err != nil {
 		return fail(errOut, err)
 	}
 	return registerStore(s, nil, out)
 }
+
 func registerStore(s *storage.Store, c *storage.Catalog, out *C.uint64_t) C.int {
 	handles.Lock()
 	handles.next++

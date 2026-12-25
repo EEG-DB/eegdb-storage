@@ -92,3 +92,25 @@ func (b SampleBatch) Values() any {
 		return nil
 	}
 }
+
+// ChannelWrite holds one contiguous run on a channel's own sample clock.
+type ChannelWrite struct {
+	ChannelID  uint16
+	StartIndex uint64
+	Samples    SampleBatch
+}
+
+func (c ChannelWrite) Validate() error {
+	if err := c.Samples.Validate(); err != nil {
+		return err
+	}
+	if uint64(c.Samples.Count()) > ^uint64(0)-c.StartIndex {
+		return fmt.Errorf("sample index overflow")
+	}
+	for _, v := range c.Samples.Int24 {
+		if v < -8388608 || v > 8388607 {
+			return fmt.Errorf("sample outside INT24 range")
+		}
+	}
+	return nil
+}

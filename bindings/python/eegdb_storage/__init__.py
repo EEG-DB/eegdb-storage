@@ -21,8 +21,19 @@ def _unsigned(value, bits, name):
     return value
 
 
+class _ChannelWrite(ctypes.Structure):
+    _fields_ = [
+        ("channel", ctypes.c_uint16), ("kind", ctypes.c_uint8),
+        ("start", ctypes.c_uint64), ("count", ctypes.c_size_t),
+        ("values", ctypes.c_void_p),
+    ]
+
+
 class Storage:
-    def __init__(self, path, library_path=None, *, catalog=None):
+    def __init__(self, path, library_path=None, *, catalog=None, for_import=False):
+        """Use for_import=True for standalone 60-second balanced lossless writes."""
+        if for_import and catalog is not None:
+            raise ValueError("for_import requires a standalone store")
         if os.name == "nt":
             name = "eegdb-storage.dll"
         elif os.uname().sysname == "Darwin":
@@ -83,6 +94,10 @@ class Storage:
         error = ptr()
         args = [os.fsencode(Path(path))]
         opener = self._lib.eegdb_storage_open
+        if for_import:
+            opener = self._lib.eegdb_storage_open_for_import
+            opener.argtypes = self._lib.eegdb_storage_open.argtypes
+            opener.restype = ctypes.c_int
         if catalog is not None:
             args.append(os.fsencode(Path(catalog)))
             opener = self._lib.eegdb_storage_open_with_catalog
@@ -397,8 +412,7 @@ class Storage:
             if result.value:
                 self._lib.eegdb_storage_free(result)
 
-    def write_array(self, name, study_id, channel_id, start_index, values):
-        """Write a one-dimensional NumPy buffer in the exact native dtype."""
+    def _checked_array(self, name, channel_id, start_index, values):
         import numpy as np
 
         scalar = self._array_types[name]
@@ -410,7 +424,32 @@ class Storage:
             raise ValueError("int24 out of range")
         if values.dtype.kind == "f" and not np.isfinite(values).all():
             raise ValueError("non-finite samples")
-        values = np.require(values, requirements=["C", "A"])
+        return np.require(values, requirements=["C", "A"])
+
+    def write_channels(self, study_id, channels):
+        """Sync one group of (channel_id, data_type, start_index, ndarray) runs."""
+        names = {1: "int16", 2: "int24", 3: "float32", 4: "float64", 5: "int64"}
+        if not 1 <= len(channels) <= 65536:
+            raise ValueError("invalid channel count")
+        items = (_ChannelWrite * len(channels))()
+        buffers = []  # Keep aligned copies alive until the synchronous native call returns.
+        for i, (cid, kind, start, values) in enumerate(channels):
+            if kind not in names:
+                raise ValueError("unsupported channel type")
+            data = self._checked_array(names[kind], cid, start, values)
+            buffers.append(data)
+            items[i] = _ChannelWrite(cid, kind, start, len(data), data.ctypes.data)
+        write = self._lib.eegdb_storage_write_channels
+        write.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.POINTER(_ChannelWrite),
+                          ctypes.c_size_t, ctypes.POINTER(ctypes.c_void_p)]
+        write.restype = ctypes.c_int
+        error = ctypes.c_void_p()
+        self._check(write(self._id(), study_id.encode(), items, len(items), ctypes.byref(error)), error)
+
+    def write_array(self, name, study_id, channel_id, start_index, values):
+        """Write a one-dimensional NumPy buffer in the exact native dtype."""
+        values = self._checked_array(name, channel_id, start_index, values)
+        scalar = self._array_types[name]
         error = ctypes.c_void_p()
         write = getattr(self._lib, "eegdb_storage_write_" + name)
         self._check(write(self._id(), study_id.encode(), channel_id, start_index,

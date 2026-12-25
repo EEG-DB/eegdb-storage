@@ -367,29 +367,49 @@ func (mm *MemTableManager) WriteContinuousBatch(studyID string, channelID uint16
 	if count == 0 {
 		return 0, nil
 	}
+	batch, err := domain.NewSampleBatch(dataType, data)
+	if err != nil {
+		return 0, err
+	}
+	write := domain.ChannelWrite{ChannelID: channelID, StartIndex: startIndex, Samples: batch}
+	if err := write.Validate(); err != nil {
+		return 0, err
+	}
+	if err := mm.WriteChannels(studyID, []domain.ChannelWrite{write}); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// WriteChannels accepts validated runs. Pin the generation until all the
+// channels covered by its WAL high-water mark have been inserted.
+func (mm *MemTableManager) WriteChannels(studyID string, writes []domain.ChannelWrite) error {
 	state := mm.state(studyID, true)
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if err := mm.waitForWritableLocked(state); err != nil {
-		return 0, err
+		return err
 	}
 	var sequence uint64
 	if mm.wal != nil {
 		var err error
-		sequence, err = mm.wal.WriteTypedBatchTracked(studyID, channelID, startIndex, dataType, data)
+		sequence, err = mm.wal.appendChannels(studyID, writes, nil)
 		if err != nil {
-			return 0, fmt.Errorf("wal write typed batch: %w", err)
+			return fmt.Errorf("wal write typed batch: %w", err)
 		}
 	}
-	if err := state.active.table.WriteTypedContinuous(channelID, startIndex, dataType, data); err != nil {
-		return 0, err
+	for _, ch := range writes {
+		channelID, startIndex := ch.ChannelID, ch.StartIndex
+		if err := state.active.table.WriteTypedContinuous(channelID, startIndex, ch.Samples.DataType, ch.Samples.Values()); err != nil {
+			return err
+		}
+		if next := startIndex + uint64(ch.Samples.Count()); next > state.nextIndex[channelID] {
+			state.nextIndex[channelID] = next
+		}
 	}
 	state.active.maxWALSequence = sequence
-	if next := startIndex + uint64(count); next > state.nextIndex[channelID] {
-		state.nextIndex[channelID] = next
-	}
 	mm.rotateIfFullLocked(studyID, state)
-	return count, nil
+	return nil
 }
 
 func typedValueCount(dataType uint8, data interface{}) int {

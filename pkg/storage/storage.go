@@ -8,6 +8,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/db"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
@@ -183,6 +184,20 @@ func openStore(path string, catalog *Catalog) (*Store, error) {
 	opts := db.DefaultOptions()
 	opts.DataDir = path
 	opts.Catalog = catalog
+	return newStore(opts)
+}
+
+// OpenForImport uses 60-second blocks and adaptive lossless encoding for
+// offline recordings. This only affects newly flushed data.
+func OpenForImport(path string) (*Store, error) {
+	opts := db.DefaultOptions()
+	opts.DataDir = path
+	opts.WindowDurationMs = 60_000
+	opts.FlushBlockCodec = codec.BlockCodecBalanced
+	return newStore(opts)
+}
+
+func newStore(opts db.Options) (*Store, error) {
 	core, err := db.Open(opts)
 	if err != nil {
 		return nil, err
@@ -364,4 +379,12 @@ func (s *Store) Flush(ctx context.Context, studyID string) error {
 // TransferToken changes on logical writes and database reopen.
 func (s *Store) TransferToken(ctx context.Context, studyID string) (string, error) {
 	return use(s, func(core *db.Database) (string, error) { return core.TransferToken(ctx, studyID) })
+}
+
+type ChannelWrite = domain.ChannelWrite
+
+// WriteChannels validates all channels before writing and syncs the WAL once.
+// After an I/O failure, check coverage before resuming the interrupted window.
+func (s *Store) WriteChannels(ctx context.Context, studyID string, writes []ChannelWrite) error {
+	return useErr(s, func(core *db.Database) error { return core.WriteChannels(ctx, studyID, writes) })
 }

@@ -97,3 +97,38 @@ func (db *Database) WriteContinuousBatch(ctx context.Context, studyID string, ch
 	}
 	return n, err
 }
+
+// WriteChannels updates the signal revision once for a multi-rate window.
+func (db *Database) WriteChannels(ctx context.Context, studyID string, writes []domain.ChannelWrite) error {
+	if len(writes) == 0 || len(writes) > 1<<16 {
+		return errdefs.InvalidArgument("invalid channel count")
+	}
+	db.opMu.RLock()
+	defer db.opMu.RUnlock()
+	manifest, err := db.store.GetSignalManifest(ctx, studyID)
+	if err != nil {
+		return err
+	}
+	types := make(map[uint16]uint8, len(manifest.Channels))
+	for _, ch := range manifest.Channels {
+		types[ch.ChannelID] = ch.DataType
+	}
+	for _, ch := range writes {
+		kind, ok := types[ch.ChannelID]
+		if !ok {
+			return errdefs.InvalidArgument(fmt.Sprintf("unknown or duplicate channel %d", ch.ChannelID))
+		}
+		delete(types, ch.ChannelID)
+		if kind != 0 && kind != ch.Samples.DataType {
+			return errdefs.Conflict(fmt.Sprintf("channel %d data type mismatch", ch.ChannelID))
+		}
+		if err := ch.Validate(); err != nil {
+			return errdefs.InvalidArgument(err.Error())
+		}
+	}
+	db.transferTokens.Delete(studyID)
+	if err := db.store.AdvanceSignalRevision(ctx, studyID); err != nil {
+		return err
+	}
+	return db.memtables.WriteChannels(studyID, writes)
+}
