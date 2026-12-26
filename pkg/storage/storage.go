@@ -8,7 +8,6 @@ import (
 	"context"
 	"sync"
 
-	"github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/db"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
@@ -181,24 +180,14 @@ func Open(path string) (*Store, error) {
 }
 
 func openStore(path string, catalog *Catalog) (*Store, error) {
-	opts := db.DefaultOptions()
-	opts.DataDir = path
-	opts.Catalog = catalog
-	return newStore(opts)
+	return OpenWithOptions(path, EmbeddedOptions{Catalog: catalog})
 }
 
-// OpenForImport uses 60-second blocks and adaptive lossless encoding for
-// offline recordings. This only affects newly flushed data.
-func OpenForImport(path string) (*Store, error) {
-	opts := db.DefaultOptions()
-	opts.DataDir = path
-	opts.WindowDurationMs = 60_000
-	opts.FlushBlockCodec = codec.BlockCodecBalanced
-	return newStore(opts)
-}
+type EmbeddedOptions = db.EmbeddedOptions
 
-func newStore(opts db.Options) (*Store, error) {
-	core, err := db.Open(opts)
+// OpenWithOptions applies explicit overrides to local write defaults.
+func OpenWithOptions(path string, options EmbeddedOptions) (*Store, error) {
+	core, err := db.OpenEmbedded(path, options)
 	if err != nil {
 		return nil, err
 	}
@@ -387,4 +376,19 @@ type ChannelWrite = domain.ChannelWrite
 // After an I/O failure, check coverage before resuming the interrupted window.
 func (s *Store) WriteChannels(ctx context.Context, studyID string, writes []ChannelWrite) error {
 	return useErr(s, func(core *db.Database) error { return core.WriteChannels(ctx, studyID, writes) })
+}
+
+// GetConfig returns a snapshot of the effective embedded settings.
+func (s *Store) GetConfig() (map[string]any, error) {
+	return use(s, func(core *db.Database) (map[string]any, error) { return core.EmbeddedSettings() })
+}
+
+// SetConfig changes subsequent flushes and optionally saves the setting.
+func (s *Store) SetConfig(key string, value any, persist bool) error {
+	return useErr(s, func(core *db.Database) error { return core.ChangeSetting(key, value, persist, false) })
+}
+
+// ResetConfig restores the engine default and optionally deletes the saved setting.
+func (s *Store) ResetConfig(key string, persist bool) error {
+	return useErr(s, func(core *db.Database) error { return core.ChangeSetting(key, nil, persist, true) })
 }

@@ -5,13 +5,14 @@ import tempfile
 import threading
 import unittest
 
-from eegdb_storage import EDBFile, Storage
+from eegdb_storage import EDBFile, Storage, StorageError
 
 
 @unittest.skipUnless(os.environ.get("EEGDB_STORAGE_LIB"), "build the native library first")
 class StorageTest(unittest.TestCase):
     def test_public_api_surface_is_accounted_for(self):
         expected_storage = {
+            "get_config", "set_config", "reset_config", "write_channels",
             "research", "read_windows", "close", "create_study", "read_array", "write_array",
             "update_study", "delete_study", "get_study", "signal_coverage", "transfer_token", "list_studies",
             "create_annotation_set", "list_annotation_sets", "update_annotation_set",
@@ -44,6 +45,32 @@ class StorageTest(unittest.TestCase):
         }
         self.assertEqual(actual_storage, expected_storage)
         self.assertEqual(actual_edb, expected_edb)
+
+    def test_embedded_configuration(self):
+        with tempfile.TemporaryDirectory() as path:
+            with Storage(path) as db:
+                defaults = db.get_config()
+                db.set_config("compression", "zstd", persist=True)
+                db.set_config("max_block_duration_ms", 8000, persist=True)
+                db.set_config("compression", "fast")
+                self.assertEqual(db.get_config("compression"), "fast")
+                with self.assertRaises(StorageError):
+                    db.set_config("max_block_duration_ms", -1, persist=True)
+                with self.assertRaises(StorageError):
+                    db.set_config("memtable_size", 32)
+            with Storage(path, options={"compression": "smallest"}) as db:
+                self.assertEqual(db.get_config("compression"), "smallest")
+                self.assertEqual(db.get_config("max_block_duration_ms"), 8000)
+            with Storage(path, options={"memtable_size": 8000000}) as db:
+                self.assertEqual(db.get_config("memtable_size"), 8000000)
+                self.assertEqual(db.get_config("compression"), "zstd")
+                self.assertEqual(db.get_config("max_block_duration_ms"), 8000)
+                db.reset_config("compression", persist=True)
+                db.reset_config("max_block_duration_ms", persist=True)
+            with Storage(path) as db:
+                self.assertEqual(db.get_config(), defaults)
+            with self.assertRaises(StorageError):
+                Storage(path, options={"unknown": 1})
 
     def test_ingest_state_persists_and_blocks_freeze(self):
         with tempfile.TemporaryDirectory() as path:

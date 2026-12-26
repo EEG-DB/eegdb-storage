@@ -4,7 +4,7 @@
 
 EEGDB Storage is an embedded database for EEG and MEG. Open a directory in your process, write typed samples, recover gaps on read and freeze reviewed data for experiments. One process owns the directory at a time.
 
-[文档目录 / Guides](docs/README.md) · [Go](docs/quickstart.md) · [Python](bindings/python/README.md) · [C](bindings/c/README.md) · [.NET](bindings/dotnet/README.md)
+[文档目录 / Guides](docs/README.md) · [单库配置](docs/configuration.md) · [Go](docs/quickstart.md) · [Python](bindings/python/README.md) · [C](bindings/c/README.md) · [.NET](bindings/dotnet/README.md)
 
 ## 选择读取方式 / Choose a reader
 

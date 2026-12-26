@@ -29,6 +29,7 @@ type Database struct {
 	dataDir        string
 	directoryLock  *os.File
 	opened         bool
+	config         *embeddedConfig
 	opts           Options
 	store          *meta.Store
 	coldStore      coldstorage.Backend
@@ -62,7 +63,9 @@ type Database struct {
 //   - open WAL and MemTable manager for streaming writes
 //   - recover WAL-backed hot data
 //   - start optional flush, GC, and compaction loops
-func Open(opts Options) (result *Database, err error) {
+func Open(opts Options) (*Database, error) { return openDatabase(opts, nil) }
+
+func openDatabase(opts Options, config *embeddedConfig) (result *Database, err error) {
 	defer logging.StartTimer(dbLog, "open", "data_dir", opts.DataDir)()
 
 	applyOptionsDefaults(&opts)
@@ -123,6 +126,11 @@ func Open(opts Options) (result *Database, err error) {
 		return nil, fmt.Errorf("open meta store: %w", err)
 	}
 
+	if config != nil {
+		if err := config.load(store, &opts); err != nil {
+			return nil, errors.Join(err, store.Close())
+		}
+	}
 	wal, err := engine.NewWAL(walDir)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open wal: %w", err), store.Close())
@@ -131,6 +139,7 @@ func Open(opts Options) (result *Database, err error) {
 	db := &Database{
 		dataDir:       opts.DataDir,
 		directoryLock: directoryLock,
+		config:        config,
 		opts:          opts,
 		store:         store,
 		wal:           wal,

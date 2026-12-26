@@ -35,3 +35,20 @@ func studyCount(ctx context.Context, db studyExecutor) (int, error) {
 	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM studies WHERE deletion_state = 'active'`).Scan(&count)
 	return count, err
 }
+
+// WriteSetting updates one embedded write default atomically. nil removes it.
+func (s *Store) WriteSetting(key string, value *string) error {
+	ctx := context.Background()
+	if value == nil {
+		_, err := s.db.ExecContext(ctx, "DELETE FROM meta_kv WHERE key=?", key)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT INTO meta_kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, *value)
+	return err
+}
+
+func (s *Store) ReadSetting(key string) (string, error) {
+	var value string
+	err := s.db.QueryRowContext(context.Background(), "SELECT COALESCE((SELECT value FROM meta_kv WHERE key=?),'')", key).Scan(&value)
+	return value, err
+}

@@ -61,6 +61,7 @@ type MemTableManager struct {
 	flushDir           string
 	maxSize            int64
 	maxTables          int
+	policyMu           sync.Mutex
 	windowDurationMs   uint32
 	autoWindow         bool
 	blockCodec         eegcodec.BlockCodec
@@ -285,8 +286,10 @@ func (mm *MemTableManager) flushGeneration(studyID string, generation *memTableG
 		return "", fmt.Errorf("create flush dir: %w", err)
 	}
 	outputPath := filepath.Join(mm.flushDir, fmt.Sprintf("%s_%d%s", studyID, time.Now().UnixNano(), domain.SSTableFileExt))
-	window := mm.windowDurationMs
-	if _, err := generation.table.Flush(outputPath, channels, window, mm.blockCodec, mm.lossyCodec, mm.lossyParams, mm.segmentDurationSec, mm.autoWindow); err != nil {
+	mm.policyMu.Lock()
+	window, blockCodec := mm.windowDurationMs, mm.blockCodec
+	mm.policyMu.Unlock()
+	if _, err := generation.table.Flush(outputPath, channels, window, blockCodec, mm.lossyCodec, mm.lossyParams, mm.segmentDurationSec, mm.autoWindow); err != nil {
 		return "", err
 	}
 	if onFlush != nil {
@@ -611,4 +614,11 @@ func (mm *MemTableManager) GetMemTableCount(studyID string) int {
 		count++
 	}
 	return count
+}
+
+// SetFlushPolicy affects flushes that have not sampled their policy yet.
+func (mm *MemTableManager) SetFlushPolicy(window uint32, codec eegcodec.BlockCodec) {
+	mm.policyMu.Lock()
+	defer mm.policyMu.Unlock()
+	mm.windowDurationMs, mm.blockCodec = window, codec
 }

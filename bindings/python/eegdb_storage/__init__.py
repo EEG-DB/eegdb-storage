@@ -30,10 +30,9 @@ class _ChannelWrite(ctypes.Structure):
 
 
 class Storage:
-    def __init__(self, path, library_path=None, *, catalog=None, for_import=False):
-        """Use for_import=True for standalone 60-second balanced lossless writes."""
-        if for_import and catalog is not None:
-            raise ValueError("for_import requires a standalone store")
+    def __init__(self, path, library_path=None, *, catalog=None, options=None):
+        if options is not None and not isinstance(options, dict):
+            raise TypeError("options must be a dictionary")
         if os.name == "nt":
             name = "eegdb-storage.dll"
         elif os.uname().sysname == "Darwin":
@@ -94,14 +93,37 @@ class Storage:
         error = ptr()
         args = [os.fsencode(Path(path))]
         opener = self._lib.eegdb_storage_open
-        if for_import:
-            opener = self._lib.eegdb_storage_open_for_import
-            opener.argtypes = self._lib.eegdb_storage_open.argtypes
+        if options is not None:
+            config = {"options": options}
+            args.extend([os.fsencode(Path(catalog)) if catalog is not None else None,
+                         json.dumps(config, allow_nan=False).encode()])
+            opener = self._lib.eegdb_storage_open_config_json
+            opener.argtypes = [ctypes.c_char_p] * 3 + [ctypes.POINTER(u64), err]
             opener.restype = ctypes.c_int
-        if catalog is not None:
+        elif catalog is not None:
             args.append(os.fsencode(Path(catalog)))
             opener = self._lib.eegdb_storage_open_with_catalog
         self._check(opener(*args, ctypes.byref(self._handle), ctypes.byref(error)), error)
+
+    def _config(self, op, **fields):
+        fn = self._lib.eegdb_storage_config_json
+        ptr = ctypes.POINTER(ctypes.c_void_p)
+        fn.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ptr, ptr]
+        fn.restype = ctypes.c_int
+        return self._json_result(fn, json.dumps(dict(op=op, **fields), allow_nan=False).encode())
+
+    def get_config(self, key=None):
+        """Return all effective settings or the value of one key."""
+        config = self._config("get")
+        return config if key is None else config[key]
+
+    def set_config(self, key, value, *, persist=False):
+        """Change the flush codec or block duration for subsequent flushes."""
+        self._config("set", key=key, value=value, persist=persist)
+
+    def reset_config(self, key, *, persist=False):
+        """Restore the engine default and optionally remove the saved override."""
+        self._config("reset", key=key, persist=persist)
 
     def _check(self, result, error):
         if result == 0:
