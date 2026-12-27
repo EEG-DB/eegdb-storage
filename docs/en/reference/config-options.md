@@ -1,6 +1,6 @@
 # Configuration reference
 
-[Guides](../README.md) · [Reference](README.md) · [简体中文](../../zh-CN/reference/config-options.md)
+[Documentation](../../../README.en.md#documentation) · [Reference](README.md) · [简体中文](../../zh-CN/reference/config-options.md)
 
 The table lists all embedded options. To set, verify or remove an override, see [Configure a database](../manage/configuration.md).
 

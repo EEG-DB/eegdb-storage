@@ -1,6 +1,6 @@
 # 从一段记录理解数据模型
 
-[文档首页](../README.md) · [核心概念](README.md) · [English](../../en/concepts/data-model.md)
+[文档目录](../../../README.md#文档目录) · [核心概念](README.md) · [English](../../en/concepts/data-model.md)
 
 [写入多通道](../write-data/README.md) · [查询信号](../query-data/README.md)
 

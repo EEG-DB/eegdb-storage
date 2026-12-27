@@ -1,6 +1,6 @@
 # Write multiple channels and acquisition events
 
-[Guides](../README.md) · [简体中文](../../zh-CN/write-data/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/write-data/README.md)
 
 Group consecutive samples from each channel and record the first index of the run. Start the next run at the previous start plus the actual sample count. If the device missed 20 samples, advance another 20 positions to preserve the gap.
 

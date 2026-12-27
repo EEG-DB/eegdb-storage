@@ -1,6 +1,6 @@
 # Window planning and the read path
 
-[Guides](../README.md) · [Internals](README.md) · [简体中文](../../zh-CN/internals/read-path.md)
+[Documentation](../../../README.en.md#documentation) · [Internals](README.md) · [简体中文](../../zh-CN/internals/read-path.md)
 
 For reader selection, missing samples and real zeros, start with [Query data](../query-data/README.md).
 

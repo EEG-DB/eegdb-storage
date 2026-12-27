@@ -1,6 +1,6 @@
 # 窗口规划与查询路径
 
-[文档首页](../README.md) · [引擎原理](README.md) · [English](../../en/internals/read-path.md)
+[文档目录](../../../README.md#文档目录) · [引擎原理](README.md) · [English](../../en/internals/read-path.md)
 
 需要选择读取接口、对齐缺口或区分零值？先看[信号查询示例](../query-data/README.md)。
 

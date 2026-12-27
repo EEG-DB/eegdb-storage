@@ -1,6 +1,6 @@
 # Query by sample or time
 
-[Guides](../README.md) · [简体中文](../../zh-CN/query-data/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/query-data/README.md)
 
 Find a recording with `list_studies()` and inspect its channel IDs, types and rates with `get_study(study_id)`. Channel 0 is valid. Ranges include the start and exclude the end.
 

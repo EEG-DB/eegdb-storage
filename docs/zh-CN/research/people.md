@@ -1,6 +1,6 @@
 # 人员登记
 
-[文档首页](../README.md) · [科研数据管理](README.md) · [English](../../en/research/people.md)
+[文档目录](../../../README.md#文档目录) · [科研数据管理](README.md) · [English](../../en/research/people.md)
 
 两条 Study 是否属于同一个人，取决于经过核验的签发方和编号。Go 的 `Store.People()` 提供人员登记、跨库复核和纠错。调用方负责核验签发方、标识和操作人。服务端为各库传入同一个 Catalog，按登录会话控制访问。
 

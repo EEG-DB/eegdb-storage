@@ -1,6 +1,6 @@
 # 配置参数参考
 
-[文档首页](../README.md) · [参考手册](README.md) · [English](../../en/reference/config-options.md)
+[文档目录](../../../README.md#文档目录) · [参考手册](README.md) · [English](../../en/reference/config-options.md)
 
 下表列出嵌入式接口支持的全部键。要设置、验证或清除保存值，见[配置数据库](../manage/configuration.md)。
 

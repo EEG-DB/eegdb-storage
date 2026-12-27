@@ -1,6 +1,6 @@
 # 并发与一致性
 
-[文档首页](../README.md) · [引擎原理](README.md) · [English](../../en/internals/concurrency.md)
+[文档目录](../../../README.md#文档目录) · [引擎原理](README.md) · [English](../../en/internals/concurrency.md)
 
 如果一个线程正在向 C3 写入，另一个线程要读取 C3 和 C4，先确定是否需要跨通道的一致视图。不同[读取接口](read-path.md)对并发写入的可见性不同。
 

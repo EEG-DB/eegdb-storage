@@ -1,6 +1,6 @@
 # Duplicate detection
 
-[Guides](../README.md) · [Research](README.md) · [简体中文](../../zh-CN/research/duplicates.md)
+[Documentation](../../../README.en.md#documentation) · [Research](README.md) · [简体中文](../../zh-CN/research/duplicates.md)
 
 Compare declared source files and visible signals separately. Empty signals and missing source digests do not form duplicate groups. A match does not imply matching labels, events or identity. Compare fingerprints only within a version.
 

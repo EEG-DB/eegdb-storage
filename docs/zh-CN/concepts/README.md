@@ -1,6 +1,6 @@
 # 核心概念
 
-[文档首页](../README.md) · [English](../../en/concepts/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/concepts/README.md)
 
 一个数据库可以容纳多晚记录。一晚通常对应一条 Study。通道定义属于 Study，样本索引属于通道。
 

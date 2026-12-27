@@ -1,6 +1,6 @@
 # 从一批样本到磁盘
 
-[文档首页](../README.md) · [引擎原理](README.md) · [English](../../en/internals/write-path.md)
+[文档目录](../../../README.md#文档目录) · [引擎原理](README.md) · [English](../../en/internals/write-path.md)
 
 在 256 Hz 的 C3 通道，从索引 1024 写入 256 个 INT16 样本。它们覆盖第 4 秒到第 5 秒之间的 `[1024,1280)`。调用者可以在新文件出现前读到这批数据。理解这一点需要区分写入确认、段发布与压实。
 

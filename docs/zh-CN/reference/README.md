@@ -1,6 +1,6 @@
 # 参考手册
 
-[文档首页](../README.md) · [English](../../en/reference/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/reference/README.md)
 
 [配置参数与单位](config-options.md) · [错误码](error-codes.md) · [科研 JSON 操作](research-json.md)
 

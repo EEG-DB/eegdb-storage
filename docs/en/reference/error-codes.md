@@ -1,6 +1,6 @@
 # Native status codes
 
-[Guides](../README.md) · [Reference](README.md) · [简体中文](../../zh-CN/reference/error-codes.md)
+[Documentation](../../../README.en.md#documentation) · [Reference](README.md) · [简体中文](../../zh-CN/reference/error-codes.md)
 
 Inspect `StorageError.code` in Python, the return value in C or `Exception.Data["StorageCode"]` in .NET. Zero indicates success. Go callers check the returned error.
 

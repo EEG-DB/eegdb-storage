@@ -1,6 +1,6 @@
 # Research JSON operations
 
-[Guides](../README.md) · [Reference](README.md) · [简体中文](../../zh-CN/reference/research-json.md)
+[Documentation](../../../README.en.md#documentation) · [Reference](README.md) · [简体中文](../../zh-CN/reference/research-json.md)
 
 Run the [freeze walkthrough](../tutorials/research-workflow.md) for example requests and responses.
 

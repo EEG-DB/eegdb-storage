@@ -1,6 +1,6 @@
 # 故障排查
 
-[文档首页](../README.md) · [数据库管理](README.md) · [English](../../en/manage/troubleshooting.md)
+[文档目录](../../../README.md#文档目录) · [数据库管理](README.md) · [English](../../en/manage/troubleshooting.md)
 
 ## 从现象开始
 

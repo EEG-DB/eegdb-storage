@@ -1,6 +1,6 @@
 # Measure writes, reads and memory
 
-[Guides](../README.md) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/performance.md)
+[Documentation](../../../README.en.md#documentation) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/performance.md)
 
 Start with a representative synthetic recording. Record channel count, sample rates, types, gap pattern, disk, available memory and `get_config()`. Use a fresh directory with identical input and flush boundaries for each run. Change one variable at a time.
 

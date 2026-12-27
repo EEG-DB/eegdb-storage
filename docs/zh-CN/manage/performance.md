@@ -1,6 +1,6 @@
 # 测量写入、查询和内存
 
-[文档首页](../README.md) · [数据库管理](README.md) · [English](../../en/manage/performance.md)
+[文档目录](../../../README.md#文档目录) · [数据库管理](README.md) · [English](../../en/manage/performance.md)
 
 从一段有代表性的合成记录开始。记录通道数、采样率、样本类型、缺口分布、磁盘、可用内存和 `get_config()`。每次使用新目录、相同输入和相同刷盘边界，只改变一个参数。
 

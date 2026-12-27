@@ -1,6 +1,6 @@
 # Recording model
 
-[Guides](../README.md) · [Concepts](README.md) · [简体中文](../../zh-CN/concepts/data-model.md)
+[Documentation](../../../README.en.md#documentation) · [Concepts](README.md) · [简体中文](../../zh-CN/concepts/data-model.md)
 
 A night of EEG, EOG and ECG is one Study. Assign a new Study ID to the next night and link both through [person registration](../research/people.md). Descriptive `patient_id` and `subject_id` fields do not establish verified identity.
 

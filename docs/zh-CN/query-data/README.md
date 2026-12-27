@@ -1,6 +1,6 @@
 # 按样本或时间查询信号
 
-[文档首页](../README.md) · [English](../../en/query-data/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/query-data/README.md)
 
 先用 `list_studies()` 找到记录，再用 `get_study(study_id)` 查看通道 ID、类型和采样率。通道 0 有效。以下区间都包含起点、排除终点。
 

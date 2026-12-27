@@ -1,6 +1,6 @@
 # 安装 EEGDB Storage
 
-[文档首页](../README.md) · [快速入门](README.md) · [English](../../en/get-started/installation.md)
+[文档目录](../../../README.md#文档目录) · [快速入门](README.md) · [English](../../en/get-started/installation.md)
 
 | 应用 | 需要准备 | 验证入口 |
 | --- | --- | --- |

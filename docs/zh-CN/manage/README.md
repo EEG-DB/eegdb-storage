@@ -1,6 +1,6 @@
 # 数据库管理
 
-[文档首页](../README.md) · [English](../../en/manage/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/manage/README.md)
 
 首次使用先[选择目录和打开方式](databases.md)，再[设置写入策略](configuration.md)。只影响本次运行的选项和持久化选项见[参数参考](../reference/config-options.md)。
 

@@ -1,6 +1,6 @@
 # 科研 JSON 操作
 
-[文档首页](../README.md) · [参考手册](README.md) · [English](../../en/reference/research-json.md)
+[文档目录](../../../README.md#文档目录) · [参考手册](README.md) · [English](../../en/reference/research-json.md)
 
 先运行[冻结示例](../tutorials/research-workflow.md)，了解每个请求的输入和返回值。
 

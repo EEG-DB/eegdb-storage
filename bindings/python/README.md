@@ -67,4 +67,4 @@ with Storage("./recording-db") as store:
 
 稀疏通道请结合覆盖区间定位样本。使用 Studio 连接远程数据库。
 
-[Storage 文档](../../docs/zh-CN/README.md)
+[Storage 文档](../../README.md#文档目录)

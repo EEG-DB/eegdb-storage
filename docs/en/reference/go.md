@@ -1,6 +1,6 @@
 # Go API reference
 
-[Guides](../README.md) · [Reference](README.md) · [简体中文](../../zh-CN/reference/go.md)
+[Documentation](../../../README.en.md#documentation) · [Reference](README.md) · [简体中文](../../zh-CN/reference/go.md)
 
 [Setup and first recording](../get-started/go.md) · [All method signatures](../../generated/go-api.md) · [Public package](../../../pkg/storage)
 

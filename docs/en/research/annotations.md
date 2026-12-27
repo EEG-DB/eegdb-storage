@@ -1,6 +1,6 @@
 # Layers, working labels and revisions
 
-[Guides](../README.md) · [Research](README.md) · [简体中文](../../zh-CN/research/annotations.md)
+[Documentation](../../../README.en.md#documentation) · [Research](README.md) · [简体中文](../../zh-CN/research/annotations.md)
 
 Within a study, set IDs distinguish results even when names match. An optional immutable layer defines global or channel scope, allowed time modes, exclusivity, epoch duration and label definitions. Its sets share rules. Epochs align to the grid and last exactly one epoch. Entire-record labels start at zero and Studio checks the end against the duration. Exclusive layers reject overlapping labels and equal starts on the same target. Use `definition_id` and `time_kind` for individual labels. Target at most one of a single channel, a channel list or derived leads. Each derivation records a common montage ID and version plus a lead ID, name and distinct inputs with finite nonzero weights.
 

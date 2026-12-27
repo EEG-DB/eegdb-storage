@@ -1,6 +1,6 @@
 # 配置数据库
 
-[文档首页](../README.md) · [数据库管理](README.md) · [English](../../en/manage/configuration.md)
+[文档目录](../../../README.md#文档目录) · [数据库管理](README.md) · [English](../../en/manage/configuration.md)
 
 对嵌入式 Python `Storage` 和 Go `OpenWithOptions` 生效。普通打开依次采用库内保存值和引擎默认值。打开时显式传入的键逐项覆盖这两层，运行时修改再覆盖当前值。未指定的键保留原值。服务端走低层 `OpenDatabase`，由部署配置决定。
 

@@ -1,6 +1,6 @@
 # Create and open databases
 
-[Guides](../README.md) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/databases.md)
+[Documentation](../../../README.en.md#documentation) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/databases.md)
 
 Check the directory first. `Storage(path)` and `storage.Open(path)` can create a database at a missing path. Expect `meta/meta.db` in an existing database. One process owns a directory. Share the handle within that process and finish ongoing work before closing.
 

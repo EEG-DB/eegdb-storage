@@ -1,6 +1,6 @@
 # 共享 Huffman 直导基准
 
-[文档首页](../README.md) · [性能基准](README.md) · [English](../../en/benchmarks/shared-huffman.md)
+[文档目录](../../../README.md#文档目录) · [性能基准](README.md) · [English](../../en/benchmarks/shared-huffman.md)
 
 [应用写入参数](../reference/config-options.md)
 

@@ -1,6 +1,6 @@
 # 把睡眠记录切成 30 秒的 Epoch
 
-[文档首页](../README.md) · [应用教程](README.md) · [English](../../en/tutorials/sleep-epochs.md)
+[文档目录](../../../README.md#文档目录) · [应用教程](README.md) · [English](../../en/tutorials/sleep-epochs.md)
 
 假设 C3 和 C4 都为 256 Hz，每个 Epoch 每通道应有 7680 点。生成两段 30 秒信号，让 C4 在第二段末尾缺一个点。本例仅保留两条通道都完整的窗口，并记录排除位置。这个筛选规则由应用决定。
 

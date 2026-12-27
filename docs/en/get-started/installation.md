@@ -1,6 +1,6 @@
 # Install EEGDB Storage
 
-[Guides](../README.md) · [Get started](README.md) · [简体中文](../../zh-CN/get-started/installation.md)
+[Documentation](../../../README.en.md#documentation) · [Get started](README.md) · [简体中文](../../zh-CN/get-started/installation.md)
 
 | Application | Requirements | Verify |
 | --- | --- | --- |

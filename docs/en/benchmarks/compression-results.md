@@ -1,6 +1,6 @@
 # Lossless EDB measurements
 
-[Guides](../README.md) · [Benchmarks](README.md) · [简体中文](../../zh-CN/benchmarks/compression-results.md)
+[Documentation](../../../README.en.md#documentation) · [Benchmarks](README.md) · [简体中文](../../zh-CN/benchmarks/compression-results.md)
 
 The file benchmark contains 79 INT16 EDF and four INT24 BDF recordings, totaling 1,067,039,984 source bytes and 1,064,290,240 digital signal bytes. Runs used Windows amd64, Go 1.26.12, CGO and eight Go processors. Times average two imports of the entire corpus per configuration with dynamic window caps and shared Huffman disabled.
 

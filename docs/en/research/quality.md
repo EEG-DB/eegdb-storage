@@ -1,6 +1,6 @@
 # Record channel quality issues
 
-[Guides](../README.md) · [Research](README.md) · [简体中文](../../zh-CN/research/quality.md)
+[Documentation](../../../README.en.md#documentation) · [Research](README.md) · [简体中文](../../zh-CN/research/quality.md)
 
 Flag C3 at channel indices `[1, 3)`. Quality marks use sample indices while human scores use relative microseconds. The original samples remain readable.
 

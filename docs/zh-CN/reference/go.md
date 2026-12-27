@@ -1,6 +1,6 @@
 # Go API 参考
 
-[文档首页](../README.md) · [参考手册](README.md) · [English](../../en/reference/go.md)
+[文档目录](../../../README.md#文档目录) · [参考手册](README.md) · [English](../../en/reference/go.md)
 
 [安装和首条记录](../get-started/go.md) · [完整方法签名](../../generated/go-api.md) · [公开包](../../../pkg/storage)
 

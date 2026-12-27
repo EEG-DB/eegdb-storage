@@ -61,4 +61,4 @@ with Storage("./recording-db") as store:
 
 For sparse channels, consult coverage to place samples. Use Studio for remote database connections.
 
-[Guides](../../docs/en/README.md)
+[Guides](../../README.en.md#documentation)

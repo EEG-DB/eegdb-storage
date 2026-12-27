@@ -1,6 +1,6 @@
 # 科研数据管理
 
-[文档首页](../README.md) · [English](../../en/research/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/research/README.md)
 
 [运行完整科研示例](../tutorials/research-workflow.md)，从合成记录得到一个可重复读取的快照。正式发布前逐项核对。
 

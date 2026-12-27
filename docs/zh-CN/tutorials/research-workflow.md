@@ -1,6 +1,6 @@
 # 从两条记录到第一次冻结
 
-[文档首页](../README.md) · [应用教程](README.md) · [English](../../en/tutorials/research-workflow.md)
+[文档目录](../../../README.md#文档目录) · [应用教程](README.md) · [English](../../en/tutorials/research-workflow.md)
 
 安装 [Python 绑定](../get-started/installation.md)，运行下例。程序在临时目录创建两名虚构受试者的不同信号，为第一条记录发布一次人工检查结果，然后固定一条训练记录和一条测试记录。退出时删除示例目录。
 

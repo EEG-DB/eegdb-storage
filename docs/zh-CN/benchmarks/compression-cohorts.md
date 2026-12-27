@@ -1,6 +1,6 @@
 # 分组测量与编码选择
 
-[文档首页](../README.md) · [性能基准](README.md) · [English](../../en/benchmarks/compression-cohorts.md)
+[文档目录](../../../README.md#文档目录) · [性能基准](README.md) · [English](../../en/benchmarks/compression-cohorts.md)
 
 下表按数据集拆分[83 份记录的测量](compression-results.md)。不同通道的采样率、电平分布和跨通道相关性会影响编码选择。按同一批输入比较档位和时间上限。
 

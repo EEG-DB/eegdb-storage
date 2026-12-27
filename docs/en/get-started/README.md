@@ -1,6 +1,6 @@
 # Get started
 
-[Guides](../README.md) · [简体中文](../../zh-CN/get-started/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/get-started/README.md)
 
 Choose a language and verify a round trip in a temporary database. The examples use synthetic samples and require no server.
 

@@ -1,6 +1,6 @@
 # 发布个人标注与盲标共识
 
-[文档首页](../README.md) · [科研数据管理](README.md) · [English](../../en/research/reviews.md)
+[文档目录](../../../README.md#文档目录) · [科研数据管理](README.md) · [English](../../en/research/reviews.md)
 
 一名研究者复核自己的标注时，可以直接发布一个确定的修订。两名标注人需要独立提交、再由第三人裁定时，创建盲标任务。两条路径都产生可供[数据集冻结](datasets.md)引用的 `set_id` 和 `revision`。
 

@@ -1,8 +1,8 @@
 # 维护文档
 
-[文档首页](README.md) · [English](../en/contributing.md)
+[文档目录](../../README.md#文档目录) · [English](../en/contributing.md)
 
-中英文目录按相同相对路径维护，文件名使用小写英文和短横线。每章以 `README.md` 作为入口。新增章节时，从语言首页链接到该章。新增页面时，在本章入口添加链接。教程、操作说明、参数参考、引擎原理和实验结果各有独立用途。同一知识点只保留一份正文，其他位置链接到该页。
+中英文目录按相同相对路径维护，文件名使用小写英文和短横线。每章以 `README.md` 作为入口。新增章节时，从项目根目录对应语言的 README链接到该章。新增页面时，在本章入口添加链接。教程、操作说明、参数参考、引擎原理和实验结果各有独立用途。同一知识点只保留一份正文，其他位置链接到该页。
 
 先说明任务、输入和前提，再给可独立运行的示例、预期结果、一个常见失败原因和下一步。标明时间原点、单位、区间边界、数据类型及配置生效范围。只用临时目录和合成数据。写入与查询面向应用开发者，内部文件布局和编码实验单独链接。
 
@@ -60,5 +60,7 @@ python3 scripts/check_docs.py --examples
 | `zh-CN/troubleshooting.md` | [manage/troubleshooting.md](manage/troubleshooting.md) · [reference/error-codes.md](reference/error-codes.md) |
 | `zh-CN/write.md` | [write-data/README.md](write-data/README.md) |
 | `contributing.md` | [contributing.md](contributing.md) |
+| `README.md` | [README.md](../../README.md#文档目录) |
+| `zh-CN/README.md` | [README.md](../../README.md#文档目录) |
 | `reference/python.md` | [generated/python-api.md](../generated/python-api.md) |
 | `reference/go.md` | [generated/go-api.md](../generated/go-api.md) |

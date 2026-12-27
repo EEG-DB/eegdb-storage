@@ -39,4 +39,4 @@ find_package(eegdb-storage-c CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE eegdb::storage-c)
 ```
 
-[Storage 文档](../../docs/zh-CN/README.md)
+[Storage 文档](../../README.md#文档目录)

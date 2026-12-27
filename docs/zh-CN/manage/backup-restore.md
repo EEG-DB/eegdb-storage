@@ -1,6 +1,6 @@
 # 备份、恢复与完整性检查
 
-[文档首页](../README.md) · [数据库管理](README.md) · [English](../../en/manage/backup-restore.md)
+[文档目录](../../../README.md#文档目录) · [数据库管理](README.md) · [English](../../en/manage/backup-restore.md)
 
 先确定要恢复一份独立库、一份仍使用原 Catalog 的共享库，还是整个共享部署。保留现有目录，在隔离的空目录演练恢复。备份包含私有标注和身份材料，按原库权限保护。
 

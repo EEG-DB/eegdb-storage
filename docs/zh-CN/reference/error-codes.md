@@ -1,6 +1,6 @@
 # 原生接口错误码
 
-[文档首页](../README.md) · [参考手册](README.md) · [English](../../en/reference/error-codes.md)
+[文档目录](../../../README.md#文档目录) · [参考手册](README.md) · [English](../../en/reference/error-codes.md)
 
 Python 查看 `StorageError.code`，C 查看返回值，.NET 查看 `Exception.Data["StorageCode"]`。0 表示成功。Go 直接检查返回的 error。
 

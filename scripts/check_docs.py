@@ -78,10 +78,14 @@ def check_navigation(path, other):
     switch = Path(os.path.relpath(other, path.parent)).as_posix()
     if f"]({switch})" not in body:
         raise SystemExit(f"Missing language switch in {path}")
+    if path.parent == ROOT:
+        return body
     # Chapter indexes belong to their parent index. Other pages belong to their chapter.
     parent = path.parent.parent if path.name == "README.md" else path.parent
     index = parent / "README.md"
-    link = path.relative_to(parent).as_posix()
+    if parent in (DOCS / "en", DOCS / "zh-CN"):
+        index = ROOT / ("README.en.md" if parent.name == "en" else "README.md")
+    link = path.relative_to(index.parent).as_posix()
     if not index.exists() or f"]({link})" not in FENCE.sub("", index.read_text()):
         raise SystemExit(f"Missing navigation link to {link} in {index}")
     return body
@@ -94,12 +98,15 @@ def check_translations():
     if missing:
         raise SystemExit(f"Unpaired documents: {sorted(map(str, missing))}")
     tasks = []
-    for rel in sorted(pages):
+    for rel in [Path("README.md"), *sorted(pages)]:
         names = rel.parent.parts if rel.name == "README.md" else (*rel.parent.parts, rel.stem)
         for name in names:
             if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
                 raise SystemExit(f"Use lowercase names with hyphens: {rel}")
-        english, chinese = en / rel, zh / rel
+        if rel == Path("README.md"):
+            english, chinese = ROOT / "README.en.md", ROOT / "README.md"
+        else:
+            english, chinese = en / rel, zh / rel
         a = check_navigation(english, chinese)
         b = check_navigation(chinese, english)
         examples = RUN.findall(a)
@@ -114,7 +121,7 @@ def check_translations():
             tasks.append((english, lang, code, expected))
     if not tasks:
         raise SystemExit("No runnable examples found")
-    print(f"{len(pages)} bilingual page pairs checked")
+    print(f"{len(pages) + 1} bilingual page pairs checked")
     return tasks
 
 

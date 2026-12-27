@@ -1,6 +1,6 @@
 # Troubleshooting
 
-[Guides](../README.md) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/troubleshooting.md)
+[Documentation](../../../README.en.md#documentation) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/troubleshooting.md)
 
 ## Start with the symptom
 

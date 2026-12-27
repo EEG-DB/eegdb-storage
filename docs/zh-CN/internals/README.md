@@ -1,6 +1,6 @@
 # 存储引擎原理
 
-[文档首页](../README.md) · [English](../../en/internals/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/internals/README.md)
 
 先看[架构与目录](architecture.md)，再跟踪同一批样本在数据库中的位置。
 

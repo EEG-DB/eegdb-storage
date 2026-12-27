@@ -1,6 +1,6 @@
 # Identity registry
 
-[Guides](../README.md) · [Research](README.md) · [简体中文](../../zh-CN/research/people.md)
+[Documentation](../../../README.en.md#documentation) · [Research](README.md) · [简体中文](../../zh-CN/research/people.md)
 
 The Go API supports standalone and shared registries. Use a new directory for schema 8 if your existing database has an older format. Server and embedded bindings use the same registry. See [backup and recovery](../manage/backup-restore.md).
 

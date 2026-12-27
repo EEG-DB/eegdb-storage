@@ -1,6 +1,6 @@
 # EDB 信号段
 
-[文档首页](../README.md) · [引擎原理](README.md) · [English](../../en/internals/edb-format.md)
+[文档目录](../../../README.md#文档目录) · [引擎原理](README.md) · [English](../../en/internals/edb-format.md)
 
 一个 `.edb` 是一个不可变 SSTable。`storage.OpenEDB(path)` 可检查一个文件的通道目录，按样本类型调用 `ReadInt16`、`ReadInt24` 等方法，完成后关闭 Reader。跨段重叠、未刷盘数据和标注需要通过 `Store` 读取。
 

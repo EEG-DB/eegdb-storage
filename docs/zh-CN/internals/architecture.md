@@ -1,6 +1,6 @@
 # 一个数据库目录如何工作
 
-[文档首页](../README.md) · [引擎原理](README.md) · [English](../../en/internals/architecture.md)
+[文档目录](../../../README.md#文档目录) · [引擎原理](README.md) · [English](../../en/internals/architecture.md)
 
 一个 `Store` 持有一个目录。进程内共享实例，关闭前等待调用结束，并检查 `Close` 的返回值。两个进程不能同时打开同一目录。需要多人访问时让服务端持有目录，其他进程通过协议读写。
 
@@ -41,4 +41,4 @@ flowchart TD
 
 从父目录将 Storage 与 Codec 加入同一个 Go 工作区。在 Storage 根目录运行 `go test ./...`。改动段布局时同时核对写入、重开、范围读和恢复测试。对外调用使用 `pkg/storage`。
 
-[文档目录](../README.md) · [LSM](write-path.md) · [并发](concurrency.md)
+[LSM](write-path.md) · [并发](concurrency.md)

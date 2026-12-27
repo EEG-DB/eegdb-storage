@@ -1,6 +1,6 @@
 # 应用教程
 
-[文档首页](../README.md) · [English](../../en/tutorials/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/tutorials/README.md)
 
 完成[首次读写](../get-started/README.md)后，选择一个目标。两个示例都在临时目录中独立运行。
 

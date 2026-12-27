@@ -1,6 +1,6 @@
 # Storage internals
 
-[Guides](../README.md) · [简体中文](../../zh-CN/internals/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/internals/README.md)
 
 Start with the [architecture and directory layout](architecture.md), then trace a batch of samples.
 

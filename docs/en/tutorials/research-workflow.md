@@ -1,6 +1,6 @@
 # Freeze your first dataset
 
-[Guides](../README.md) · [Tutorials](README.md) · [简体中文](../../zh-CN/tutorials/research-workflow.md)
+[Documentation](../../../README.en.md#documentation) · [Tutorials](README.md) · [简体中文](../../zh-CN/tutorials/research-workflow.md)
 
 [Install the binding](../get-started/installation.md). Run this self-contained example with the Python binding. It creates two synthetic studies, publishes an empty review for one, freezes explicit splits and reads back one window. The temporary directory is removed on exit.
 

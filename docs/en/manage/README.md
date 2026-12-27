@@ -1,6 +1,6 @@
 # Manage databases
 
-[Guides](../README.md) · [简体中文](../../zh-CN/manage/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/manage/README.md)
 
 First [choose a directory and opener](databases.md), then [configure writes](configuration.md). See the [option reference](../reference/config-options.md) for runtime and persisted settings.
 

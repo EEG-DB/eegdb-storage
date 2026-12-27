@@ -1,6 +1,6 @@
 # Python API reference
 
-[Guides](../README.md) · [Reference](README.md) · [简体中文](../../zh-CN/reference/python.md)
+[Documentation](../../../README.en.md#documentation) · [Reference](README.md) · [简体中文](../../zh-CN/reference/python.md)
 
 [Install](../get-started/installation.md) · [All method signatures](../../generated/python-api.md) · [Source](../../../bindings/python/eegdb_storage/__init__.py) · [Status codes](error-codes.md)
 

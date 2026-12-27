@@ -1,6 +1,6 @@
 # Python API 参考
 
-[文档首页](../README.md) · [参考手册](README.md) · [English](../../en/reference/python.md)
+[文档目录](../../../README.md#文档目录) · [参考手册](README.md) · [English](../../en/reference/python.md)
 
 [安装](../get-started/installation.md) · [完整方法签名](../../generated/python-api.md) · [绑定源码](../../../bindings/python/eegdb_storage/__init__.py) · [状态码](error-codes.md)
 

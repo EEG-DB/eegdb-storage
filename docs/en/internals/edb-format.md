@@ -1,6 +1,6 @@
 # Inside an EDB segment
 
-[Guides](../README.md) · [Internals](README.md) · [简体中文](../../zh-CN/internals/edb-format.md)
+[Documentation](../../../README.en.md#documentation) · [Internals](README.md) · [简体中文](../../zh-CN/internals/edb-format.md)
 
 Use `storage.OpenEDB(path)` for one immutable segment. Use `Store` for overlapping segments, pending writes and annotations.
 

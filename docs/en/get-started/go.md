@@ -1,6 +1,6 @@
 # First recording in Go
 
-[Guides](../README.md) · [Get started](README.md) · [简体中文](../../zh-CN/get-started/go.md)
+[Documentation](../../../README.en.md#documentation) · [Get started](README.md) · [简体中文](../../zh-CN/get-started/go.md)
 
 [Go API and multichannel example](../reference/go.md)
 

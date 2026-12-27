@@ -33,4 +33,4 @@ find_package(eegdb-storage-c CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE eegdb::storage-c)
 ```
 
-[Guides](../../docs/en/README.md)
+[Guides](../../README.en.md#documentation)

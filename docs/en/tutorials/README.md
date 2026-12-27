@@ -1,6 +1,6 @@
 # Tutorials
 
-[Guides](../README.md) · [简体中文](../../zh-CN/tutorials/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/tutorials/README.md)
 
 After the [first round trip](../get-started/README.md), choose a goal. Both examples run independently in temporary directories.
 

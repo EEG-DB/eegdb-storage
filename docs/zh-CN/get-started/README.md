@@ -1,6 +1,6 @@
 # 快速入门
 
-[文档首页](../README.md) · [English](../../en/get-started/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/get-started/README.md)
 
 选择一种语言，用临时库完成第一次读写。示例使用合成样本，无需真实记录或服务器。
 

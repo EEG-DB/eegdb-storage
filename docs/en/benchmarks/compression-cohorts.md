@@ -1,6 +1,6 @@
 # Cohorts and encoding choices
 
-[Guides](../README.md) · [Benchmarks](README.md) · [简体中文](../../zh-CN/benchmarks/compression-cohorts.md)
+[Documentation](../../../README.en.md#documentation) · [Benchmarks](README.md) · [简体中文](../../zh-CN/benchmarks/compression-cohorts.md)
 
 Cohort rows break down the [83-recording benchmark](compression-results.md). Compare profiles with the same input and window limits. The selection table counts each directly stored channel block at most once per feature when it contains a matching frame or partition. Nested codecs are excluded. Counts do not measure attributable savings.
 

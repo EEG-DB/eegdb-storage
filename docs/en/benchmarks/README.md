@@ -1,6 +1,6 @@
 # Reproducing storage benchmarks
 
-[Guides](../README.md) · [简体中文](../../zh-CN/benchmarks/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/benchmarks/README.md)
 
 Use `BenchmarkStorageWriteFlush` for production storage writes and persisted sizes. Whole-file comparisons, `BenchmarkStorageImport` and `TestImportCorpus` use a benchmark-only importer in temporary directories. These experiments bypass WAL and MemTable and measure file compression separately.
 

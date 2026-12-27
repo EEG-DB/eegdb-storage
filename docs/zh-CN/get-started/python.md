@@ -1,6 +1,6 @@
 # 保存并重新打开第一条记录
 
-[文档首页](../README.md) · [快速入门](README.md) · [English](../../en/get-started/python.md)
+[文档目录](../../../README.md#文档目录) · [快速入门](README.md) · [English](../../en/get-started/python.md)
 
 先[安装 Python 绑定](installation.md)，或直接运行[等价 Go 程序](go.md)。本例只使用合成数据。稍后的示例各自创建临时库，可独立运行。
 

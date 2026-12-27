@@ -1,6 +1,6 @@
 # Publication and review
 
-[Guides](../README.md) · [Research](README.md) · [简体中文](../../zh-CN/research/reviews.md)
+[Documentation](../../../README.en.md#documentation) · [Research](README.md) · [简体中文](../../zh-CN/research/reviews.md)
 
 Use `store.Reviews(studyID, actor)`. Embedded applications supply the actor. Server sessions authenticate it. Protect files and backups because local file access exposes drafts.
 

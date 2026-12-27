@@ -1,6 +1,6 @@
 # Inside a database directory
 
-[Guides](../README.md) · [Internals](README.md) · [简体中文](../../zh-CN/internals/architecture.md)
+[Documentation](../../../README.en.md#documentation) · [Internals](README.md) · [简体中文](../../zh-CN/internals/architecture.md)
 
 One `Store` owns a directory. Share the handle in the application and wait for all operations to finish before checking `Close`. For multiple processes, let the server own the directory.
 

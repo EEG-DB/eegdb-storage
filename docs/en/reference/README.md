@@ -1,6 +1,6 @@
 # Reference
 
-[Guides](../README.md) · [简体中文](../../zh-CN/reference/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/reference/README.md)
 
 [Options and units](config-options.md) · [Status codes](error-codes.md) · [Research JSON](research-json.md)
 

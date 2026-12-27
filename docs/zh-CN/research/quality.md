@@ -1,6 +1,6 @@
 # 记录通道质量问题
 
-[文档首页](../README.md) · [科研数据管理](README.md) · [English](../../en/research/quality.md)
+[文档目录](../../../README.md#文档目录) · [科研数据管理](README.md) · [English](../../en/research/quality.md)
 
 示例标记 C3 的索引区间 `[1, 3)`。质量标记使用通道索引，人工分期使用记录起点后的微秒。写入质量标记后，应用仍然可以读取原始样本。
 

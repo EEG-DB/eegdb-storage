@@ -1,6 +1,6 @@
 # Shared Huffman import benchmark
 
-[Guides](../README.md) · [Benchmarks](README.md) · [简体中文](../../zh-CN/benchmarks/shared-huffman.md)
+[Documentation](../../../README.en.md#documentation) · [Benchmarks](README.md) · [简体中文](../../zh-CN/benchmarks/shared-huffman.md)
 
 [SDK flush settings](../reference/config-options.md)
 

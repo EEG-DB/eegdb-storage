@@ -25,4 +25,4 @@ LD_LIBRARY_PATH="$PWD/dist/c" dotnet run --project bindings/dotnet/SmokeTest/Smo
 
 一个数据库目录由一个进程独占。按通道索引读取半开区间，INT24 使用有符号 32 位容器。通过 `Storage.AnnotationsJson` 管理工作标签和版本。使用完毕后释放数据库和文件句柄。
 
-[Storage 文档](../../docs/zh-CN/README.md)
+[Storage 文档](../../README.md#文档目录)

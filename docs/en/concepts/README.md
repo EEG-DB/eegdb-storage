@@ -1,6 +1,6 @@
 # Concepts
 
-[Guides](../README.md) · [简体中文](../../zh-CN/concepts/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/concepts/README.md)
 
 A database can hold many nights. A Study usually represents one night. Each Study defines its channels and each channel has its own sample indices.
 

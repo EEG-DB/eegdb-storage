@@ -1,6 +1,6 @@
 # 用 Go 保存第一条记录
 
-[文档首页](../README.md) · [快速入门](README.md) · [English](../../en/get-started/go.md)
+[文档目录](../../../README.md#文档目录) · [快速入门](README.md) · [English](../../en/get-started/go.md)
 
 [Go API 与多通道示例](../reference/go.md)
 

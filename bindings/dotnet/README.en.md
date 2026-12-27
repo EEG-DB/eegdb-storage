@@ -21,4 +21,4 @@ Use the `Eegdb.Storage/Eegdb.Storage.csproj` project as a reference. Keep the na
 
 Keep one owner process per database directory. Read half-open channel index ranges and use signed 32-bit containers for INT24. Manage labels and revisions with `Storage.AnnotationsJson`. Dispose of database and file handles after the last operation.
 
-[Guides](../../docs/en/README.md)
+[Guides](../../README.en.md#documentation)

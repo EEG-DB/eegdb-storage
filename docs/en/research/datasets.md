@@ -1,6 +1,6 @@
 # Frozen datasets
 
-[Guides](../README.md) · [Research](README.md) · [简体中文](../../zh-CN/research/datasets.md)
+[Documentation](../../../README.en.md#documentation) · [Research](README.md) · [简体中文](../../zh-CN/research/datasets.md)
 
 Two nights from one person must stay in one split. A successful `Freeze` produces a manifest with a unique `snapshot_id`.
 

@@ -1,6 +1,6 @@
 # 判断两条记录是否重复
 
-[文档首页](../README.md) · [科研数据管理](README.md) · [English](../../en/research/duplicates.md)
+[文档目录](../../../README.md#文档目录) · [科研数据管理](README.md) · [English](../../en/research/duplicates.md)
 
 同一个 EDF 文件导入两次，之后只在一份记录上补写了信号。按来源文件比较依然命中，按当前波形比较可能不再命中。反过来，文件头不同也可能包含完全相同的波形。两项结果都不能自行确定人员身份。
 

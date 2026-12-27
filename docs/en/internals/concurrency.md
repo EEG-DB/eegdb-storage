@@ -1,6 +1,6 @@
 # Concurrency and consistency
 
-[Guides](../README.md) · [Internals](README.md) · [简体中文](../../zh-CN/internals/concurrency.md)
+[Documentation](../../../README.en.md#documentation) · [Internals](README.md) · [简体中文](../../zh-CN/internals/concurrency.md)
 
 Open a directory in one process. Storage uses a file lock on Unix and a lock file on Windows, so a second process fails during `Open`. Coordinate handle shutdown with callers. The per-study MemTable manager orders accepted writes by WAL sequence. Later writes win at overlapping indices. Reads begun after acknowledgement observe that write or a replacement. Concurrent reads may see either state. A batch is one ordered operation. Separate channels, metadata, events and labels have independent commit boundaries.
 

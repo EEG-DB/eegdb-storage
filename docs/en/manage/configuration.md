@@ -1,6 +1,6 @@
 # Configure a database
 
-[Guides](../README.md) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/configuration.md)
+[Documentation](../../../README.en.md#documentation) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/configuration.md)
 
 Applies to embedded Python `Storage` and Go `OpenWithOptions`. Opening loads saved values over engine defaults. Explicit opening options override individual keys. Runtime changes override current values. Unspecified keys retain their values. The server supplies its own settings through the lower-level `OpenDatabase`.
 

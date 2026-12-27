@@ -1,6 +1,6 @@
 # Split a sleep recording into 30-second epochs
 
-[Guides](../README.md) · [Tutorials](README.md) · [简体中文](../../zh-CN/tutorials/sleep-epochs.md)
+[Documentation](../../../README.en.md#documentation) · [Tutorials](README.md) · [简体中文](../../zh-CN/tutorials/sleep-epochs.md)
 
 At 256 Hz each 30-second epoch should have 7,680 samples per channel. Create two epochs for C3 and C4 and leave the final C4 sample missing. This example keeps only complete epochs and records exclusions. Choose a policy appropriate to your analysis.
 

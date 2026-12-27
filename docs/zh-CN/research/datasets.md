@@ -1,6 +1,6 @@
 # 固定一次实验的输入
 
-[文档首页](../README.md) · [科研数据管理](README.md) · [English](../../en/research/datasets.md)
+[文档目录](../../../README.md#文档目录) · [科研数据管理](README.md) · [English](../../en/research/datasets.md)
 
 假设同一名受试者有两晚记录。把第一晚分入训练集、第二晚分入测试集会让两个集合共享人员。冻结时先核对人员，再固定当时的信号和选中的标注。一次成功的 `Freeze` 返回一份具有唯一 `snapshot_id` 的清单。
 

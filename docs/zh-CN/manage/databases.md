@@ -1,6 +1,6 @@
 # 创建和打开数据库
 
-[文档首页](../README.md) · [数据库管理](README.md) · [English](../../en/manage/databases.md)
+[文档目录](../../../README.md#文档目录) · [数据库管理](README.md) · [English](../../en/manage/databases.md)
 
 打开前核对目录。`Storage(path)` 和 `storage.Open(path)` 在路径不存在时可以建库。已有库应包含 `meta/meta.db`。每个目录只交给一个进程持有。进程内共享句柄，等读写任务结束再关闭。
 

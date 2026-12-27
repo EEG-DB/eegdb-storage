@@ -1,6 +1,6 @@
 # Save and reopen a recording
 
-[Guides](../README.md) · [Get started](README.md) · [简体中文](../../zh-CN/get-started/python.md)
+[Documentation](../../../README.en.md#documentation) · [Get started](README.md) · [简体中文](../../zh-CN/get-started/python.md)
 
 [Install the Python binding](installation.md) or run the [equivalent Go program](go.md). This example uses synthetic data. Each subsequent guide creates its own temporary database and runs independently.
 

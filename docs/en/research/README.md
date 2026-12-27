@@ -1,6 +1,6 @@
 # Research
 
-[Guides](../README.md) · [简体中文](../../zh-CN/research/README.md)
+[Documentation](../../../README.en.md#documentation) · [简体中文](../../zh-CN/research/README.md)
 
 [Run the full workflow](../tutorials/research-workflow.md) to freeze synthetic recordings. Before publishing your own data, check the following.
 

@@ -1,8 +1,8 @@
 # Maintaining the guides
 
-[Guides](README.md) · [简体中文](../zh-CN/contributing.md)
+[Documentation](../../README.en.md#documentation) · [简体中文](../zh-CN/contributing.md)
 
-Use identical relative paths in both languages, lowercase filenames with hyphens and a `README.md` for each chapter. Link each chapter from the language home page and each article from its chapter index. Separate tutorials, procedures, reference, internals and experiments. Link to the authoritative page instead of copying explanations.
+Use identical relative paths in both languages, lowercase filenames with hyphens and a `README.md` for each chapter. Link each chapter from the corresponding project README and each article from its chapter index. Separate tutorials, procedures, reference, internals and experiments. Link to the authoritative page instead of copying explanations.
 
 Explain the task, inputs and prerequisites before giving a self-contained example, expected result, a common failure and a next step. Specify clock origin, units, bounds, types and setting lifetime. Keep implementation details and experiments in linked technical notes.
 
@@ -59,5 +59,7 @@ Old paths start at `docs/`. Follow the links to their new locations under `en/`.
 | `en/troubleshooting.md` | [manage/troubleshooting.md](manage/troubleshooting.md) · [reference/error-codes.md](reference/error-codes.md) |
 | `en/write.md` | [write-data/README.md](write-data/README.md) |
 | `en/topics/contributing.md` | [contributing.md](contributing.md) |
+| `README.md` | [README.en.md](../../README.en.md#documentation) |
+| `en/README.md` | [README.en.md](../../README.en.md#documentation) |
 | `reference/python.md` | [generated/python-api.md](../generated/python-api.md) |
 | `reference/go.md` | [generated/go-api.md](../generated/go-api.md) |

@@ -1,6 +1,6 @@
 # 标注层、工作标签与版本
 
-[文档首页](../README.md) · [科研数据管理](README.md) · [English](../../en/research/annotations.md)
+[文档目录](../../../README.md#文档目录) · [科研数据管理](README.md) · [English](../../en/research/annotations.md)
 
 每个 Study 可有多个同名标注集，用 `set_id` 区分。采集事件、质量信息与科研标注彼此独立，编辑标注只影响所属结果集。下例演示编辑工作副本、保存修订以及从旧版恢复。若要让多位操作人分别提交结果，请使用[复核接口](reviews.md)。
 

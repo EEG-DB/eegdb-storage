@@ -1,6 +1,6 @@
 # Backups, restores and integrity checks
 
-[Guides](../README.md) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/backup-restore.md)
+[Documentation](../../../README.en.md#documentation) · [Manage databases](README.md) · [简体中文](../../zh-CN/manage/backup-restore.md)
 
 Keep the original directory intact and restrict backup access. Rehearse recovery into a fresh directory using the Python example below.
 

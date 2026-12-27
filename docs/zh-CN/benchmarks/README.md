@@ -1,6 +1,6 @@
 # 存储基准与复现
 
-[文档首页](../README.md) · [English](../../en/benchmarks/README.md)
+[文档目录](../../../README.md#文档目录) · [English](../../en/benchmarks/README.md)
 
 生产写入性能和落盘大小请看 `BenchmarkStorageWriteFlush`。整文件对比、`BenchmarkStorageImport` 和 `TestImportCorpus` 在独立临时目录使用 `test/bench/internal/ingest` 直接生成 SSTable，跳过 WAL 和 MemTable，仅用于验证编码和文件压缩。可用 `go run ./test/bench/cmd/compare-lossy recording.edf` 比较有损编码。
 

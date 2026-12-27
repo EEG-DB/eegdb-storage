@@ -1,6 +1,6 @@
 # LSM write path
 
-[Guides](../README.md) · [Internals](README.md) · [简体中文](../../zh-CN/internals/write-path.md)
+[Documentation](../../../README.en.md#documentation) · [Internals](README.md) · [简体中文](../../zh-CN/internals/write-path.md)
 
 At 256 Hz, 256 samples beginning at index 1024 cover seconds 4 to 5. The Store can return them before a file exists.
 

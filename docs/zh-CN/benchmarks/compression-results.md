@@ -1,6 +1,6 @@
 # EDB 无损存储测量
 
-[文档首页](../README.md) · [性能基准](README.md) · [English](../../en/benchmarks/compression-results.md)
+[文档目录](../../../README.md#文档目录) · [性能基准](README.md) · [English](../../en/benchmarks/compression-results.md)
 
 这组文件基准涵盖 79 个 INT16 EDF 和 4 个 INT24 BDF。源文件共 1,067,039,984 字节，数字信号共 1,064,290,240 字节。测试环境为 Windows amd64、Go 1.26.12、CGO、`GOMAXPROCS=8`。每种配置独立导入 83 个文件，耗时为两轮平均。动态窗口上限按秒计，共享 Huffman 关闭。
 
