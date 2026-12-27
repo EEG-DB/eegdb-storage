@@ -2,30 +2,23 @@
 
 [English](../en/README.md)
 
-把脑电或脑磁记录保存在本地目录，用通道和时间范围读回样本。应用进程直接打开目录。只想查看 EDF/BDF 文件时可用 [Studio](https://github.com/EEG-DB/eegdb-studio)，多个用户通过网络共享数据时用 [Server](https://github.com/EEG-DB/eeg-db)。
+EEGDB Storage 在应用进程中读写 EEG 和 MEG 记录。桌面导入与阅览请用 [Studio](https://github.com/EEG-DB/eegdb-studio)，团队远程访问请用 [Server](https://github.com/EEG-DB/eeg-db)。
 
-**第一次使用**　[选择并安装 SDK](install.md) → [保存第一条记录](first-recording.md) → [写入两条通道](write.md) → [读出缺口](query.md) → [按 30 秒分窗](epochs.md)
+**第一次使用**　[安装](get-started/installation.md) → [Python](get-started/python.md) 或 [Go](get-started/go.md) → [写入信号](write-data/README.md) → [查询窗口](query-data/README.md)
 
-## 按任务查找
-
-| 我想做什么 | 从这里开始 |
+| 章节 | 在这里可以做什么 |
 | --- | --- |
-| 理解一晚记录的结构 | [数据模型](../data-model.md) · [采样率、索引和时间](query.md) |
-| 接入采集设备或导入记录 | [批量写入、事件、失败续传](write.md) |
-| 选择查询接口 | [按索引或时间读取](query.md) · [并发读写](../CONCURRENCY.md) |
-| 组织同一受试者的多晚记录 | [人员登记和纠错](../PEOPLE.md) · [查重](../research/fingerprint.md) |
-| 管理人工分期 | [标注和版本](../ANNOTATIONS.md) · [盲标与复核](../research/reviews.md) |
-| 固定训练和测试输入 | [运行完整示例](../RESEARCH.md) · [冻结范围](../research/datasets.md) |
-| 管理数据库 | [设置写入策略](configuration.md) · [备份、恢复和格式兼容](manage.md) |
-| 诊断性能或错误 | [调整与测量](performance.md) · [故障排查和错误码](troubleshooting.md) |
+| [快速入门](get-started/README.md) | 安装 SDK，写入三个样本并在重开数据库后核对。 |
+| [核心概念](concepts/README.md) | 分清记录、通道、样本索引和采集时间。 |
+| [写入数据](write-data/README.md) | 写入多通道样本与事件，处理失败和续传。 |
+| [查询数据](query-data/README.md) | 按索引或时间读窗，保留缺口和真实零值。 |
+| [科研数据管理](research/README.md) | 核对人员、标注与复核结果，冻结训练输入。 |
+| [数据库管理](manage/README.md) | 配置写入策略，验证备份，定位运行问题。 |
+| [参考手册](reference/README.md) | 查找参数、接口、数据类型和错误码。 |
+| [应用教程](tutorials/README.md) | 按 30 秒分窗，从两条记录建立可复现的数据集。 |
+| [引擎原理](internals/README.md) | 跟踪一次写入如何进入日志、内存和信号段。 |
+| [性能基准](benchmarks/README.md) | 区分应用写入与文件直导，复现实验并解读结果。 |
 
-## 参考手册
+**常用参考**　[配置参数](reference/config-options.md) · [错误码](reference/error-codes.md) · [备份与恢复](manage/backup-restore.md) · [Python](reference/python.md) · [Go](reference/go.md)
 
-[Python](python.md) · [Go](go.md) · [C](../../bindings/c/README.md) · [.NET](../../bindings/dotnet/README.md) · [配置参数](configuration.md) · [科研 JSON 操作](../RESEARCH.md#binding-contract)
-
-## 引擎内部与实验
-
-- [源码和目录](../architecture.md) → [WAL、内存表与压实](../engine/lsm.md) → [EDB 文件](../engine/edb.md) → [查询路径](../engine/queries.md)
-- [基准方法](../BENCHMARK.md) · [共享 Huffman 导入实验](../SHARED_HUFFMAN.md) · [压缩结果](../COMPRESSION_V2.zh-CN.md) · [分组数据](../COMPRESSION_P0_P1.zh-CN.md)
-
-[项目首页](../../README.md) · [文档维护](../contributing.md)
+[项目首页](../../README.md) · [旧路径对照和维护说明](contributing.md)

@@ -2,30 +2,23 @@
 
 [简体中文](../zh-CN/README.md)
 
-Store EEG or MEG recordings in a local directory and read samples by channel and time. Your process owns the directory. To inspect EDF/BDF files in a desktop app, use [Studio](https://github.com/EEG-DB/eegdb-studio). To share recordings over a network, use [Server](https://github.com/EEG-DB/eeg-db).
+EEGDB Storage reads and writes EEG and MEG recordings inside your application. Use [Studio](https://github.com/EEG-DB/eegdb-studio) for desktop review and [Server](https://github.com/EEG-DB/eeg-db) for shared network access.
 
-**First visit**　[Install an SDK](install.md) → [Save a recording](first-recording.md) → [Write two channels](write.md) → [Locate gaps](query.md) → [Read 30-second epochs](epochs.md)
+**First visit**　[Install](get-started/installation.md) → [Python](get-started/python.md) or [Go](get-started/go.md) → [Write signals](write-data/README.md) → [Read windows](query-data/README.md)
 
-## Find a task
-
-| Goal | Start here |
+| Section | What you can do |
 | --- | --- |
-| Model an overnight recording | [Data model](topics/data-model.md) · [Sample rates, indices and time](query.md) |
-| Connect a device or import a recording | [Batch writes, events and retries](write.md) |
-| Choose a reader | [Index or time ranges](query.md) · [Concurrent reads and writes](topics/CONCURRENCY.md) |
-| Link multiple nights to one person | [Registry and corrections](topics/PEOPLE.md) · [Duplicates](topics/research/fingerprint.md) |
-| Manage human scoring | [Annotations and versions](topics/ANNOTATIONS.md) · [Blinded review](topics/research/reviews.md) |
-| Reproduce training and test inputs | [Run the workflow](topics/RESEARCH.md) · [Snapshot contents](topics/research/datasets.md) |
-| Manage a database | [Write settings](configuration.md) · [Backups, restores and formats](manage.md) |
-| Diagnose performance or errors | [Tuning and measurements](performance.md) · [Troubleshooting and status codes](troubleshooting.md) |
+| [Get started](get-started/README.md) | Install an SDK, write three samples and verify them after reopening. |
+| [Concepts](concepts/README.md) | Relate recordings and channels to sample indices and acquisition time. |
+| [Write data](write-data/README.md) | Write signals and events, then resume interrupted imports. |
+| [Query data](query-data/README.md) | Read by index or time and distinguish missing data from zero. |
+| [Research](research/README.md) | Verify identities, review annotations and freeze training inputs. |
+| [Manage databases](manage/README.md) | Configure writes, verify backups and diagnose problems. |
+| [Reference](reference/README.md) | Look up options, methods, data types and status codes. |
+| [Tutorials](tutorials/README.md) | Read 30-second epochs and build a reproducible dataset. |
+| [Internals](internals/README.md) | Follow a write through the log, memory and segment files. |
+| [Benchmarks](benchmarks/README.md) | Reproduce measurements and distinguish application writes from direct imports. |
 
-## Reference
+**Quick links**　[Options](reference/config-options.md) · [Status codes](reference/error-codes.md) · [Recovery](manage/backup-restore.md) · [Python](reference/python.md) · [Go](reference/go.md)
 
-[Python](python.md) · [Go](go.md) · [C](../../bindings/c/README.en.md) · [.NET](../../bindings/dotnet/README.en.md) · [Configuration](configuration.md) · [Research JSON](topics/RESEARCH.md#binding-contract)
-
-## Internals and experiments
-
-- [Source map](topics/architecture.md) → [WAL, MemTables and compaction](topics/engine/lsm.md) → [EDB layout](topics/engine/edb.md) → [Read path](topics/engine/queries.md)
-- [Benchmarks](topics/BENCHMARK.md) · [Shared Huffman import experiment](topics/SHARED_HUFFMAN.md) · [Compression results](topics/COMPRESSION_V2.md) and [cohorts](topics/COMPRESSION_P0_P1.md)
-
-[Project](../../README.en.md) · [Maintaining these guides](topics/contributing.md)
+[Project](../../README.en.md) · [Migration and maintenance](contributing.md)

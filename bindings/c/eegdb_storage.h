@@ -83,7 +83,7 @@ int eegdb_storage_client_query_quality_overview_json(
 int eegdb_storage_client_quality_summaries_json(eegdb_storage_client *client,
                                                 const char *study_id,
                                                 char **json, char **error);
-/* Study annotations and explicit revisions. See docs/ANNOTATIONS.md for operations. */
+/* Study annotations and explicit revisions. See docs/en/research/annotations.md for operations. */
 int eegdb_storage_client_annotations_json(eegdb_storage_client *client,
     const char *request_json, char **json, char **error);
 int eegdb_storage_client_add_quality_annotation_json(

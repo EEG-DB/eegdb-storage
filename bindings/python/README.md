@@ -2,15 +2,15 @@
 
 [English](README.en.md)
 
-[Python 入门](../../docs/zh-CN/first-recording.md) · [中文参考](../../docs/zh-CN/python.md)
+[Python 入门](../../docs/zh-CN/get-started/python.md) · [中文参考](../../docs/zh-CN/reference/python.md)
 
-[单库参数和持久化](../../docs/configuration.md)
+[单库参数和持久化](../../docs/zh-CN/manage/configuration.md)
 
-第一次使用先打开临时库，再运行[完整的合成数据示例](../../docs/RESEARCH.md)。下面的 NumPy 片段适合已有记录的应用。
+第一次使用先打开临时库，再运行[完整的合成数据示例](../../docs/zh-CN/tutorials/research-workflow.md)。下面的 NumPy 片段适合已有记录的应用。
 
 Python 绑定通过打包的原生库打开本地 EEGDB 数据库目录。需要 Python 3.10 或更新版本，以及匹配操作系统和架构的 wheel。
 
-通过 [科研接口](../../docs/RESEARCH.md) 冻结和读取快照。`read_windows(windows, snapshot_id, packed=True)` 在每个通道返回小端字节串 `samples_le`，按 `spans` 还原有效位置。省略 `packed` 时，`samples` 为 Python 列表。
+通过 [科研接口](../../docs/zh-CN/tutorials/research-workflow.md) 冻结和读取快照。`read_windows(windows, snapshot_id, packed=True)` 在每个通道返回小端字节串 `samples_le`，按 `spans` 还原有效位置。省略 `packed` 时，`samples` 为 Python 列表。
 
 `set_ingest_state(study_id, state, detail="")` 用于记录导入生命周期。状态只能是 `importing`、`ready` 或 `failed`。只有 `ready` Study 可以冻结。
 
@@ -41,7 +41,7 @@ with Storage("./recording-db") as store:
 
 数据库目录应由单个进程独占。用 `Storage` 打开可写数据库，用 `EDBFile` 读取单个不可变 `.edb` 文件。开发环境可通过 `EEGDB_STORAGE_LIB` 指向兼容的原生库。
 
-[科研标注、显式版本保存与恢复](../../docs/ANNOTATIONS.md)
+[科研标注、显式版本保存与恢复](../../docs/zh-CN/research/annotations.md)
 
 ## NumPy 数组
 
@@ -67,4 +67,4 @@ with Storage("./recording-db") as store:
 
 稀疏通道请结合覆盖区间定位样本。使用 Studio 连接远程数据库。
 
-[Storage 文档](../../docs/README.md)
+[Storage 文档](../../docs/zh-CN/README.md)

@@ -183,7 +183,7 @@ class Storage:
                 self._lib.eegdb_storage_free(result)
 
     def research(self, op, **fields):
-        """Run a metadata operation. See docs/RESEARCH.md for the request schema."""
+        """Run a metadata operation. See docs/en/reference/research-json.md for the request schema."""
         payload = json.dumps(dict(op=op, **fields), allow_nan=False).encode()
         return self._json_result(self._lib.eegdb_storage_research_json, payload)
 

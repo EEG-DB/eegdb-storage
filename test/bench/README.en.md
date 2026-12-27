@@ -2,7 +2,7 @@
 
 [简体中文](README.md)
 
-EDF/BDF parsing and import in this directory serve benchmark fixtures. See the [benchmark guide](../../docs/en/topics/BENCHMARK.md) for the runner, workloads, timing boundaries and metrics.
+EDF/BDF parsing and import in this directory serve benchmark fixtures. See the [benchmark guide](../../docs/en/benchmarks/README.md) for the runner, workloads, timing boundaries and metrics.
 
 ```bash
 # Whole-file comparison from the repository root

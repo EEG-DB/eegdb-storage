@@ -10,7 +10,7 @@
 
 `dist/c` 包含封装库 `libeegdb-storage-c`、原生库 `libeegdb-storage`、头文件和许可文本。`bash scripts/test_c_sdk.sh` 验证接口、运行示例和安装结果，完整测试还需要 Python 3、CMake 3.16 及以上和 pkg-config。CMake 安装命令及目标见下方。
 
-成功返回 `EEGDB_STORAGE_OK` (0)，失败返回[分类错误码](../../docs/RESEARCH.md#binding-contract)（−1 到 −9）。对每个非空错误、JSON 结果和读取缓冲区调用 `eegdb_storage_client_free`。区间为 `[start,end)`，INT24 通过有符号 int32 传递。完成操作后关闭句柄，避免并发释放。
+成功返回 `EEGDB_STORAGE_OK` (0)，失败返回[分类错误码](../../docs/zh-CN/reference/error-codes.md)（−1 到 −9）。对每个非空错误、JSON 结果和读取缓冲区调用 `eegdb_storage_client_free`。区间为 `[start,end)`，INT24 通过有符号 int32 传递。完成操作后关闭句柄，避免并发释放。
 
 ```sh
 ./scripts/build_c_sdk.sh
@@ -39,4 +39,4 @@ find_package(eegdb-storage-c CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE eegdb::storage-c)
 ```
 
-[Storage 文档](../../docs/README.md)
+[Storage 文档](../../docs/zh-CN/README.md)

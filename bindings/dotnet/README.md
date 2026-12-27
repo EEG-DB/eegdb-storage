@@ -15,9 +15,9 @@ LD_LIBRARY_PATH="$PWD/dist/c" dotnet run --project bindings/dotnet/SmokeTest/Smo
 
 引用 `Eegdb.Storage/Eegdb.Storage.csproj` 项目，并将原生库放入进程的动态库搜索路径。CI 在 Linux 验证此绑定。
 
-[科研标注、显式版本保存与恢复](../../docs/ANNOTATIONS.md)
+[科研标注、显式版本保存与恢复](../../docs/zh-CN/research/annotations.md)
 
-[`ResearchJson`、`ReadWindows` 和错误码](../../docs/RESEARCH.md#binding-contract)
+[`ResearchJson`、`ReadWindows` 和错误码](../../docs/zh-CN/reference/research-json.md)
 
 `ResearchJson` 支持 `ingest_state` 操作。省略 `state` 时读取状态，传入 `importing`、`ready` 或 `failed` 时更新状态。`detail` 最多 512 字节。
 
@@ -25,4 +25,4 @@ LD_LIBRARY_PATH="$PWD/dist/c" dotnet run --project bindings/dotnet/SmokeTest/Smo
 
 一个数据库目录由一个进程独占。按通道索引读取半开区间，INT24 使用有符号 32 位容器。通过 `Storage.AnnotationsJson` 管理工作标签和版本。使用完毕后释放数据库和文件句柄。
 
-[Storage 文档](../../docs/README.md)
+[Storage 文档](../../docs/zh-CN/README.md)

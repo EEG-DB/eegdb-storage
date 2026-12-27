@@ -1,0 +1,26 @@
+# 测量写入、查询和内存
+
+[文档首页](../README.md) · [数据库管理](README.md) · [English](../../en/manage/performance.md)
+
+从一段有代表性的合成记录开始。记录通道数、采样率、样本类型、缺口分布、磁盘、可用内存和 `get_config()`。每次使用新目录、相同输入和相同刷盘边界，只改变一个参数。
+
+| 现象 | 实验 | 同时核对 |
+| --- | --- | --- |
+| 采集写入延迟高 | 固定每通道批次大小，比较逐通道调用和一次 `WriteChannels` | WAL 同步次数、写入延迟分布和最大等待时间 |
+| 文件偏大 | 固定编码，比较 1000 和 60000 毫秒的块上限，再固定上限比较编码 | 关闭后 EDB 总字节、整个目录大小、CPU 时间 |
+| 拖动波形缓慢 | 对同一记录交替读 1 秒和 30 秒，分开记录首读和重复读 | 每次请求的通道数、解码和数组转换时间 |
+| 内存偏高 | 分别降低读窗批量、活动 Study 数和内存表阈值 | 进程峰值内存、写入阻塞和刷盘频率 |
+
+每次重开核对样本和覆盖，区分真实零值与缺口。比较压缩率时注明分母是样本字节还是完整源文件。一次刷盘不足以评价 L1/L2 合并编码。
+
+## 运行仓库基准
+
+在项目根目录运行，先验证基准可执行，再增加重复次数。
+
+```bash
+go test ./test/bench -run '^$' -bench '^BenchmarkStorageWriteFlush$' -benchtime=1x -count=1
+```
+
+`BenchmarkStorageImport` 还包含文件导入路径。[共享 Huffman](../benchmarks/shared-huffman.md) 中的导入器开关只控制该实验。普通 SDK 刷盘可选项见[配置参考](../reference/config-options.md)。
+
+[基准方法和已有结果](../benchmarks/README.md) · [写入路径](../internals/write-path.md)

@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-此目录包含测试用 EDF/BDF 解析与导入器。场景、计时边界和指标见 [基准指南](../../docs/BENCHMARK.md)。
+此目录包含测试用 EDF/BDF 解析与导入器。场景、计时边界和指标见 [基准指南](../../docs/zh-CN/benchmarks/README.md)。
 
 ```bash
 # 从仓库根目录运行整文件压缩对比

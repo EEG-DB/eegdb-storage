@@ -4,7 +4,7 @@
 
 Build from the repository root with Go 1.25, CGO and a C compiler on Linux or macOS. The example links on Linux. The wrapper and native library, headers and notices are in `dist/c`. Run `bash scripts/test_c_sdk.sh` for API, runtime and installation checks with Python 3, CMake 3.16 or later and pkg-config installed. The optional CMake installation supplies a target and pkg-config metadata.
 
-Use opaque handles, typed sample buffers and JSON for metadata, events and [annotations](../../docs/en/topics/ANNOTATIONS.md). The API includes snapshots, integrity checks and single-file readers. Check for zero on success or a [negative error code](../../docs/en/topics/RESEARCH.md#binding-contract) on failure. Release every allocated error, JSON result and read buffer with `eegdb_storage_client_free`. Ranges are half-open and INT24 uses signed int32. Finish all calls before closing a handle.
+Use opaque handles, typed sample buffers and JSON for metadata, events and [annotations](../../docs/en/research/annotations.md). The API includes snapshots, integrity checks and single-file readers. Check for zero on success or a [negative error code](../../docs/en/reference/error-codes.md) on failure. Release every allocated error, JSON result and read buffer with `eegdb_storage_client_free`. Ranges are half-open and INT24 uses signed int32. Finish all calls before closing a handle.
 
 ```sh
 ./scripts/build_c_sdk.sh

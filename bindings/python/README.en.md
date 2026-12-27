@@ -2,11 +2,11 @@
 
 [简体中文](README.md)
 
-[Python API](../../docs/en/python.md)
+[Python API](../../docs/en/reference/python.md)
 
-[Configuration](../../docs/en/configuration.md)
+[Configuration](../../docs/en/reference/config-options.md)
 
-Start with the [first recording](../../docs/en/first-recording.md). The Python binding opens a local EEGDB storage directory through a bundled native library. Use a wheel built for your operating system and architecture with Python 3.10 or newer.
+Start with the [first recording](../../docs/en/get-started/python.md). The Python binding opens a local EEGDB storage directory through a bundled native library. Use a wheel built for your operating system and architecture with Python 3.10 or newer.
 
 <a id="build-and-install"></a>
 
@@ -35,7 +35,7 @@ with Storage("./recording-db") as store:
 
 Keep the directory exclusive to a single process. Open writable databases with `Storage`. Use `EDBFile` to read a single immutable `.edb` file. For development builds, point `EEGDB_STORAGE_LIB` to a compatible native library.
 
-[Research annotation API](../../docs/en/topics/ANNOTATIONS.md)
+[Research annotation API](../../docs/en/research/annotations.md)
 
 ## NumPy arrays
 

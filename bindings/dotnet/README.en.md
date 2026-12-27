@@ -13,9 +13,9 @@ LD_LIBRARY_PATH="$PWD/dist/c" dotnet run --project bindings/dotnet/SmokeTest/Smo
 
 Use the `Eegdb.Storage/Eegdb.Storage.csproj` project as a reference. Keep the native library on the process library search path. The CI job exercises this binding on Linux.
 
-[Research annotation API](../../docs/en/topics/ANNOTATIONS.md)
+[Research annotation API](../../docs/en/research/annotations.md)
 
-[Research, packed windows and status codes](../../docs/en/topics/RESEARCH.md#binding-contract)
+[Research, packed windows and status codes](../../docs/en/reference/research-json.md)
 
 ## Lifetime
 

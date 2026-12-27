@@ -12,11 +12,12 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 FENCE = re.compile(r"^```(\w*)\n(.*?)^```[ \t]*$", re.M | re.S)
+RUN = re.compile(r"^<!-- run(?:: ([^\n]+))? -->\n" + FENCE.pattern, re.M | re.S)
 
 
 def signatures(language):
     key = language.lower()
-    intro = f"# {language} API\n\n[中文说明](../zh-CN/{key}.md) · [English](../en/{key}.md)\n"
+    intro = f"# {language} API\n\n[中文说明](../zh-CN/reference/{key}.md) · [English](../en/reference/{key}.md)\n"
     groups = {}
     if language == "Python":
         tree = ast.parse((ROOT / "bindings/python/eegdb_storage/__init__.py").read_text())
@@ -44,7 +45,12 @@ def signatures(language):
 
 
 def check_links():
-    files = [*ROOT.glob("README*.md"), *DOCS.rglob("*.md"), *(ROOT / "test/bench").glob("README*.md"), *(ROOT / "bindings").glob("*/README*.md")]
+    files = [
+        *ROOT.glob("README*.md"),
+        *DOCS.rglob("*.md"),
+        *(ROOT / "test/bench").glob("README*.md"),
+        *(ROOT / "bindings").glob("*/README*.md"),
+    ]
     for path in files:
         source = FENCE.sub("", path.read_text())
         if DOCS / "en" in path.parents or path.name == "README.en.md":
@@ -67,21 +73,58 @@ def check_links():
     print(f"Local links checked in {len(files)} files")
 
 
-def run_examples():
-    # Both languages share the same runnable blocks. Never run arbitrary shell snippets.
+def check_navigation(path, other):
+    body = path.read_text()
+    switch = Path(os.path.relpath(other, path.parent)).as_posix()
+    if f"]({switch})" not in body:
+        raise SystemExit(f"Missing language switch in {path}")
+    # Chapter indexes belong to their parent index. Other pages belong to their chapter.
+    parent = path.parent.parent if path.name == "README.md" else path.parent
+    index = parent / "README.md"
+    link = path.relative_to(parent).as_posix()
+    if not index.exists() or f"]({link})" not in FENCE.sub("", index.read_text()):
+        raise SystemExit(f"Missing navigation link to {link} in {index}")
+    return body
+
+
+def check_translations():
+    en, zh = DOCS / "en", DOCS / "zh-CN"
+    pages = {p.relative_to(en) for p in en.rglob("*.md")}
+    missing = pages ^ {p.relative_to(zh) for p in zh.rglob("*.md")}
+    if missing:
+        raise SystemExit(f"Unpaired documents: {sorted(map(str, missing))}")
     tasks = []
-    for path in sorted((DOCS / "en").glob("*.md")):
-        tasks.extend((path, lang, code) for lang, code in FENCE.findall(path.read_text())
-                     if lang in ("python", "go"))
-    for filename, language in [("quickstart.md", "go"), ("RESEARCH.md", "python")]:
-        path = DOCS / filename
-        code = next(body for lang, body in FENCE.findall(path.read_text()) if lang == language)
-        tasks.append((path, language, code))
+    for rel in sorted(pages):
+        names = rel.parent.parts if rel.name == "README.md" else (*rel.parent.parts, rel.stem)
+        for name in names:
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+                raise SystemExit(f"Use lowercase names with hyphens: {rel}")
+        english, chinese = en / rel, zh / rel
+        a = check_navigation(english, chinese)
+        b = check_navigation(chinese, english)
+        examples = RUN.findall(a)
+        if FENCE.findall(a) != FENCE.findall(b) or examples != RUN.findall(b):
+            raise SystemExit(f"Divergent code or example markers in {rel}")
+        for body in (a, b):
+            if len(re.findall(r"^<!-- run", body, re.M)) != len(examples):
+                raise SystemExit(f"Invalid example marker in {rel}")
+        for expected, lang, code in examples:
+            if (lang, bool(expected)) not in (("python", False), ("go", True)):
+                raise SystemExit(f"Expected a Python example or Go with expected output in {rel}")
+            tasks.append((english, lang, code, expected))
+    if not tasks:
+        raise SystemExit("No runnable examples found")
+    print(f"{len(pages)} bilingual page pairs checked")
+    return tasks
+
+
+def run_examples(tasks):
+    # Only execute marked programs, once per translation pair.
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(
         str(Path(p).resolve()) for p in env.get("PYTHONPATH", "").split(os.pathsep) if p
     )
-    for path, lang, code in tasks:
+    for path, lang, code, expected in tasks:
         print(f"Running {path.relative_to(ROOT)}", flush=True)
         with TemporaryDirectory() as tmp:
             if lang == "python":
@@ -91,7 +134,6 @@ def run_examples():
                 program.write_text(code)
                 result = subprocess.run(["go", "run", str(program)], cwd=ROOT, text=True,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                expected = "[1 2 3]" if path.name == "quickstart.md" else "6 6"
                 if result.returncode or not any(line.endswith(expected) for line in result.stdout.splitlines()):
                     raise SystemExit(result.stdout)
     print(f"{len(tasks)} examples passed")
@@ -103,7 +145,7 @@ def main():
     parser.add_argument("--examples", action="store_true", help="execute trusted guide examples")
     args = parser.parse_args()
     for language in ("Python", "Go"):
-        dest = DOCS / "reference" / (language.lower() + ".md")
+        dest = DOCS / "generated" / (language.lower() + "-api.md")
         body = signatures(language)
         if args.update:
             dest.parent.mkdir(exist_ok=True)
@@ -111,15 +153,9 @@ def main():
         elif not dest.exists() or dest.read_text() != body:
             raise SystemExit(f"Run python3 scripts/check_docs.py --update for {dest}")
     check_links()
-    for lang in ("zh-CN", "en"):
-        for path in (DOCS / lang).glob("*.md"):
-            other = DOCS / ("en" if lang == "zh-CN" else "zh-CN") / path.name
-            if f"../{'en' if lang == 'zh-CN' else 'zh-CN'}/{path.name}" not in path.read_text():
-                raise SystemExit(f"Missing language switch in {path}")
-            if not other.exists() or FENCE.findall(path.read_text()) != FENCE.findall(other.read_text()):
-                raise SystemExit(f"Missing translation or divergent examples for {path}")
+    tasks = check_translations()
     if args.examples:
-        run_examples()
+        run_examples(tasks)
 
 
 if __name__ == "__main__":
