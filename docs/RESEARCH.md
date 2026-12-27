@@ -1,8 +1,8 @@
-# 从两条记录到第一次冻结 / Freeze your first dataset
+# 从两条记录到第一次冻结
+
+[English](en/topics/RESEARCH.md)
 
 安装 [Python 绑定](../bindings/python/README.md)，运行下例。程序在临时目录创建两名虚构受试者的不同信号，为第一条记录发布一次人工检查结果，然后固定一条训练记录和一条测试记录。退出时删除示例目录。
-
-Run this self-contained example with the Python binding. It creates two synthetic studies, publishes an empty review for one, freezes explicit splits and reads back one window. The temporary directory is removed on exit.
 
 ```python
 from tempfile import TemporaryDirectory
@@ -34,26 +34,26 @@ with TemporaryDirectory() as path, Storage(path) as s:
 
 示例为方便复现使用虚构编号。实际研究先核验签发来源和人员编号。空数组表示已复核且没有标签。Go 应用通过 `Store.People()`、`Store.Reviews(study, actor)` 和 `Store.Freeze` 完成相同流程。原生绑定默认操作人为 `local`，服务端从会话提供身份。
 
-[人员 / People](PEOPLE.md) → [查重 / Duplicates](research/fingerprint.md) → [发布 / Review](research/reviews.md) → [冻结 / Freeze](research/datasets.md) → [读窗 / Windows](engine/queries.md)
+[人员](PEOPLE.md) → [查重](research/fingerprint.md) → [发布](research/reviews.md) → [冻结](research/datasets.md) → [读窗](engine/queries.md)
 
-## Binding contract
+<a id="binding-contract"></a>
 
-Use `eegdb_storage_client_research_json` in C, `ResearchJson` in .NET or `research(op, **fields)` in Python. C and .NET take one UTF-8 JSON object with `op` and the same fields as the example. For a shared registry use `eegdb_storage_client_open_with_catalog` or the optional `catalog` constructor argument. A handle owns its catalog until close.
+## 绑定接口
 
-| Operations | Fields |
+C 使用 `eegdb_storage_client_research_json`，.NET 使用 `ResearchJson`，Python 使用 `research(op, **fields)`。C 和 .NET 传入包含操作名 `op` 的 UTF-8 JSON 对象。共享登记时由句柄持有 Catalog，关闭句柄时释放。
+
+| 操作 | 字段 |
 | --- | --- |
-| `identity`, `link`, `lookup`, `unlink`, `assignments` | Study operations take `study_id`. Link takes `issuer`, `identifier` and optional `match_hint`. Unlink takes expected `person_id` and `reason`. |
-| `merge`, `distinct`, `undo`, `history`, `studies` | Decisions take `person_id`, `other_id` and `reason`. Pass the decision ID as `merge_id` with a reason to undo. History and reverse lookup take `person_id`. |
-| `create`, `revise`, `version`, `versions`, `publish` | `study_id`, `name` and optional `layer` on creation, `set_id` for later edits, `labels` for writes, `base_revision` for edits, `revision` for publication or lookup. |
-| `create_task`, `tasks`, `task`, `submit`, `review`, `consensus` | `study_id`, `operator`, `name` and `annotators` on creation, `task_id` for an existing task, `labels` for submissions and review, `note` for review. |
-| `fingerprint`, `duplicates` | `study_id` or `study_ids` with `mode` of `file`, `signal` or `both`. |
-| `update_study_metadata` | Supply `study_id` and a `patch` object with optional `name`, `subject_id`, `patient_id` and `attributes`. Omitted fields retain their values. An empty identifier clears it. Attributes replace the full set. Person assignments and signal data are unaffected. |
-| `ingest_state` | Read with `study_id`, or set with `state` equal to `importing`, `ready` or `failed` and an optional `detail` up to 512 bytes. |
-| `freeze`, `list`, `manifest`, `check`, `delete`, `cost` | Explicit `members` as above, optional `seed` and `weights`. Use `snapshot_id` for existing versions. Cost takes `windows`. |
-| `backup`, `restore`, `restore_standalone`, `collect` | `dest` for an empty destination, `path` for the backup source on restore, optional `clone` for standalone recovery. |
+| `identity`, `link`, `lookup`, `unlink`, `assignments` | 记录操作传 `study_id`。关联传 `issuer`、`identifier` 和可选 `match_hint`。解除关联传预期 `person_id` 和 `reason`。 |
+| `merge`, `distinct`, `undo`, `history`, `studies` | 复核指定两个人员 ID 和理由。撤销传 `merge_id` 和理由。历史与反查用 `person_id`。 |
+| `create`, `revise`, `version`, `versions`, `publish` | 创建时传记录、名称和可选层。后续操作传 `set_id`，修改传 `labels` 和 `base_revision`，发布或查询传 `revision`。 |
+| `create_task`, `tasks`, `task`, `submit`, `review`, `consensus` | 传记录和操作人，创建时传名称和标注人，已有任务用 `task_id`。提交和复核传标签，复核加说明。 |
+| `fingerprint`, `duplicates` | 传 `study_id` 或 `study_ids`，查重模式为 `file`、`signal` 或 `both`。 |
+| `update_study_metadata` | 传 `study_id` 和 `patch`。省略字段保留原值，空标识清空，属性整表替换。 |
+| `ingest_state` | 传 `study_id` 读取，更新传 `state` 和不超过 512 字节的 `detail`。 |
+| `freeze`, `list`, `manifest`, `check`, `delete`, `cost` | 冻结传 `members`，可选 `seed` 和 `weights`。已有版本用 `snapshot_id`，估算传 `windows`。 |
+| `backup`, `restore`, `restore_standalone`, `collect` | `dest` 为新目标，恢复时 `path` 为备份源，独立恢复可传 `clone`。 |
 
-`eegdb_storage_client_windows` and `ReadWindows` return metadata plus one packed little-endian buffer. For each channel use `byte_offset` and `sample_count`. INT24 uses signed int32 slots, physical values use float64. Map samples to half-open `spans` in order. Release both C outputs and error strings with `eegdb_storage_client_free`. Managed wrappers copy the results and release native allocations. Python returns lists by default. Pass `packed=True` to `read_windows` for per-channel `samples_le` bytes in place of `samples`. The bytes remain valid after the store closes. Run `bindings/python/tests/research_fixture.py NEW_DIR` and pass `--fixture NEW_DIR` to the C and .NET smoke programs sequentially. The fixture retains two frozen label revisions after deleting the live recording. It exercises sparse samples, optional zero values, read limits and cancellation of an integrity check.
+C 的 `eegdb_storage_client_windows` 和 .NET 的 `ReadWindows` 返回元数据和小端缓冲区。按各通道的 `byte_offset` 与 `sample_count` 取值。INT24 占 4 字节，物理量为 float64，按 `spans` 恢复位置。C 使用 `eegdb_storage_client_free` 释放两个输出和错误字符串。Python 设置 `packed=True` 读取 `samples_le` 字节串。
 
-An optional `timeout_ms` sets a cooperative deadline of up to one day. `limit` bounds sample work for freeze, duplicate checks and reads. Zero leaves the limit unset. C returns zero on success or a negative status. Python exposes `StorageError.code` and .NET exposes `Exception.Data["StorageCode"]`. Codes are -1 general, -2 invalid, -3 missing, -4 conflict, -5 limit, -6 cancelled, -7 registry, -8 closed and -9 busy.
-
-[备份与归档校验 / Recovery](operations/backup.md) · [文档目录 / Guides](README.md)
+`timeout_ms` 指定协作超时，最长一天。`limit` 限制冻结、查重和读取的样本工作量。0 表示不设置对应限制。参见[错误码](zh-CN/troubleshooting.md)和[恢复](operations/backup.md)。

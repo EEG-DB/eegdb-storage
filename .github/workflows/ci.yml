@@ -106,6 +106,10 @@ jobs:
               storage.write_int16("ci-wheel", 0, 0, [1, -2, 3])
               assert storage.read_int16("ci-wheel", 0, 0, 3) == [1, -2, 3]
           PY
+      - name: Check documentation links, method indexes and examples
+        run: |
+          python -m pip install numpy
+          PYTHONPATH="$RUNNER_TEMP/wheel-install" python scripts/check_docs.py --examples
 
   wheel-macos:
     name: macOS universal2 wheel

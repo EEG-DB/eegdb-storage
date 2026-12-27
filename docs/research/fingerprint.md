@@ -1,4 +1,6 @@
-# 判断两条记录是否重复 / Duplicate detection
+# 判断两条记录是否重复
+
+[English](../en/topics/research/fingerprint.md)
 
 同一个 EDF 文件导入两次，之后只在一份记录上补写了信号。按来源文件比较依然命中，按当前波形比较可能不再命中。反过来，文件头不同也可能包含完全相同的波形。两项结果都不能自行确定人员身份。
 
@@ -14,12 +16,4 @@ SHA-256 输入采用小端编码，无填充。字符串为 uint64 字节数和�
 2. 对每个通道写入标签、类型和单位字符串，然后依次写入通道 ID（uint16）、数据类型（uint8）、采样率与物理上下限（float64，先下限再上限）、数字下限及上限（int32）和连续区间数（uint64）。采用原始标定端点，省略由端点推导的 scale 和 offset。
 3. 按升序写入合并相邻区间后的每段起止索引（两个 uint64，左闭右开），随即写入该段原始样本。INT24 用符号扩展的 int32，其余类型用原始位宽。分块读取不引入额外分隔符。
 
-## English
-
-Compare declared source files and visible signals separately. Empty signals and missing source digests do not form duplicate groups. A match does not imply matching labels, events or identity. Compare fingerprints only within a version.
-
-### eegdb-signal-v1
-
-Use little-endian fields without padding and prefix UTF-8 strings with uint64 byte lengths. Write the version string and uint64 channel count. In ascending channel ID order write label, type, unit, uint16 ID, uint8 data type, float64 sample rate and physical bounds, int32 digital bounds and uint64 merged span count. For each span write its two uint64 half-open endpoints and raw values (sign-extended int32 for INT24). Reads of up to 65,536 samples add no separators. Gaps retain their positions. The fingerprint excludes origin, identity, paths, study names, events, quality marks and compression. Cropping or recalibration can change a match.
-
-[指纹计算 / Implementation](../../internal/db/duplicates.go) · [冻结 / Freeze](datasets.md) · [文档目录 / Guides](../README.md)
+[指纹计算](../../internal/db/duplicates.go) · [冻结](datasets.md) · [文档目录](../README.md)

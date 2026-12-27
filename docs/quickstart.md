@@ -1,8 +1,10 @@
-# 用 Go 保存第一条记录 / First recording in Go
+# 用 Go 保存第一条记录
+
+[English](en/topics/quickstart.md)
+
+[Go API 与多通道示例](zh-CN/go.md)
 
 准备 Go 1.25 和支持 CGO 的 C 编译器。在同一父目录放置 [eegdb-storage](https://github.com/EEG-DB/eegdb-storage) 和 [eegdb-codec](https://github.com/EEG-DB/eegdb-codec) 的源码。下面用新的示例模块和工作区直接引用这两份源码。已有工作区时用 `go work use` 加入示例。
-
-Start in the parent of both source checkouts. The demo creates and removes its own temporary database. It never opens a production directory.
 
 ```bash
 set -e
@@ -19,8 +21,6 @@ cd storage-demo
 ```
 
 将以下程序保存为 `main.go`，运行 `CGO_ENABLED=1 go run .`。日志应含 `[1 2 3]`。`[0,3)` 包含索引 0、1 和 2。第二次打开成功也验证了第一次关闭已释放目录锁。
-
-Save this as `main.go` and run `CGO_ENABLED=1 go run .`. The log should include `[1 2 3]` after reopening.
 
 ```go
 package main
@@ -88,15 +88,11 @@ func main() {
 
 索引区间使用 `[start, end)`。同一目录应由一个进程持有，使用后关闭 `Store`。通过 `Store` 访问事件和质量标注，以 `CheckIntegrity` 检查完整性。备份清单和恢复入口分别是 `ReadBackupManifest`、`RestoreBackup`。
 
-Index ranges use `[start, end)`. A database directory should be held by one process at a time. Close `Store` when finished. Use `Store` for events, quality marks and `CheckIntegrity`. The module also provides `ReadBackupManifest` and `RestoreBackup`.
-
-## 扩展到两条通道 / Read two channels
+## 扩展到两条通道
 
 下面是独立片段。请对另一个已打开且包含两条通道的 Study 使用，保留其 `store`、`study` 和 `ctx`。
 
 `Store.ReadChannelsByIndex` 一次读取多个通道。假设通道 0 和 1 分别为 256 Hz 和 512 Hz，以下示例读取它们的第 2 秒。每个区间按相应通道的样本序号指定。结果以通道 ID 为键，跳过数据缺口，没有匹配样本的通道不返回。
-
-`Store.ReadChannelsByIndex` reads multiple channels in one call. For channels 0 and 1 sampled at 256 Hz and 512 Hz, this example reads the interval from 1 to 2 seconds. Ranges use each channel’s own sample indices. Results are keyed by channel ID, skip gaps and omit channels without matching samples.
 
 ```go
 samples, err := store.ReadChannelsByIndex(ctx, study.StudyID, map[uint16]storage.IndexRange{
@@ -111,4 +107,4 @@ for id, values := range samples {
 }
 ```
 
-[下一步，理解时间和缺口 / Time and gaps](data-model.md) · [文档目录 / Guides](README.md)
+[下一步，理解时间和缺口](data-model.md) · [文档目录](README.md)

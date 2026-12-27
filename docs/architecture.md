@@ -1,4 +1,6 @@
-# 一个数据库目录如何工作 / Inside a database directory
+# 一个数据库目录如何工作
+
+[English](en/topics/architecture.md)
 
 一个 `Store` 持有一个目录。进程内共享实例，关闭前等待调用结束，并检查 `Close` 的返回值。两个进程不能同时打开同一目录。需要多人访问时让服务端持有目录，其他进程通过协议读写。
 
@@ -15,9 +17,9 @@ flowchart TD
   D --> P[Standalone registry or shared Catalog]
 ```
 
-## 按问题找数据 / Locate data
+## 按问题找数据
 
-| 位置 / Location | 职责 / Purpose | 使用时要注意 |
+| 位置 | 职责 | 使用时要注意 |
 | --- | --- | --- |
 | `meta/meta.db` | Study、通道定义、段引用、标注与科研记录 | 元数据 schema 8，打开不兼容的旧库会失败。新库使用空目录 |
 | `wal/` | 按 Study 保留待恢复的写入和检查点 | 未刷盘数据可能只在日志与内存中，不能按文件年龄清理 |
@@ -27,7 +29,7 @@ flowchart TD
 
 元数据 schema、EDB 文件版本和 Catalog 版本各自编号。迁移或复制使用[备份接口](operations/backup.md)。在 macOS 和 Linux 上保护库目录及 `meta`、`wal` 和 `sstables` 子目录，权限设为 `0700`。更改权限不会转换文件格式。
 
-## 从入口追到实现 / Source map
+## 从入口追到实现
 
 | 任务 | 代码路径 |
 | --- | --- |
@@ -39,6 +41,4 @@ flowchart TD
 
 从父目录将 Storage 与 Codec 加入同一个 Go 工作区。在 Storage 根目录运行 `go test ./...`。改动段布局时同时核对写入、重开、范围读和恢复测试。对外调用使用 `pkg/storage`。
 
-A store owns the full directory. SQLite references select live segments. WAL checkpoints govern replay and snapshots may share archives. Use the public Go API or a native binding and keep external catalogs with deployment backups. The directory, segment and registry have separate format versions.
-
-[文档目录 / Guides](README.md) · [LSM](engine/lsm.md) · [并发 / Concurrency](CONCURRENCY.md)
+[文档目录](README.md) · [LSM](engine/lsm.md) · [并发](CONCURRENCY.md)

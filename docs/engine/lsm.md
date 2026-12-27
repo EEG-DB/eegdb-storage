@@ -1,4 +1,6 @@
-# 从一批样本到磁盘 / LSM write path
+# 从一批样本到磁盘
+
+[English](../en/topics/engine/lsm.md)
 
 在 256 Hz 的 C3 通道，从索引 1024 写入 256 个 INT16 样本。它们覆盖第 4 秒到第 5 秒之间的 `[1024,1280)`。调用者可以在新文件出现前读到这批数据。理解这一点需要区分写入确认、段发布与压实。
 
@@ -17,7 +19,7 @@ flowchart LR
   I --> Q
 ```
 
-## 1. 接受写入 / Accept
+## 1. 接受写入
 
 [数据库入口](../../internal/db/signal_write.go)检查上下文、批次与目标通道，清除缓存的传输令牌。非空连续批次在进入 MemTable 管理器前推进信号修订号。修订号用于判断标注是否仍对应当前信号，不能用来推算成功写入的点数。
 
@@ -25,7 +27,7 @@ flowchart LR
 
 假设随后又写了 `[1100,1102)` 的两点。读取原区间仍有 256 个位置，这两点取后一次写入值。查询不能把所有代次中的数组简单拼接。
 
-## 2. 刷盘和发布 / Flush and publish
+## 2. 刷盘和发布
 
 达到容量限制、周期刷盘、显式 `Flush` 或正常关闭时，活动表可以切换为不可变的一代。刷盘工作线程按顺序处理各代。活动表可以继续接收写入，缓冲代次耗尽时写入需要等待。
 
@@ -34,13 +36,13 @@ flowchart LR
 3. [PublishSSTable](../../internal/meta/storage.go) 在元数据中发布 L0 引用。随后推进 WAL 检查点。发布完成后才能移走对应内存代次。
 4. `Flush(ctx, studyID)` 等待此次捕获的代次完成发布。调用者需要处理返回错误。它不会自动改变导入状态，也不保证所有文件已合并到 L2。
 
-## 3. 压实和回收 / Compact
+## 3. 压实和回收
 
 频繁刷盘会产生多个相交的 L0 段。后台[压实](../../internal/db/compaction.go)按 Study 串行选择符合条件的文件，执行 L0 → L1 或 L1 → L2 合并。新段准备完成后，元数据原子替换引用。活动读者释放前保留旧段，由[存储 GC](../../internal/db/db_gc.go)延迟回收。配置本地冷存储后，部分段可转移到冷目录，读取时按需取回。
 
 `ArchiveStudy` 可尝试把唯一活跃的 L0 或 L1 文件无损重编码为更小的 L2 文件。只有成功发布更小的替代文件才返回 `true`。待刷盘写入仍留在内存。科研数据集冻结另有[独立的保留规则](../research/datasets.md)。
 
-## 4. 进程中断后 / Restart
+## 4. 进程中断后
 
 | 中断位置 | 重新打开时的依据 |
 | --- | --- |
@@ -50,6 +52,4 @@ flowchart LR
 
 保留完整目录。检查失败时先保存错误和原始文件，使用[备份验证流程](../operations/backup.md)。可查看 [WAL 恢复测试](../../internal/db/wal_recovery_integration_test.go) 和 [代次切换测试](../../internal/engine/memtable_manager_lifecycle_test.go)。
 
-An accepted batch is visible through the store before a segment exists. Flush publishes an indexed segment and advances the checkpoint. Compaction replaces references and delays reclamation until readers release old files. On restart, published sequences bound WAL replay. The direct EDF/BDF benchmark bypasses this write path.
-
-[查询与合并 / Reads](queries.md) · [并发保证 / Consistency](../CONCURRENCY.md) · [文档目录 / Guides](../README.md)
+[查询与合并](queries.md) · [并发保证](../CONCURRENCY.md) · [文档目录](../README.md)

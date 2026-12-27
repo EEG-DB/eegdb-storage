@@ -1,4 +1,6 @@
-# 人员登记 / Identity registry
+# 人员登记
+
+[English](en/topics/PEOPLE.md)
 
 两条 Study 是否属于同一个人，取决于经过核验的签发方和编号。Go 的 `Store.People()` 提供人员登记、跨库复核和纠错。调用方负责核验签发方、标识和操作人。服务端为各库传入同一个 Catalog，按登录会话控制访问。
 
@@ -61,12 +63,4 @@ defer b.Close()
 
 单库备份会包含独立登记和密钥，需按敏感数据保管。共享库的单库备份不包含外部 Catalog。通过 `BackupDeployment` 协调 Catalog 和关联库。见[恢复范围](operations/backup.md)。
 
-## English
-
-The Go API supports standalone and shared registries. Metadata schema 8 requires a new database. Server and embedded bindings use the same registry. See [backup and recovery](operations/backup.md).
-
-Use the examples above with verified issuer and identifier pairs. Only keyed digests of these inputs and optional hints enter the registry. Actor and reason fields are stored verbatim. Hints suggest candidates for manual review. Merge decisions affect the entire registry, while reverse lookups stay within the current database. Undo restores original memberships. Close participating stores before the catalog.
-
-Opening a shared database with `Open` keeps study and signal reads available offline. Identity operations return `ErrCatalogUnavailable` until reopened with the original catalog. An unrelated catalog returns `ErrCatalogMismatch`. Protect standalone backups as sensitive material. Keep shared catalogs outside database directories and back them up separately. To hand a standalone library to a server, import the original recordings into the server and re-register identities. A local Catalog mapping is never merged automatically.
-
-[下一步，比较来源与信号 / Duplicate detection](research/fingerprint.md) · [文档目录 / Guides](README.md)
+[下一步，比较来源与信号](research/fingerprint.md) · [文档目录](README.md)

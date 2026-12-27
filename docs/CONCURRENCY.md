@@ -1,4 +1,6 @@
-# 并发与一致性 / Concurrency and consistency
+# 并发与一致性
+
+[English](en/topics/CONCURRENCY.md)
 
 如果一个线程正在向 C3 写入，另一个线程要读取 C3 和 C4，先确定是否需要跨通道的一致视图。不同[读取接口](engine/queries.md)对并发写入的可见性不同。
 
@@ -17,12 +19,4 @@
 
 [读取器缓存](../internal/db/reader_cache.go) 独占借出每个 Reader。空闲缓存最多 16 个，文件总长度上限 128 MiB。上限不包含活动读取、已解析索引及返回数据。复用前核对文件身份、大小和修改时间。不要在数据库打开时绕过实例直接改写 SQLite 或段文件。
 
-## English
-
-Open a directory in one process. Storage uses a file lock on Unix and a lock file on Windows, so a second process fails during `Open`. Coordinate handle shutdown with callers. The per-study MemTable manager orders accepted writes by WAL sequence. Later writes win at overlapping indices. Reads begun after acknowledgement observe that write or a replacement. Concurrent reads may see either state. A batch is one ordered operation. Separate channels, metadata, events and labels have independent commit boundaries.
-
-Flush switches generations and waits for captured generations to publish. A segment becomes visible before its MemTable is released. Readers capture memory before resolving file references. For a stable view, `QueryStudySignalSnapshot` holds the database operation lock across all channels of one study. It preserves types and gaps while blocking writes, compaction, deletion and storage GC. Equal indices can correspond to different times across sampling rates.
-
-Compactions serialize per study and allow ongoing writes. Atomic reference replacement precedes deferred collection. Deletion coordinates with writes and flushing. File retirement and shutdown wait for readers. Reader leases are exclusive. The idle cache holds up to 16 readers and 128 MiB of file lengths, excluding active leases, parsed indexes and results. File identity, length and modification time are checked before reuse. Use the open instance for all database modifications.
-
-[Storage 文档 / Guides](README.md)
+[Storage 文档](README.md)
