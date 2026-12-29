@@ -82,7 +82,7 @@ func insertStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) 
 	if err := replaceStudySourceFileTx(ctx, tx, study.StudyID, study.SourceFile, study.SourceStoredPath); err != nil {
 		return err
 	}
-	return insertStudyAcquisition(ctx, tx, study.Study)
+	return insertSpatialRow(ctx, tx, study.Study)
 }
 
 func updateStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) error {
@@ -103,6 +103,9 @@ func updateStudyTx(ctx context.Context, tx *sql.Tx, study *storage.StudyRecord) 
 		return err
 	}
 	if err := replaceStudySSTableFilesTx(ctx, tx, study.StudyID, study.SSTableFiles); err != nil {
+		return err
+	}
+	if err := replaceSpatialRow(ctx, tx, study.Study); err != nil {
 		return err
 	}
 	return replaceStudySourceFileTx(ctx, tx, study.StudyID, study.SourceFile, study.SourceStoredPath)
@@ -212,7 +215,7 @@ func loadStudyWithState(ctx context.Context, q studyExecutor, studyID string, ac
 	}
 	study.SourceFile = sourceFile
 	study.SourceStoredPath = storedPath
-	study.AcquisitionMetadata, err = loadStudyAcquisition(ctx, q, studyID)
+	err = loadSpatialRow(ctx, q, study.Study)
 	if err != nil {
 		return nil, err
 	}

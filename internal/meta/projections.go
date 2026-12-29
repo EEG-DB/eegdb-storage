@@ -42,7 +42,7 @@ func (s *Store) GetStudyMetadata(ctx context.Context, studyID string) (*domain.S
 	if err != nil {
 		return nil, err
 	}
-	study.AcquisitionMetadata, err = loadStudyAcquisition(ctx, s.db, studyID)
+	err = loadSpatialRow(ctx, s.db, study.Study)
 	if err != nil {
 		return nil, err
 	}

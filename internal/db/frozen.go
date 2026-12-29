@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
@@ -162,7 +162,7 @@ func checkArchives(ctx context.Context, s *meta.Store, root string, quick bool) 
 			return err
 		}
 		for _, m := range d.Members {
-			if prior, ok := checked[m.SignalSHA]; ok && (quick || slices.Equal(prior, m.Channels)) {
+			if prior, ok := checked[m.SignalSHA]; ok && (quick || reflect.DeepEqual(prior, m.Channels)) {
 				continue
 			}
 			path := filepath.Join(root, "snapshots", m.SignalSHA+".edb")

@@ -15,8 +15,8 @@ import (
 )
 
 type Study = domain.Study
-type AcquisitionMetadata = domain.AcquisitionMetadata
-type AcquisitionSensor = domain.AcquisitionSensor
+type Geometry = domain.Geometry
+type ChannelLocation = domain.ChannelLocation
 type CoordinateTransform = domain.CoordinateTransform
 type DigitizationPoint = domain.DigitizationPoint
 type Channel = domain.ChannelDef

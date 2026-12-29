@@ -6,23 +6,18 @@ import (
 	"time"
 )
 
-// AcquisitionMetadata records optional sensor geometry and timing for a Study.
-type AcquisitionMetadata struct {
-	Version         int                  `json:"version"`
-	Modalities      []string             `json:"modalities"`
-	FirstSample     int64                `json:"first_sample"`
-	MeasurementTime string               `json:"measurement_time,omitempty"`
-	Sensors         []AcquisitionSensor  `json:"sensors,omitempty"`
-	DeviceToHead    *CoordinateTransform `json:"device_to_head,omitempty"`
-	Digitization    []DigitizationPoint  `json:"digitization,omitempty"`
+// ChannelLocation stores positions in meters and dimensionless FIFF direction vectors.
+// A nil component represents an undefined coordinate, distinct from zero.
+type ChannelLocation struct {
+	CoordinateFrame int        `json:"coordinate_frame"`
+	Position        []*float64 `json:"position,omitempty"`
+	Reference       []*float64 `json:"reference,omitempty"`
+	Orientation     []*float64 `json:"orientation,omitempty"`
 }
 
-type AcquisitionSensor struct {
-	ChannelID       uint16     `json:"channel_id"`
-	CoilType        int        `json:"coil_type"`
-	CoordinateFrame int        `json:"coordinate_frame"`
-	Location        []*float64 `json:"location,omitempty"` // FIFF loc in meters, with null for undefined entries
-	Bad             bool       `json:"bad,omitempty"`
+type Geometry struct {
+	DeviceToHead *CoordinateTransform `json:"device_to_head,omitempty"`
+	Digitization []DigitizationPoint  `json:"digitization,omitempty"`
 }
 
 type CoordinateTransform struct {
@@ -38,13 +33,7 @@ type DigitizationPoint struct {
 	Position        []float64 `json:"position"` // meters
 }
 
-func (m *AcquisitionMetadata) Validate(channels []ChannelDef) error {
-	if m == nil {
-		return nil
-	}
-	if m.Version != 1 || len(m.Modalities) == 0 {
-		return fmt.Errorf("invalid acquisition metadata version or modalities")
-	}
+func (m *Study) ValidateGeometry() error {
 	if m.MeasurementTime != "" {
 		if _, err := time.Parse(time.RFC3339Nano, m.MeasurementTime); err != nil {
 			return fmt.Errorf("acquisition measurement_time must be RFC3339")
@@ -55,12 +44,7 @@ func (m *AcquisitionMetadata) Validate(channels []ChannelDef) error {
 			return fmt.Errorf("unsupported acquisition modality %q", modality)
 		}
 	}
-	if len(m.Sensors) > len(channels) || len(m.Digitization) > 10000 {
-		return fmt.Errorf("too many acquisition sensors or digitization points")
-	}
-	channelIDs := make(map[uint16]bool, len(channels))
-	for _, ch := range channels {
-		channelIDs[ch.ChannelID] = true
+	for _, ch := range m.Channels {
 		switch ch.Type {
 		case "mag", "grad", "ref_meg":
 			if (ch.Unit != "T" && ch.Unit != "T/m") || ch.DataType != DataTypeFLOAT64 {
@@ -70,20 +54,32 @@ func (m *AcquisitionMetadata) Validate(channels []ChannelDef) error {
 		if (ch.Type == "mag" && ch.Unit != "T") || (ch.Type == "grad" && ch.Unit != "T/m") {
 			return fmt.Errorf("MEG channel %d has incompatible type and unit", ch.ChannelID)
 		}
-	}
-	for _, sensor := range m.Sensors {
-		if !channelIDs[sensor.ChannelID] {
-			return fmt.Errorf("duplicate or unknown acquisition channel %d", sensor.ChannelID)
+		loc := ch.Location
+		if loc == nil {
+			continue
 		}
-		delete(channelIDs, sensor.ChannelID)
-		if len(sensor.Location) != 0 && len(sensor.Location) != 12 {
-			return fmt.Errorf("channel %d requires 12 FIFF location entries", sensor.ChannelID)
+		if len(loc.Reference) > 0 && len(loc.Orientation) > 0 {
+			return fmt.Errorf("channel %d has both reference and orientation", ch.ChannelID)
 		}
-		for _, value := range sensor.Location {
-			if value != nil && !isFinite(*value) {
-				return fmt.Errorf("channel %d has non-finite geometry", sensor.ChannelID)
+		for i, values := range [][]*float64{loc.Position, loc.Reference, loc.Orientation} {
+			if len(values) != 0 && len(values) != [3]int{3, 3, 9}[i] {
+				return fmt.Errorf("channel %d has invalid location dimensions", ch.ChannelID)
+			}
+			for _, v := range values {
+				if v != nil && !isFinite(*v) {
+					return fmt.Errorf("channel %d has non-finite geometry", ch.ChannelID)
+				}
 			}
 		}
+	}
+	if m.Geometry == nil {
+		return nil
+	}
+	return m.Geometry.validate()
+}
+func (m *Geometry) validate() error {
+	if len(m.Digitization) > 10000 {
+		return fmt.Errorf("too many digitization points")
 	}
 	if transform := m.DeviceToHead; transform != nil {
 		// FIFF device and head frames are 1 and 4 respectively.
@@ -117,24 +113,32 @@ func finiteCoordinates(values []float64) bool {
 	return true
 }
 
-// clone detaches mutable slices and coordinate values from the source Study.
-func (m *AcquisitionMetadata) clone() *AcquisitionMetadata {
+func cloneVector(v []*float64) []*float64 {
+	out := slices.Clone(v)
+	for i, p := range out {
+		if p != nil {
+			x := *p
+			out[i] = &x
+		}
+	}
+	return out
+}
+
+func cloneChannels(channels []ChannelDef) []ChannelDef {
+	out := slices.Clone(channels)
+	for i, ch := range channels {
+		if l := ch.Location; l != nil {
+			out[i].Location = &ChannelLocation{CoordinateFrame: l.CoordinateFrame, Position: cloneVector(l.Position), Reference: cloneVector(l.Reference), Orientation: cloneVector(l.Orientation)}
+		}
+	}
+	return out
+}
+
+func (m *Geometry) clone() *Geometry {
 	if m == nil {
 		return nil
 	}
 	copyMetadata := *m
-	copyMetadata.Modalities = slices.Clone(m.Modalities)
-	copyMetadata.Sensors = slices.Clone(m.Sensors)
-	for i := range copyMetadata.Sensors {
-		location := slices.Clone(m.Sensors[i].Location)
-		for j, coordinate := range location {
-			if coordinate != nil {
-				value := *coordinate
-				location[j] = &value
-			}
-		}
-		copyMetadata.Sensors[i].Location = location
-	}
 	if m.DeviceToHead != nil {
 		transform := *m.DeviceToHead
 		transform.Matrix = slices.Clone(transform.Matrix)

@@ -31,7 +31,7 @@ func (db *Database) CreateStudyMetadata(ctx context.Context, metadata *domain.St
 		return nil, errdefs.InvalidArgument("study metadata is required")
 	}
 	study := &domain.Study{
-		AcquisitionMetadata: metadata.AcquisitionMetadata, Name: metadata.Name, Attributes: metadata.Attributes, Channels: metadata.Channels,
+		Modalities: metadata.Modalities, FirstSample: metadata.FirstSample, MeasurementTime: metadata.MeasurementTime, Geometry: metadata.Geometry, Name: metadata.Name, Attributes: metadata.Attributes, Channels: metadata.Channels,
 		SubjectID: metadata.SubjectID, PatientID: metadata.PatientID,
 		DataRecordDurSec: metadata.DataRecordDurSec, RecordStartTime: metadata.RecordStartTime,
 		SourceFileFormat: metadata.SourceFileFormat, SourceFormatWarning: metadata.SourceFormatWarning,
@@ -60,7 +60,7 @@ func (db *Database) createStudy(ctx context.Context, study *storage.StudyRecord)
 		return errdefs.InvalidArgument(err.Error())
 	}
 	study.Channels = channels
-	if err := study.AcquisitionMetadata.Validate(channels); err != nil {
+	if err := study.Study.ValidateGeometry(); err != nil {
 		return errdefs.InvalidArgument(err.Error())
 	}
 	if study.StudyID == "" {

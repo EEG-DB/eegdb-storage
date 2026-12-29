@@ -6,25 +6,28 @@ import (
 	"time"
 )
 
-// ChannelDef defines a single channel (256 bytes, EDF-compatible)
+// ChannelDef defines a single channel
 type ChannelDef struct {
-	Label            string  `json:"label"`                        // 16 bytes
-	Type             string  `json:"type"`                         // 16 bytes
-	Unit             string  `json:"unit"`                         // 8 bytes
-	ChannelID        uint16  `json:"channel_id"`                   // 2 bytes
-	DataType         uint8   `json:"data_type"`                    // 1 byte
-	Reserved1        uint8   `json:"-"`                            // 1 byte
-	Reserved2        uint16  `json:"-"`                            // 2 bytes
-	SampleRate       float64 `json:"sample_rate"`                  // Hz
-	SamplesPerRecord int     `json:"samples_per_record,omitempty"` // EDF samples per data record
-	PhysicalMin      float64 `json:"physical_min"`                 // 8 bytes
-	PhysicalMax      float64 `json:"physical_max"`                 // 8 bytes
-	DigitalMin       int32   `json:"digital_min"`                  // 4 bytes
-	DigitalMax       int32   `json:"digital_max"`                  // 4 bytes
-	ScaleFactor      float64 `json:"scale_factor"`                 // 8 bytes
-	Offset           float64 `json:"offset"`                       // 8 bytes
-	Transducer       string  `json:"transducer"`                   // 80 bytes
-	Prefilter        string  `json:"prefilter"`                    // 80 bytes
+	CoilType         int              `json:"coil_type,omitempty"`
+	Bad              bool             `json:"bad,omitempty"`
+	Location         *ChannelLocation `json:"location,omitempty"`
+	Label            string           `json:"label"`                        // 16 bytes
+	Type             string           `json:"type"`                         // 16 bytes
+	Unit             string           `json:"unit"`                         // 8 bytes
+	ChannelID        uint16           `json:"channel_id"`                   // 2 bytes
+	DataType         uint8            `json:"data_type"`                    // 1 byte
+	Reserved1        uint8            `json:"-"`                            // 1 byte
+	Reserved2        uint16           `json:"-"`                            // 2 bytes
+	SampleRate       float64          `json:"sample_rate"`                  // Hz
+	SamplesPerRecord int              `json:"samples_per_record,omitempty"` // EDF samples per data record
+	PhysicalMin      float64          `json:"physical_min"`                 // 8 bytes
+	PhysicalMax      float64          `json:"physical_max"`                 // 8 bytes
+	DigitalMin       int32            `json:"digital_min"`                  // 4 bytes
+	DigitalMax       int32            `json:"digital_max"`                  // 4 bytes
+	ScaleFactor      float64          `json:"scale_factor"`                 // 8 bytes
+	Offset           float64          `json:"offset"`                       // 8 bytes
+	Transducer       string           `json:"transducer"`                   // 80 bytes
+	Prefilter        string           `json:"prefilter"`                    // 80 bytes
 }
 
 // IndexRange represents a sample index interval
@@ -274,23 +277,26 @@ const EventSourceFromQuality = "quality_detector"
 
 // Study represents a single EEG recording entity
 type Study struct {
-	AcquisitionMetadata *AcquisitionMetadata `json:"acquisition_metadata,omitempty"`
-	StudyID             string               `json:"study_id"`
-	Name                string               `json:"name"`
-	CreatedAt           time.Time            `json:"created_at"`
-	Attributes          StudyAttrs           `json:"attributes"`
-	StartIndex          uint64               `json:"start_index"`
-	EndIndex            uint64               `json:"end_index"`
-	NumSamples          int64                `json:"num_samples"`
-	SubjectID           string               `json:"subject_id"`
-	PatientID           string               `json:"patient_id"`
-	Channels            []ChannelDef         `json:"channels"`
-	Events              []Event              `json:"events,omitempty"`
-	DataRecordDurSec    float64              `json:"data_record_dur_sec,omitempty"` // EDF data record duration (seconds)
-	RecordStartTime     time.Time            `json:"record_start_time,omitempty"`   // EDF recording start (UTC)
-	IngestState         string               `json:"ingest_state,omitempty"`
-	SignalRevision      int64                `json:"signal_revision"`
-	SourceFileFormat    string               `json:"source_file_format,omitempty"`    // edf|edfplus|bdf|bdfplus (from EDFlib, not extension)
-	SourceFormatWarning string               `json:"source_format_warning,omitempty"` // set when extension mismatches content
-	SourceFile          *SourceFileMetadata  `json:"source_file,omitempty"`
+	Modalities          []string            `json:"modalities,omitempty"`
+	FirstSample         int64               `json:"first_sample,omitempty"`
+	MeasurementTime     string              `json:"measurement_time,omitempty"`
+	Geometry            *Geometry           `json:"geometry,omitempty"`
+	StudyID             string              `json:"study_id"`
+	Name                string              `json:"name"`
+	CreatedAt           time.Time           `json:"created_at"`
+	Attributes          StudyAttrs          `json:"attributes"`
+	StartIndex          uint64              `json:"start_index"`
+	EndIndex            uint64              `json:"end_index"`
+	NumSamples          int64               `json:"num_samples"`
+	SubjectID           string              `json:"subject_id"`
+	PatientID           string              `json:"patient_id"`
+	Channels            []ChannelDef        `json:"channels"`
+	Events              []Event             `json:"events,omitempty"`
+	DataRecordDurSec    float64             `json:"data_record_dur_sec,omitempty"` // EDF data record duration (seconds)
+	RecordStartTime     time.Time           `json:"record_start_time,omitempty"`   // EDF recording start (UTC)
+	IngestState         string              `json:"ingest_state,omitempty"`
+	SignalRevision      int64               `json:"signal_revision"`
+	SourceFileFormat    string              `json:"source_file_format,omitempty"`    // edf|edfplus|bdf|bdfplus (from EDFlib, not extension)
+	SourceFormatWarning string              `json:"source_format_warning,omitempty"` // set when extension mismatches content
+	SourceFile          *SourceFileMetadata `json:"source_file,omitempty"`
 }

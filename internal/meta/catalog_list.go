@@ -111,11 +111,6 @@ func loadCatalogPage(ctx context.Context, q studyExecutor, page []*domain.Study)
 		if err := rows.Scan(&id, &data); err != nil {
 			return err
 		}
-		metadata, err := decodeAcquisition(data)
-		if err != nil {
-			return err
-		}
-		index[id].AcquisitionMetadata = metadata
-		return nil
+		return decodeSpatialRow(data, index[id])
 	})
 }

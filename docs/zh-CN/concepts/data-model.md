@@ -6,6 +6,29 @@
 
 一次睡眠监测可以包含两条 EEG、一条眼电和一条心电。在 EEGDB 中，这次记录是一个 `Study`。同一个人第二晚的监测使用另一个 Study，两晚通过[人员登记](../research/people.md)关联。
 
+## 通道位置与采集时间
+
+通道的 `location` 可省略。下面的 EEG 通道使用头部坐标系，参考电极的第三个坐标未知。位置单位为米，`0` 是有效值，`null` 表示未定义。
+
+```json
+{
+  "channel_id": 0,
+  "label": "C3",
+  "type": "eeg",
+  "sample_rate": 256,
+  "data_type": 1,
+  "location": {
+    "coordinate_frame": 4,
+    "position": [-0.065, 0.0, 0.068],
+    "reference": [0.082, -0.025, null]
+  }
+}
+```
+
+- `position` 和 `reference` 各有三个分量。MEG 用 `orientation` 保存三个方向向量，共九个分量。参考位置和方向不能同时填写。
+- `coil_type` 和 `bad` 属于通道。原始坏通道标记与研究期间添加的分时段质量标记分别保存。冻结数据集时保留通道定义及其位置。
+- Study 直接保存 `modalities`、`first_sample` 和 `measurement_time`（RFC 3339）。原始测量时间与首个保留样本的时间可能不同。整条记录共享的设备到头部变换和数字化定位点分别放在 `geometry.device_to_head` 与 `geometry.digitization`。
+
 ## 三种坐标
 
 | 对象 | 坐标 | 示例 |

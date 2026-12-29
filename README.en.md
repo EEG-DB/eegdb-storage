@@ -8,10 +8,6 @@
 
 ## Why EEGDB Storage
 
-Consider the 101st 30-second epoch of an eight-hour sleep recording. At 256 Hz, C3 should have 7,680 samples. At 512 Hz, the EOG channel should have 15,360. If C3 drops a second, concatenating its remaining samples shifts the waveform relative to the EOG and sleep stages.
-
-Request a window for each rate over the same time interval. Storage returns samples and their covered ranges (`spans`). Your application can align traces, build a mask or reject the epoch. A recorded zero remains a valid sample.
-
 | Goal | Storage choice | Design considerations |
 | --- | --- | --- |
 | Exchange data with acquisition tools | EDF/BDF | Retain source files and headers. Manage cross-recording search and review history in the application. |

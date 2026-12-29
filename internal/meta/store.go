@@ -266,6 +266,9 @@ func (s *Store) UpdateCatalog(ctx context.Context, study *domain.Study) error {
 	if study.StudyID == "" {
 		return errdefs.InvalidArgument("study ID is required")
 	}
+	if err := study.ValidateGeometry(); err != nil {
+		return errdefs.InvalidArgument(err.Error())
+	}
 	if err := domain.ValidateChannelDefinitions(study.Channels); err != nil {
 		return errdefs.InvalidArgument(err.Error())
 	}
@@ -284,6 +287,9 @@ func (s *Store) UpdateCatalog(ctx context.Context, study *domain.Study) error {
 			return err
 		}
 		if err := replaceStudyChannelsTx(ctx, tx, study.StudyID, study.Channels); err != nil {
+			return err
+		}
+		if err := replaceSpatialRow(ctx, tx, study); err != nil {
 			return err
 		}
 		_, storedPath, err := loadStudySourceFileRecord(ctx, tx, study.StudyID)

@@ -4,6 +4,29 @@
 
 A night of EEG, EOG and ECG is one Study. Assign a new Study ID to the next night and link both through [person registration](../research/people.md). Descriptive `patient_id` and `subject_id` fields do not establish verified identity.
 
+## Channel locations and measurement time
+
+A channel may omit `location`. This EEG example uses head coordinates in meters. The third reference coordinate is unknown. Zero is valid and `null` denotes an undefined component.
+
+```json
+{
+  "channel_id": 0,
+  "label": "C3",
+  "type": "eeg",
+  "sample_rate": 256,
+  "data_type": 1,
+  "location": {
+    "coordinate_frame": 4,
+    "position": [-0.065, 0.0, 0.068],
+    "reference": [0.082, -0.025, null]
+  }
+}
+```
+
+- Both `position` and `reference` have three components. MEG uses `orientation` for three direction vectors with nine components in total. Supply at most one of reference and orientation.
+- Channels carry `coil_type` and `bad`. Keep the original bad-channel flag separate from interval quality marks. Frozen channel definitions include locations.
+- Study carries `modalities`, `first_sample` and `measurement_time` (RFC 3339). Measurement time may differ from the time of the first retained sample. Store the shared transform and digitized points in `geometry.device_to_head` and `geometry.digitization`.
+
 ## Three clocks
 
 | Object | Coordinate | Example |

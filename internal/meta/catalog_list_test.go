@@ -15,7 +15,7 @@ func TestCatalogListProjectsActiveStudiesInOrder(t *testing.T) {
 	newer := makeTestStudy("a")
 	newer.CreatedAt = time.Now().UTC()
 	newer.Attributes.Custom = map[string]string{"group": "new"}
-	newer.AcquisitionMetadata = &domain.AcquisitionMetadata{Version: 1, Modalities: []string{"eeg"}}
+	newer.Modalities = []string{"eeg"}
 	newer.SourceFile = &domain.SourceFileMetadata{OriginalName: "file.edf", Format: "edf", SizeBytes: 23, ImportedAt: newer.CreatedAt}
 	newer.RecordStartTime = newer.CreatedAt
 	newer.Channels = append(newer.Channels, domain.ChannelDef{ChannelID: 1, Label: "Cz", SampleRate: 128, DataType: domain.DataTypeADC_RAW_INT16})
@@ -59,4 +59,46 @@ func TestCatalogListAcrossPages(t *testing.T) {
 	for _, study := range list {
 		require.Equal(t, study.StudyID, study.Attributes.Lab)
 	}
+}
+
+func TestChannelLocationRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	st := makeTestStudy("spatial")
+	x := 0.0
+	st.Channels[0].Location = &domain.ChannelLocation{CoordinateFrame: 4, Position: []*float64{nil, &x, nil}, Reference: []*float64{nil, nil, nil}}
+	st.Channels[0].Bad = true
+	st.FirstSample = 123
+	st.Geometry = &domain.Geometry{Digitization: []domain.DigitizationPoint{{Position: []float64{0, 1, 0}}}}
+	require.NoError(t, store.Create(ctx, st))
+	got, err := store.GetStudyMetadata(ctx, st.StudyID)
+	require.NoError(t, err)
+	require.Equal(t, st.Channels[0].Location, got.Channels[0].Location)
+	require.Equal(t, st.Geometry, got.Geometry)
+	require.Equal(t, st.FirstSample, got.FirstSample)
+	copy := st.Metadata()
+	*copy.Channels[0].Location.Position[1] = 5
+	require.Zero(t, x)
+	st.Channels[0].Location.Position = []*float64{&x}
+	require.Error(t, store.UpdateCatalog(ctx, st))
+	st.Channels[0].Location = nil
+	st.Geometry = nil
+	st.FirstSample = 0
+	st.Channels[0].Bad = false
+	require.NoError(t, store.UpdateCatalog(ctx, st))
+	got, err = store.GetStudyMetadata(ctx, st.StudyID)
+	require.NoError(t, err)
+	require.Nil(t, got.Channels[0].Location)
+	require.Nil(t, got.Geometry)
+}
+
+func TestLegacyFIFFLocation(t *testing.T) {
+	st := &domain.Study{Channels: []domain.ChannelDef{{ChannelID: 7, Type: "mag"}}}
+	require.NoError(t, decodeSpatialRow(`{"version":1,"modalities":["meg"],"sensors":[{"channel_id":7,"bad":true,"coil_type":42,"coordinate_frame":1,"location":[0,null,1,1,0,0,0,1,0,0,0,1]}]}`, st))
+	c := st.Channels[0]
+	require.True(t, c.Bad)
+	require.Equal(t, 42, c.CoilType)
+	require.Zero(t, *c.Location.Position[0])
+	require.Nil(t, c.Location.Position[1])
+	require.Len(t, c.Location.Orientation, 9)
 }
