@@ -108,7 +108,6 @@ func TestDecodeEventChunkReportsRawUncompressedSize(t *testing.T) {
 		domain.ColumnChunk{ChannelID: 9, DataType: domain.DataTypeEVENT, Events: events},
 		eegcodec.BlockCodecBalanced,
 		0,
-		domain.DefaultSegmentDurationSec,
 		"",
 		eegcodec.LossyCodecNone,
 		eegcodec.DefaultLossyParams(),
@@ -257,7 +256,7 @@ func TestDataTypeInt24FrameBitPackCandidate(t *testing.T) {
 		ChannelID: 0,
 		DataType:  domain.DataTypeADC_RAW_INT24,
 		Samples24: samples,
-	}, eegcodec.BlockCodecBalanced, 250, domain.DefaultSegmentDurationSec, "uV", eegcodec.LossyCodecNone, eegcodec.LossyParams{})
+	}, eegcodec.BlockCodecBalanced, 250, "uV", eegcodec.LossyCodecNone, eegcodec.LossyParams{})
 
 	require.NoError(t, err)
 	// Balanced may select cheaper Delta despite a smaller FrameBitPack result.
@@ -276,7 +275,7 @@ func TestDataTypeInt24FrameBitPackCandidate(t *testing.T) {
 	}, payload, 10, 20)
 	require.NoError(t, err)
 	assert.Equal(t, samples[10:20], chunk.Samples24)
-	framePayload, frameAlgo, err := eegcodec.EncodeInt32SamplesPreferred(samples, wire.AlgoFrameBitPack, 250, 1)
+	framePayload, frameAlgo, err := eegcodec.EncodeInt32SamplesPreferred(samples, wire.AlgoFrameBitPack, 250)
 	require.NoError(t, err)
 	frameChunk, err := decodeChunkPayload(ChunkHeader{DataType: domain.DataTypeADC_RAW_INT24, CompressAlgo: uint8(frameAlgo), NumSamples: n}, framePayload, 10, 20)
 	require.NoError(t, err)
@@ -291,13 +290,13 @@ func TestDecodeChunkPayloadLPCRiceRanges(t *testing.T) {
 		int24Samples[i] = int32(int16Samples[i]) * 64
 	}
 
-	payload16, algo16, err := eegcodec.EncodeInt16SamplesPreferred(int16Samples, wire.AlgoLPCRice, 256, domain.DefaultSegmentDurationSec)
+	payload16, algo16, err := eegcodec.EncodeInt16SamplesPreferred(int16Samples, wire.AlgoLPCRice, 256)
 	require.NoError(t, err)
 	chunk16, err := decodeChunkPayload(ChunkHeader{DataType: domain.DataTypeADC_RAW_INT16, CompressAlgo: uint8(algo16), NumSamples: uint32(len(int16Samples))}, payload16, 500, 550)
 	require.NoError(t, err)
 	assert.Equal(t, int16Samples[500:550], chunk16.Samples)
 
-	payload24, algo24, err := eegcodec.EncodeInt32SamplesPreferred(int24Samples, wire.AlgoLPCRice, 256, domain.DefaultSegmentDurationSec)
+	payload24, algo24, err := eegcodec.EncodeInt32SamplesPreferred(int24Samples, wire.AlgoLPCRice, 256)
 	require.NoError(t, err)
 	chunk24, err := decodeChunkPayload(ChunkHeader{DataType: domain.DataTypeADC_RAW_INT24, CompressAlgo: uint8(algo24), NumSamples: uint32(len(int24Samples))}, payload24, 500, 550)
 	require.NoError(t, err)

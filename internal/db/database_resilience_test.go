@@ -18,9 +18,9 @@ func openTestDBExtra(t *testing.T) (*Database, string) {
 	t.Helper()
 	dir := t.TempDir()
 	opts := Options{
-		DataDir:          dir,
-		MemTableSize:     64 * 1024 * 1024,
-		WindowDurationMs: domain.DefaultWindowDurationMs,
+		DataDir:             dir,
+		MemTableSize:        64 * 1024 * 1024,
+		MaxBlockDurationSec: domain.DefaultMaxBlockDurationSec,
 	}
 	db, err := Open(opts)
 	require.NoError(t, err)

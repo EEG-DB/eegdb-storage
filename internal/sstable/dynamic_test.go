@@ -120,3 +120,43 @@ func TestIsolatedChangeStaysInsideBlock(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, chunks[0].Samples[1018:1045], got)
 }
+
+func TestWindowPoliciesAndShortRead(t *testing.T) {
+	// A channel-wide step is cheap to encode as two Delta segments.
+	// L0 cuts immediately. L1 and L2 can reject another physical header.
+	for _, policy := range []windowPolicy{flushWindows, compactionWindows, archiveWindows} {
+		path := filepath.Join(t.TempDir(), "step.edb")
+		w, err := NewWriterWithCodec(path, 60000, eegcodec.BlockCodecLZ4)
+		require.NoError(t, err)
+		switch policy {
+		case flushWindows:
+			w.EnableFlushWindows()
+		case compactionWindows:
+			w.EnableCompactionWindows()
+		case archiveWindows:
+			w.EnableDynamicWindows()
+		}
+		require.NoError(t, w.WriteChannelDirectory([]domain.ChannelDef{{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 256}}))
+		values := make([]int16, 8*256)
+		for i := 4 * 256; i < len(values); i++ {
+			values[i] = 1024
+		}
+		require.NoError(t, w.WriteBlock(0, []domain.ColumnChunk{{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, Samples: values}}))
+		require.NoError(t, w.Close())
+		r, err := NewReader(path)
+		require.NoError(t, err)
+		defer r.Close()
+		require.NotZero(t, r.Header().Flags&domain.FileFlagDynamicWindows)
+		if policy == flushWindows {
+			require.Equal(t, 2, r.BlockCount())
+			first, end := r.timeIndexedBlockRange(0, 1024, 1200)
+			require.Equal(t, 1, first)
+			require.Equal(t, 2, end)
+		} else {
+			require.Equal(t, 1, r.BlockCount())
+		}
+		got, err := r.ReadChannelByIndex(0, 1017, 1200)
+		require.NoError(t, err)
+		require.Equal(t, values[1017:1200], got)
+	}
+}

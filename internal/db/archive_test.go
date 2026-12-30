@@ -31,7 +31,7 @@ func TestArchiveStudySingleInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			opts := DefaultOptions()
 			opts.DataDir = t.TempDir()
-			opts.WindowDurationMs = 1000
+			opts.MaxBlockDurationSec = 1
 			opts.CompactL2WindowDurationMs = 16000
 			opts.CompactL2Columnar = true
 			opts.CompactL2SharedHuffman = true
@@ -128,7 +128,7 @@ func TestArchiveStudyKeepsOriginalOnGrowthOrFailure(t *testing.T) {
 func TestArchiveStudyCleansUnpublishedOutput(t *testing.T) {
 	opts := DefaultOptions()
 	opts.DataDir = t.TempDir()
-	opts.WindowDurationMs = 1000
+	opts.MaxBlockDurationSec = 1
 	opts.CompactL2WindowDurationMs = 10000
 	db, err := Open(opts)
 	require.NoError(t, err)
@@ -148,4 +148,29 @@ func TestArchiveStudyCleansUnpublishedOutput(t *testing.T) {
 	require.NotEmpty(t, candidate)
 	require.NoFileExists(t, candidate)
 	require.Equal(t, before, singleActiveTable(t, db, study.StudyID))
+}
+
+func TestCompactionUsesCurrentBlockCap(t *testing.T) {
+	db, err := OpenEmbedded(t.TempDir(), EmbeddedOptions{})
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := t.Context()
+	study, err := uploadFixture(db, ctx, createEDFFile(t, 2, 8, 128), domain.StudyAttrs{})
+	require.NoError(t, err)
+	id := study.StudyID
+	require.NoError(t, db.WriteSample(ctx, id, 0, 66, -123))
+	require.NoError(t, db.FlushMemTable(ctx, id))
+	require.NoError(t, db.ChangeSetting("max_block_duration_sec", 1.25, false, false))
+	window, _ := db.memtables.FlushPolicy()
+	require.Equal(t, uint32(1250), window)
+	require.NoError(t, db.Maintenance().CompactStudy(ctx, id))
+	ref := singleActiveTable(t, db, id)
+	h, err := sstable.ReadHeader(ref.FilePath)
+	require.NoError(t, err)
+	require.Equal(t, uint32(1250), h.WindowDurationMs)
+	require.NotZero(t, h.Flags&domain.FileFlagDynamicWindows)
+	got, err := db.QueryChannelsByIndex(ctx, id, map[uint16]domain.IndexRange{0: {End: 1024}})
+	require.NoError(t, err)
+	require.Len(t, got[0].Int16, 1024)
+	require.Equal(t, int16(-123), got[0].Int16[66])
 }

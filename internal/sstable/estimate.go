@@ -11,9 +11,9 @@ func (w *Writer) payloadBudget(c domain.ColumnChunk, rate float64) int {
 	var n int
 	switch c.DataType {
 	case domain.DataTypeADC_RAW_INT16:
-		_, n = eegcodec.EstimateBalancedPCM(c.Samples, rate, w.segmentDurationSec)
+		_, n = eegcodec.EstimateBalancedPCM(c.Samples, rate)
 	case domain.DataTypeADC_RAW_INT24:
-		_, n = eegcodec.EstimateBalancedPCM(c.Samples24, rate, w.segmentDurationSec)
+		_, n = eegcodec.EstimateBalancedPCM(c.Samples24, rate)
 	}
 	return n - n*15/100
 }

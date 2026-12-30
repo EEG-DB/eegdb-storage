@@ -78,8 +78,9 @@ func (m *Maintenance) ArchiveStudy(ctx context.Context, studyID string) (bool, e
 		SSTableFiles: []domain.SSTableRef{*input},
 	}
 	study.SSTableFiles[0].FilePath = path
+	window, _ := m.memtables.FlushPolicy()
 	result, err := compaction.ArchiveSingle(ctx, study, filepath.Join(m.dataDir, "sstables"),
-		m.compactL2BlockCodec, m.compactionTargetFileSize, m.segmentDurationSec, m.archiveOptions())
+		m.compactL2BlockCodec, m.compactionTargetFileSize, m.archiveOptions(window))
 	if err != nil || len(result.NewRefs) == 0 {
 		return false, err
 	}
@@ -87,9 +88,12 @@ func (m *Maintenance) ArchiveStudy(ctx context.Context, studyID string) (bool, e
 	return err == nil, err
 }
 
-func (m *Maintenance) archiveOptions() compaction.ArchiveOptions {
+func (m *Maintenance) archiveOptions(window uint32) compaction.ArchiveOptions {
+	if m.compactL2WindowDurationMs != 0 {
+		window = m.compactL2WindowDurationMs
+	}
 	return compaction.ArchiveOptions{
-		WindowDurationMs:         m.compactL2WindowDurationMs,
+		WindowDurationMs:         window,
 		SharedHuffman:            m.compactL2SharedHuffman,
 		HuffmanFrameDurationSec:  m.compactL2HuffmanFrameDurationSec,
 		ModelTrainingDurationSec: m.compactL2ModelTrainingDurationSec,
@@ -144,11 +148,12 @@ func (m *Maintenance) compactStudyAtLevel(ctx context.Context, studyID string, s
 		}
 		ref.FilePath = path
 	}
+	window, _ := m.memtables.FlushPolicy()
 	var result compaction.Result
 	if sourceLevel >= 1 {
-		result, err = compaction.CompactArchive(study, filepath.Join(m.dataDir, "sstables"), m.compactL2BlockCodec, m.compactionTargetFileSize, m.segmentDurationSec, m.archiveOptions())
+		result, err = compaction.CompactArchive(study, filepath.Join(m.dataDir, "sstables"), m.compactL2BlockCodec, m.compactionTargetFileSize, m.archiveOptions(window))
 	} else {
-		result, err = compaction.CompactStudyL0FilesWithSegmentDuration(study, filepath.Join(m.dataDir, "sstables"), m.compactBlockCodec, m.compactionTargetFileSize, m.segmentDurationSec)
+		result, err = compaction.CompactL0(study, filepath.Join(m.dataDir, "sstables"), m.compactBlockCodec, m.compactionTargetFileSize, window)
 	}
 	if err != nil {
 		return err

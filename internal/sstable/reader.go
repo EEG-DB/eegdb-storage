@@ -440,6 +440,9 @@ func (r *Reader) timeIndexedBlockRange(channelID uint16, startIndex, endIndex ui
 	}
 	first = sort.Search(len(r.blockEntries), func(i int) bool {
 		endUS := uint64(r.blockEntries[i].Reserved)*unit + windowUS
+		if r.header.Flags&domain.FileFlagMillisecondIndex != 0 && i+1 < len(r.blockEntries) {
+			endUS = min(endUS, uint64(r.blockEntries[i+1].Reserved)*unit)
+		}
 		return blockseg.FirstSampleAtOrAfterTime(endUS, rate) > startIndex
 	})
 	end = sort.Search(len(r.blockEntries), func(i int) bool {

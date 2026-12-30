@@ -13,9 +13,9 @@ import (
 
 	codec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
-	edf "github.com/EEG-DB/eegdb-storage/test/bench/internal/edf"
 	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
+	edf "github.com/EEG-DB/eegdb-storage/test/bench/internal/edf"
 	"github.com/eegdb/go-edflib"
 )
 
@@ -81,7 +81,7 @@ func (imp *EDFImporter) importRecords(ctx context.Context, filePath, studyID str
 		outputPath = filepath.Join(imp.outputDir, fmt.Sprintf("%s_part%s", studyID, domain.SSTableFileExt))
 	}
 
-	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(outputPath, windowDurationMs, imp.blockCodec, imp.lossyCodec, imp.lossyParams, imp.segmentDurationSec)
+	writer, err := sstable.NewWriterWithCodecLossyParams(outputPath, windowDurationMs, imp.blockCodec, imp.lossyCodec, imp.lossyParams)
 	if err != nil {
 		return nil, fmt.Errorf("create sstable writer: %w", err)
 	}

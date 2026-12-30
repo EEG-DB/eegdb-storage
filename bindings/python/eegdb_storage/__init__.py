@@ -118,7 +118,7 @@ class Storage:
         return config if key is None else config[key]
 
     def set_config(self, key, value, *, persist=False):
-        """Change the flush codec or block duration for subsequent flushes."""
+        """Change the flush codec or the block duration cap in seconds."""
         self._config("set", key=key, value=value, persist=persist)
 
     def reset_config(self, key, *, persist=False):

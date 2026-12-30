@@ -17,7 +17,7 @@ func TestFixedLosslessNeverExpandsSignalChunks(t *testing.T) {
 			{DataType: domain.DataTypeFLOAT64, Float64: []float64{1.234}},
 			{DataType: domain.DataTypeINT64, Int64: []int64{-987654321}},
 		} {
-			data, algo, n, size, err := encodeChunkPayload(chunk, mode, 256, 1, "", eegcodec.LossyCodecNone, eegcodec.LossyParams{})
+			data, algo, n, size, err := encodeChunkPayload(chunk, mode, 256, "", eegcodec.LossyCodecNone, eegcodec.LossyParams{})
 			require.NoError(t, err)
 			require.LessOrEqual(t, len(data), int(size))
 			if len(data) == int(size) {

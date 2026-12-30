@@ -14,6 +14,28 @@ const (
 	targetBytes = 256 << 10
 )
 
+type windowPolicy uint8
+
+const (
+	archiveWindows windowPolicy = iota
+	flushWindows
+	compactionWindows
+)
+
+// EnableFlushWindows cuts directly on multi-channel changes and byte pressure.
+// L0 never encodes both a whole block and its proposed subdivisions.
+func (w *Writer) EnableFlushWindows() {
+	w.EnableDynamicWindows()
+	w.windowPolicy = flushWindows
+}
+
+// EnableCompactionWindows limits short-read amplification on L1 while
+// retaining exact comparison for cuts proposed only by signal changes.
+func (w *Writer) EnableCompactionWindows() {
+	w.EnableDynamicWindows()
+	w.windowPolicy = compactionWindows
+}
+
 // EnableDynamicWindows must precede the first block.
 func (w *Writer) EnableDynamicWindows() { w.header.Flags |= domain.FileFlagDynamicWindows }
 
@@ -105,7 +127,18 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 	}
 	var parts []blockInterval
 	var base, begin uint64
+	// A byte threshold is a short-read tradeoff. Archives only need
+	// candidates from signal changes or changing cross-channel correlation.
+	target := targetBytes
+	if w.windowPolicy == archiveWindows {
+		target = 0
+	} else if eegcodec.IsAdaptiveBlockCodec(w.blockCodec) {
+		// The scalar delta estimate omits inter-channel prediction. Give
+		// bundled encoders room to amortize their shared setup.
+		target *= 2
+	}
 	cost := 0
+	bytePressure := false
 	for t := uint64(0); t < span; {
 		limit := min(base+capMs, span)
 		end := min(t+tileMs, limit)
@@ -121,27 +154,28 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 				continue
 			}
 			cur := measure(subChunk(c, lo, hi))
-			if e.Add(prev[i], cur) && t-base >= minimumMs {
+			if e.Add(prev[i], cur) && w.windowPolicy != flushWindows && t-base >= minimumMs {
 				w.localCuts[c.ChannelID] = append(w.localCuts[c.ChannelID], c.StartIndex+uint64(lo))
 			}
 			prev[i] = cur
 		}
-		if t-begin >= minimumMs && limit-t >= minimumMs && e.RecommendBoundary(cost, targetBytes) {
+		if t-begin >= minimumMs && limit-t >= minimumMs && e.RecommendBoundary(cost, target) {
+			bytePressure = bytePressure || (target > 0 && cost >= target)
 			parts = append(parts, interval(begin, t))
 			begin, cost = t, 0
 		}
 		cost += e.EstimatedBytes
 		if done || end == limit {
 			whole := interval(base, limit)
-			if len(whole.chunks) > 0 {
-				if len(parts) > 0 {
-					parts = append(parts, interval(begin, limit))
-				} else if cut := w.jointBoundary(whole); cut != 0 {
+			if len(parts) > 0 {
+				parts = append(parts, interval(begin, limit))
+			} else if w.windowPolicy == archiveWindows {
+				if cut := w.jointBoundary(whole); cut != 0 {
 					parts = append(parts, interval(base, base+cut), interval(base+cut, limit))
 				}
-				if err := w.chooseLayout(whole, parts); err != nil {
-					return err
-				}
+			}
+			if err := w.writePlannedWindow(whole, parts, bytePressure); err != nil {
+				return err
 			}
 			if done {
 				return nil
@@ -149,9 +183,28 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 			clear(prev)
 			clear(w.localCuts)
 			parts = parts[:0]
+			bytePressure = false
 			base, begin, cost = end, end, 0
 		}
 		t = end
+	}
+	return nil
+}
+
+func (w *Writer) writePlannedWindow(whole blockInterval, parts []blockInterval, bytePressure bool) error {
+	if len(whole.chunks) == 0 {
+		return nil
+	}
+	if len(parts) == 0 || w.windowPolicy == archiveWindows || (w.windowPolicy == compactionWindows && !bytePressure) {
+		return w.chooseLayout(whole, parts)
+	}
+	for _, part := range parts {
+		if len(part.chunks) == 0 {
+			continue
+		}
+		if err := w.writePhysicalBlock(part.start, part.duration, part.chunks); err != nil {
+			return err
+		}
 	}
 	return nil
 }

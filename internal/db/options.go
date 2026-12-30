@@ -16,8 +16,7 @@ type Options struct {
 	DatabaseID                        string              // logical database identifier for audit and metrics
 	MemTableSize                      int64               // max memtable size in bytes
 	MemTableCount                     int                 // mutable plus immutable MemTables per study
-	WindowDurationMs                  uint32              // realtime storage-window duration/cap in milliseconds
-	FlushAutoWindowDuration           bool                // adapt physical blocks to signal changes within WindowDurationMs
+	MaxBlockDurationSec               float64             // physical block cap in seconds
 	FlushInterval                     time.Duration       // automatic flush interval (0 = disabled)
 	GCInterval                        time.Duration       // background physical GC interval (0 = disabled)
 	GCGracePeriod                     time.Duration       // delay after tombstone before os.Remove
@@ -32,9 +31,8 @@ type Options struct {
 	CompactL2Columnar                 bool                // enable measured discrete/shuffle archive trials (default false)
 	CompactL2ColumnarBitPlanes        bool                // also try bit-plane shuffle (requires Columnar)
 	CompactL2ColumnarFrameDurationSec float64             // shuffle decode span; defaults to 1s, capped at 2048 samples
-	CompactL2WindowDurationMs         uint32              // L2 physical block duration (0 inherits the input duration)
+	CompactL2WindowDurationMs         uint32              // optional L2 cap override (0 uses the live database cap)
 	CompactionTargetFileSize          int64               // split compacted SSTables near this size
-	SegmentDurationSec                float64             // delta+bitpack window in seconds (default 1s)
 	ColdOffloadLevel                  int                 // offload SSTables at this level+ (0 = disabled)
 	ColdStorage                       ColdStorageOptions
 	AuditLogger                       *audit.Logger
@@ -46,7 +44,7 @@ func DefaultOptions() Options {
 		DataDir:                           "./data",
 		MemTableSize:                      64 * 1024 * 1024,
 		MemTableCount:                     2,
-		WindowDurationMs:                  domain.DefaultWindowDurationMs,
+		MaxBlockDurationSec:               domain.DefaultMaxBlockDurationSec,
 		FlushInterval:                     5 * time.Minute,
 		GCInterval:                        time.Hour,
 		GCGracePeriod:                     24 * time.Hour,
@@ -58,7 +56,6 @@ func DefaultOptions() Options {
 		CompactL2HuffmanFrameDurationSec:  0,
 		CompactL2ModelTrainingDurationSec: 16,
 		CompactionTargetFileSize:          domain.DefaultCompactionTargetFileSize,
-		SegmentDurationSec:                domain.DefaultSegmentDurationSec,
 	}
 }
 
@@ -76,13 +73,10 @@ func applyOptionsDefaults(opts *Options) {
 	if opts.MemTableCount == 0 {
 		opts.MemTableCount = def.MemTableCount
 	}
-	if opts.WindowDurationMs == 0 {
-		opts.WindowDurationMs = def.WindowDurationMs
+	if opts.MaxBlockDurationSec == 0 {
+		opts.MaxBlockDurationSec = def.MaxBlockDurationSec
 	}
 	if opts.CompactionTargetFileSize == 0 {
 		opts.CompactionTargetFileSize = def.CompactionTargetFileSize
-	}
-	if opts.SegmentDurationSec <= 0 {
-		opts.SegmentDurationSec = def.SegmentDurationSec
 	}
 }

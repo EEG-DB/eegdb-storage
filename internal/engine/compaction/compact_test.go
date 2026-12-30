@@ -307,7 +307,7 @@ func TestCompactArchiveReblocksAndPreservesLatestSamples(t *testing.T) {
 			tableRefWithSequence(second, 1, 3, 6, time.Unix(2, 0), 2),
 		},
 	}
-	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 0, 1, ArchiveOptions{WindowDurationMs: 3000})
+	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 0, ArchiveOptions{WindowDurationMs: 3000})
 	require.NoError(t, err)
 	require.Len(t, result.NewRefs, 1)
 	ref := result.NewRefs[0]
@@ -364,7 +364,7 @@ func compactSharedHuffmanArchive(t *testing.T, values []int16) (*sstable.Reader,
 			tableRefWithSequence(second, 1, uint64(mid), uint64(len(values)), time.Unix(2, 0), 2),
 		},
 	}
-	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 0, 1, ArchiveOptions{
+	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 0, ArchiveOptions{
 		WindowDurationMs: 64_000,
 		SharedHuffman:    true,
 	})
@@ -406,7 +406,7 @@ func TestCompactArchiveIndependentFramesAcrossOutputSplits(t *testing.T) {
 	a := writeInt16Table(t, root, "a.edb", channels, 0, values[:middle])
 	b := writeInt16Table(t, root, "b.edb", channels, uint64(middle), values[middle:])
 	study := &storage.StudyRecord{Study: &domain.Study{StudyID: "shared-splits", Channels: channels}, SSTableFiles: []domain.SSTableRef{tableRefWithSequence(a, 1, 0, uint64(middle), time.Unix(1, 0), 1), tableRefWithSequence(b, 1, uint64(middle), uint64(len(values)), time.Unix(2, 0), 2)}}
-	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 1024, 1, ArchiveOptions{WindowDurationMs: 16000, SharedHuffman: true, HuffmanFrameDurationSec: 1, ModelTrainingDurationSec: 16, Columnar: true, ColumnarFrameDurationSec: 1})
+	result, err := CompactArchive(study, filepath.Join(root, "l2"), eegcodec.BlockCodecSmallest, 1024, ArchiveOptions{WindowDurationMs: 16000, SharedHuffman: true, HuffmanFrameDurationSec: 1, ModelTrainingDurationSec: 16, Columnar: true, ColumnarFrameDurationSec: 1})
 	require.NoError(t, err)
 	require.Greater(t, len(result.NewRefs), 1)
 	next := uint64(0)

@@ -227,15 +227,15 @@ from eegdb_storage import Storage
 with TemporaryDirectory() as path:
     with Storage(path) as db:
         db.set_config("compression", "balanced", persist=True)
-        db.set_config("max_block_duration_ms", 60000, persist=True)
+        db.set_config("max_block_duration_sec", 30, persist=True)
     with Storage(path, options={"compression": "fast"}) as db:
         assert db.get_config("compression") == "fast"
     with Storage(path) as db:
         assert db.get_config("compression") == "balanced"
-        assert db.get_config("max_block_duration_ms") == 60000
+        assert db.get_config("max_block_duration_sec") == 30
 ```
 
-Engine defaults are `lz4` and 1,000 ms. The example caps block duration at 60,000 ms. A separate option, `flush_interval`, controls scheduled flushing. Changing compression settings leaves existing files intact.
+The engine defaults to `lz4` with a 60-second block cap. Delta+BitPack selects segment boundaries independently for each channel. A separate option, `flush_interval`, controls scheduled flushing. Changing compression settings leaves existing files intact.
 
 [Precedence and resets](docs/en/manage/configuration.md) · [Options and units](docs/en/reference/config-options.md)
 

@@ -19,22 +19,24 @@ var writerLogger = logging.L("sstable.writer")
 
 // Writer writes SSTable files
 type Writer struct {
-	localCuts                     map[uint16][]uint64
-	path                          string
-	file                          *os.File
-	header                        FileHeader
-	channels                      []domain.ChannelDef
-	blockEntries                  []BlockIndexEntry
-	channelEntries                []ChannelIndexEntry
-	channelSlots                  map[uint16]int
-	channelRuns                   [][]domain.IndexRange
-	blockCount                    int
-	canIndexBlockTime             bool
-	currentOffset                 int64
-	blockCodec                    eegcodec.BlockCodec
-	lossyCodec                    eegcodec.LossyCodec
-	lossyParams                   eegcodec.LossyParams
-	segmentDurationSec            float64
+	windowPolicy      windowPolicy
+	previousEndUS     uint64
+	localCuts         map[uint16][]uint64
+	path              string
+	file              *os.File
+	header            FileHeader
+	channels          []domain.ChannelDef
+	blockEntries      []BlockIndexEntry
+	channelEntries    []ChannelIndexEntry
+	channelSlots      map[uint16]int
+	channelRuns       [][]domain.IndexRange
+	blockCount        int
+	canIndexBlockTime bool
+	currentOffset     int64
+	blockCodec        eegcodec.BlockCodec
+	lossyCodec        eegcodec.LossyCodec
+	lossyParams       eegcodec.LossyParams
+
 	adaptiveSelector              *eegcodec.AdaptiveSelector
 	bundleHistory                 map[bundleHistoryKey]bundleObservation
 	chunkAdaptiveSelectors        map[uint16]*lockedAdaptiveSelector
@@ -70,14 +72,6 @@ func NewWriterWithCodecAndLossy(path string, windowDurationMs uint32, codec eegc
 
 // NewWriterWithCodecLossyParams creates a writer with explicit lossy parameters (e.g. UVPrecision).
 func NewWriterWithCodecLossyParams(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, lossy eegcodec.LossyCodec, params eegcodec.LossyParams) (*Writer, error) {
-	return NewWriterWithCodecLossyParamsAndSegmentDuration(path, windowDurationMs, codec, lossy, params, domain.DefaultSegmentDurationSec)
-}
-
-func NewWriterWithCodecLossyParamsAndSegmentDuration(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, lossy eegcodec.LossyCodec, params eegcodec.LossyParams, segmentDurationSec float64) (*Writer, error) {
-	return newWriter(path, windowDurationMs, codec, lossy, params, segmentDurationSec)
-}
-
-func newWriter(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, lossy eegcodec.LossyCodec, params eegcodec.LossyParams, segmentDurationSec float64) (*Writer, error) {
 	writerLogger.Debug("creating sstable writer", "path", path)
 	file, err := os.Create(path)
 	if err != nil {
@@ -88,12 +82,9 @@ func newWriter(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, 
 	if params == (eegcodec.LossyParams{}) {
 		params = eegcodec.DefaultLossyParams()
 	}
-	if segmentDurationSec <= 0 {
-		segmentDurationSec = domain.DefaultSegmentDurationSec
-	}
 	var selector *eegcodec.AdaptiveSelector
 	if eegcodec.IsAdaptiveBlockCodec(codec) {
-		selector = eegcodec.NewAdaptiveSelector(segmentDurationSec, codec)
+		selector = eegcodec.NewAdaptiveSelector(codec)
 	}
 	w := &Writer{
 		canIndexBlockTime:       true,
@@ -104,7 +95,6 @@ func newWriter(path string, windowDurationMs uint32, codec eegcodec.BlockCodec, 
 		blockCodec:              codec,
 		lossyCodec:              lossy,
 		lossyParams:             params,
-		segmentDurationSec:      segmentDurationSec,
 		adaptiveSelector:        selector,
 		chunkAdaptiveSelectors:  make(map[uint16]*lockedAdaptiveSelector),
 		sharedHuffmanModels:     make(map[uint16]sharedHuffmanModelEntry),
@@ -148,7 +138,7 @@ func (w *Writer) WriteChannelDirectory(channels []domain.ChannelDef) error {
 		w.channelEntries[i].ChannelID = channel.ChannelID
 		if w.adaptiveSelector != nil {
 			w.chunkAdaptiveSelectors[channel.ChannelID] = &lockedAdaptiveSelector{
-				selector: eegcodec.NewAdaptiveSelector(w.segmentDurationSec, w.blockCodec),
+				selector: eegcodec.NewAdaptiveSelector(w.blockCodec),
 			}
 		}
 		directory = append(directory, SerializeChannelDef(channel)...)
@@ -187,7 +177,7 @@ func (w *Writer) writePhysicalBlock(start int64, duration uint32, chunks []domai
 	if err != nil {
 		return err
 	}
-	if err = w.appendBlock(start, chunks, data); err != nil {
+	if err = w.appendBlock(start, duration, chunks, data); err != nil {
 		w.bundleHistory = prior
 	}
 	return err
@@ -219,7 +209,7 @@ func (w *Writer) encodeBlock(windowStartOffsetUS int64, duration uint32, chunks 
 	return block, nil
 }
 
-func (w *Writer) appendBlock(windowStartOffsetUS int64, chunks []domain.ColumnChunk, block encodedBlock) error {
+func (w *Writer) appendBlock(windowStartOffsetUS int64, duration uint32, chunks []domain.ColumnChunk, block encodedBlock) error {
 	if err := w.queueModelBlock(block); err != nil {
 		return err
 	}
@@ -241,8 +231,13 @@ func (w *Writer) appendBlock(windowStartOffsetUS int64, chunks []domain.ColumnCh
 	}
 	ordinal := timeOffset / unit
 	if w.canIndexBlockTime && (windowStartOffsetUS < 0 || timeOffset%unit != 0 || ordinal > uint64(^uint32(0)) ||
-		(w.blockCount > 0 && ordinal < uint64(w.blockEntries[w.blockCount-1].Reserved))) {
+		(w.blockCount > 0 && (ordinal < uint64(w.blockEntries[w.blockCount-1].Reserved) || timeOffset < w.previousEndUS))) {
 		w.canIndexBlockTime = false
+	}
+	if w.header.Flags&domain.FileFlagDynamicWindows != 0 {
+		// Reader can use the next start as an upper bound only for disjoint blocks.
+		windowUS = uint64(duration) * 1000
+		w.previousEndUS = timeOffset + windowUS
 	}
 	for _, chunk := range chunks {
 		n := uint64(domain.ColumnChunkCount(chunk))
@@ -314,7 +309,7 @@ func (w *Writer) encodeChunkWithOffer(chunk domain.ColumnChunk, windowStartOffse
 		selector = channelSelector.selector
 	}
 	compressed, algo, numSamples, _, profile, err := encodeChunkPayloadAdaptive(
-		chunk, codec, definition.SampleRate, w.segmentDurationSec, definition.Unit, w.lossyCodec, w.lossyParams, selector, uint64(chunk.ChannelID), definition.ScaleFactor, definition.Offset,
+		chunk, codec, definition.SampleRate, definition.Unit, w.lossyCodec, w.lossyParams, selector, uint64(chunk.ChannelID), definition.ScaleFactor, definition.Offset,
 	)
 	if err != nil {
 		return nil, nil, eegcodec.AdaptiveProfile{}, err

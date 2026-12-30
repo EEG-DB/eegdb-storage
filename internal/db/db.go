@@ -69,6 +69,9 @@ func openDatabase(opts Options, config *embeddedConfig) (result *Database, err e
 	defer logging.StartTimer(dbLog, "open", "data_dir", opts.DataDir)()
 
 	applyOptionsDefaults(&opts)
+	if err := ValidateBlockDuration(opts.MaxBlockDurationSec); err != nil {
+		return nil, err
+	}
 	opts.DataDir, err = filepath.Abs(opts.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve data directory: %w", err)
@@ -147,12 +150,12 @@ func openDatabase(opts Options, config *embeddedConfig) (result *Database, err e
 			wal,
 			sstableDir,
 			opts.MemTableSize,
-			opts.WindowDurationMs,
+			opts.blockMillis(),
 			opts.FlushBlockCodec,
 			eegcodec.LossyCodecNone,
 			eegcodec.DefaultLossyParams(),
 			opts.MemTableCount,
-		).WithSegmentDuration(opts.SegmentDurationSec).WithAutoWindowDuration(opts.FlushAutoWindowDuration),
+		),
 		logger:       dbLog,
 		opened:       true,
 		sstableFiles: sstable.FileStore{},
@@ -213,7 +216,6 @@ func openDatabase(opts Options, config *embeddedConfig) (result *Database, err e
 
 		compactL2WindowDurationMs: opts.CompactL2WindowDurationMs,
 		compactionTargetFileSize:  opts.CompactionTargetFileSize,
-		segmentDurationSec:        opts.SegmentDurationSec,
 		flushMemTable:             db.FlushMemTable,
 		deleteStudy:               db.DeleteStudy,
 		maybeOffload:              db.maybeOffloadSSTable,
@@ -265,7 +267,7 @@ func openDatabase(opts Options, config *embeddedConfig) (result *Database, err e
 	db.logger.Debug("database config",
 		"memtable_size", opts.MemTableSize,
 		"memtable_count", opts.MemTableCount,
-		"window_duration_ms", opts.WindowDurationMs,
+		"max_block_duration_sec", opts.MaxBlockDurationSec,
 		"flush_interval", opts.FlushInterval)
 	return db, nil
 }

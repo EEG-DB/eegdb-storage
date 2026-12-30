@@ -138,7 +138,7 @@ func TestMaintenancePublishesSplitCompactionOutputs(t *testing.T) {
 	opts.DataDir = t.TempDir()
 	opts.FlushInterval = 0
 	opts.GCInterval = 0
-	opts.WindowDurationMs = 1000
+	opts.MaxBlockDurationSec = 1
 	opts.CompactionTargetFileSize = 1
 	db, err := Open(opts)
 	require.NoError(t, err)

@@ -28,7 +28,7 @@ func TestArchiveTrainingCollectsAcrossShortWindowsAndStopsAtGap(t *testing.T) {
 		return windows, starts
 	}
 	for _, gap := range []bool{false, true} {
-		o := newOutputSet("test", t.TempDir(), 2, channels, 1000, eegcodec.BlockCodecSmallest, 0, 1, 1)
+		o := newOutputSet("test", t.TempDir(), 2, channels, 1000, eegcodec.BlockCodecSmallest, 0, 1)
 		o.huffmanFrameSec = 1
 		o.modelTrainingSec = 8
 		o.huffmanModels = map[uint16]*eegcodec.SharedHuffmanModel{}

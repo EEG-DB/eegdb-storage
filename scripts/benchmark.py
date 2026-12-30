@@ -85,8 +85,8 @@ def main() -> int:
     parser.add_argument("--benchtime", default="200ms" if LAYER == "codec" else "1x")
     parser.add_argument("--cpu", type=int, default=1, help="Go GOMAXPROCS during measurements")
     parser.add_argument("--filter", default="^BenchmarkCodec" if LAYER == "codec" else "^BenchmarkStorage")
-    parser.add_argument("--flush-window", choices=("1s", "10s", "30s", "auto"), default="1s",
-                        help="write/read/compaction storage window, auto capped at 30s")
+    parser.add_argument("--flush-window", choices=("1s", "10s", "30s", "60s", "auto"), default="auto",
+                        help="write/read/compaction storage window cap, auto uses the engine default (60s)")
     parser.add_argument("--timeout", default="30m")
     args = parser.parse_args()
     if args.count < 1 or args.cpu < 1:

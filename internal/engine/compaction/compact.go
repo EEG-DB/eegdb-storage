@@ -47,32 +47,28 @@ type ArchiveOptions struct {
 // CompactStudyL0Files compacts L0 and splits outputs after targetFileSize bytes.
 // A non-positive target writes a single output file.
 func CompactStudyL0Files(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64) (Result, error) {
-	return CompactStudyL0FilesWithSegmentDuration(study, outDir, blockCodec, targetFileSize, domain.DefaultSegmentDurationSec)
+	return CompactL0(study, outDir, blockCodec, targetFileSize, 0)
 }
 
-func CompactStudyL0FilesWithSegmentDuration(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64) (Result, error) {
-	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, ArchiveOptions{}, 0, 1)
+func CompactL0(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, window uint32) (Result, error) {
+	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, ArchiveOptions{WindowDurationMs: window}, 0, 1)
 }
 
 // CompactStudyL1Files compacts L1 and splits outputs after targetFileSize bytes.
 func CompactStudyL1Files(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64) (Result, error) {
-	return CompactStudyL1FilesWithSegmentDuration(study, outDir, blockCodec, targetFileSize, domain.DefaultSegmentDurationSec)
-}
-
-func CompactStudyL1FilesWithSegmentDuration(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64) (Result, error) {
-	return CompactArchive(study, outDir, blockCodec, targetFileSize, segmentDurationSec, ArchiveOptions{})
+	return CompactArchive(study, outDir, blockCodec, targetFileSize, ArchiveOptions{})
 }
 
 // CompactArchive supports a different physical block duration for L2. A zero
 // duration inherits the input duration.
-func CompactArchive(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, options ArchiveOptions) (Result, error) {
-	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, segmentDurationSec, options, 1, 2)
+func CompactArchive(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, options ArchiveOptions) (Result, error) {
+	return compactStudyLevel(study, outDir, blockCodec, targetFileSize, options, 1, 2)
 }
 
 // ArchiveSingle rewrites a single active L0 or L1 file with the L2 policy.
 // The normal merge path keeps its two-input minimum. A larger or equal set
 // of finalized output files is discarded before publication or cold upload.
-func ArchiveSingle(ctx context.Context, study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, options ArchiveOptions) (Result, error) {
+func ArchiveSingle(ctx context.Context, study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, options ArchiveOptions) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -80,10 +76,10 @@ func ArchiveSingle(ctx context.Context, study *storage.StudyRecord, outDir strin
 	if len(src) != 1 || src[0].Tombstone || (src[0].Level != 0 && src[0].Level != 1) {
 		return Result{}, nil
 	}
-	return compactInputs(ctx, study, src, outDir, blockCodec, targetFileSize, segmentDurationSec, options, 2)
+	return compactInputs(ctx, study, src, outDir, blockCodec, targetFileSize, options, 2)
 }
 
-func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, archive ArchiveOptions, srcLevel, dstLevel int) (Result, error) {
+func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, archive ArchiveOptions, srcLevel, dstLevel int) (Result, error) {
 	var src []domain.SSTableRef
 	for _, ref := range study.SSTableFiles {
 		if ref.Tombstone || ref.Level != srcLevel {
@@ -105,10 +101,10 @@ func compactStudyLevel(study *storage.StudyRecord, outDir string, blockCodec eeg
 	if len(src) > maxCompactionInputs {
 		src = src[:maxCompactionInputs]
 	}
-	return compactInputs(context.Background(), study, src, outDir, blockCodec, targetFileSize, segmentDurationSec, archive, dstLevel)
+	return compactInputs(context.Background(), study, src, outDir, blockCodec, targetFileSize, archive, dstLevel)
 }
 
-func compactInputs(ctx context.Context, study *storage.StudyRecord, src []domain.SSTableRef, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, segmentDurationSec float64, archive ArchiveOptions, dstLevel int) (Result, error) {
+func compactInputs(ctx context.Context, study *storage.StudyRecord, src []domain.SSTableRef, outDir string, blockCodec eegcodec.BlockCodec, targetFileSize int64, archive ArchiveOptions, dstLevel int) (Result, error) {
 	var maxWriteSequence uint64
 	for _, ref := range src {
 		if ref.MaxWriteSequence > maxWriteSequence {
@@ -176,13 +172,7 @@ func compactInputs(ctx context.Context, study *storage.StudyRecord, src []domain
 	if !hasCoverage {
 		return Result{}, nil
 	}
-	outputs := newOutputSet(study.StudyID, outDir, dstLevel, channels, windowDurationMs, blockCodec, targetFileSize, maxWriteSequence, segmentDurationSec)
-	for _, f := range files {
-		if f.reader.Header().Flags&domain.FileFlagDynamicWindows != 0 {
-			outputs.dynamic = true
-			break
-		}
-	}
+	outputs := newOutputSet(study.StudyID, outDir, dstLevel, channels, windowDurationMs, blockCodec, targetFileSize, maxWriteSequence)
 	if archive.SharedHuffman {
 		if !eegcodec.IsAdaptiveBlockCodec(blockCodec) {
 			return Result{}, fmt.Errorf("shared Huffman archive requires an adaptive codec")
@@ -359,30 +349,29 @@ func compactionTimeRange(files []openFile, channels []domain.ChannelDef) (uint64
 }
 
 type outputSet struct {
-	dynamic            bool
-	studyID, outDir    string
-	dstLevel           int
-	channels           []domain.ChannelDef
-	windowDurationMs   uint32
-	blockCodec         eegcodec.BlockCodec
-	targetFileSize     int64
-	maxSequence        uint64
-	segmentDurationSec float64
-	modelTrainingSec   float64
-	columnarFrameSec   float64
-	columnarBitPlanes  bool
-	huffmanFrameSec    float64
-	huffmanModels      map[uint16]*eegcodec.SharedHuffmanModel
-	stamp              int64
-	part               int
-	writer             *sstable.Writer
-	paths              []string
-	refs               []domain.SSTableRef
-	failed             bool
+	studyID, outDir  string
+	dstLevel         int
+	channels         []domain.ChannelDef
+	windowDurationMs uint32
+	blockCodec       eegcodec.BlockCodec
+	targetFileSize   int64
+	maxSequence      uint64
+
+	modelTrainingSec  float64
+	columnarFrameSec  float64
+	columnarBitPlanes bool
+	huffmanFrameSec   float64
+	huffmanModels     map[uint16]*eegcodec.SharedHuffmanModel
+	stamp             int64
+	part              int
+	writer            *sstable.Writer
+	paths             []string
+	refs              []domain.SSTableRef
+	failed            bool
 }
 
-func newOutputSet(studyID, outDir string, dstLevel int, channels []domain.ChannelDef, windowDurationMs uint32, blockCodec eegcodec.BlockCodec, targetFileSize int64, maxSequence uint64, segmentDurationSec float64) *outputSet {
-	return &outputSet{studyID: studyID, outDir: outDir, dstLevel: dstLevel, channels: channels, windowDurationMs: windowDurationMs, blockCodec: blockCodec, targetFileSize: targetFileSize, maxSequence: maxSequence, segmentDurationSec: segmentDurationSec, stamp: time.Now().UnixNano()}
+func newOutputSet(studyID, outDir string, dstLevel int, channels []domain.ChannelDef, windowDurationMs uint32, blockCodec eegcodec.BlockCodec, targetFileSize int64, maxSequence uint64) *outputSet {
+	return &outputSet{studyID: studyID, outDir: outDir, dstLevel: dstLevel, channels: channels, windowDurationMs: windowDurationMs, blockCodec: blockCodec, targetFileSize: targetFileSize, maxSequence: maxSequence, stamp: time.Now().UnixNano()}
 }
 
 func (o *outputSet) trainHuffmanModels(chunks []domain.ColumnChunk) error {
@@ -424,11 +413,13 @@ func (o *outputSet) trainHuffmanModels(chunks []domain.ColumnChunk) error {
 
 func (o *outputSet) open() error {
 	path := filepath.Join(o.outDir, fmt.Sprintf("%s_L%d_%d_p%04d%s", o.studyID, o.dstLevel, o.stamp, o.part, domain.SSTableFileExt))
-	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(path, o.windowDurationMs, o.blockCodec, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams(), o.segmentDurationSec)
+	writer, err := sstable.NewWriterWithCodecLossyParams(path, o.windowDurationMs, o.blockCodec, eegcodec.LossyCodecNone, eegcodec.DefaultLossyParams())
 	if err != nil {
 		return err
 	}
-	if o.dynamic {
+	if o.dstLevel == 1 {
+		writer.EnableCompactionWindows()
+	} else {
 		writer.EnableDynamicWindows()
 	}
 	o.paths = append(o.paths, path)

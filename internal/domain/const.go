@@ -49,8 +49,8 @@ const (
 
 // Block duration defaults
 const (
-	DefaultWindowDurationMs               = 1000 // realtime flush: 1-second storage window
-	DefaultSegmentDurationSec             = 1.0  // delta+bitpack window (seconds of signal per segment)
+	DefaultMaxBlockDurationSec            = 60.0
+	DefaultWindowDurationMs               = DefaultMaxBlockDurationSec * 1000
 	DefaultCompactionTargetFileSize int64 = 256 * 1024 * 1024
 	MaxChannels                           = 64
 )

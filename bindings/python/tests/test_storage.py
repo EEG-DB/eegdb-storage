@@ -50,23 +50,26 @@ class StorageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as path:
             with Storage(path) as db:
                 defaults = db.get_config()
+                self.assertNotIn("max_segment_duration_sec", defaults)
+                with self.assertRaises(StorageError):
+                    db.set_config("max_segment_duration_sec", 4)
                 db.set_config("compression", "zstd", persist=True)
-                db.set_config("max_block_duration_ms", 8000, persist=True)
+                db.set_config("max_block_duration_sec", 8, persist=True)
                 db.set_config("compression", "fast")
                 self.assertEqual(db.get_config("compression"), "fast")
                 with self.assertRaises(StorageError):
-                    db.set_config("max_block_duration_ms", -1, persist=True)
+                    db.set_config("max_block_duration_sec", -1, persist=True)
                 with self.assertRaises(StorageError):
                     db.set_config("memtable_size", 32)
             with Storage(path, options={"compression": "smallest"}) as db:
                 self.assertEqual(db.get_config("compression"), "smallest")
-                self.assertEqual(db.get_config("max_block_duration_ms"), 8000)
+                self.assertEqual(db.get_config("max_block_duration_sec"), 8)
             with Storage(path, options={"memtable_size": 8000000}) as db:
                 self.assertEqual(db.get_config("memtable_size"), 8000000)
                 self.assertEqual(db.get_config("compression"), "zstd")
-                self.assertEqual(db.get_config("max_block_duration_ms"), 8000)
+                self.assertEqual(db.get_config("max_block_duration_sec"), 8)
                 db.reset_config("compression", persist=True)
-                db.reset_config("max_block_duration_ms", persist=True)
+                db.reset_config("max_block_duration_sec", persist=True)
             with Storage(path) as db:
                 self.assertEqual(db.get_config(), defaults)
             with self.assertRaises(StorageError):

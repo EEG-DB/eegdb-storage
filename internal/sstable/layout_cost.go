@@ -22,7 +22,6 @@ func (w *Writer) trialEncoder() *Writer {
 		blockCodec:                    w.blockCodec,
 		lossyCodec:                    w.lossyCodec,
 		lossyParams:                   w.lossyParams,
-		segmentDurationSec:            w.segmentDurationSec,
 		columnarFrameDurationSec:      w.columnarFrameDurationSec,
 		columnarBitPlanes:             w.columnarBitPlanes,
 		sharedHuffmanFrameDurationSec: w.sharedHuffmanFrameDurationSec,
@@ -54,7 +53,7 @@ func (w *Writer) chooseLayout(whole blockInterval, parts []blockInterval) error 
 		return err
 	}
 	budget := len(single.data) + BlockIndexEntrySize + w.modelDirectorySize()
-	keepWhole := func() error { return w.appendBlock(whole.start, whole.chunks, single) }
+	keepWhole := func() error { return w.appendBlock(whole.start, whole.duration, whole.chunks, single) }
 	if w.screenSplit(parts, budget) {
 		return keepWhole()
 	}
@@ -88,7 +87,7 @@ func (w *Writer) chooseLayout(whole blockInterval, parts []blockInterval) error 
 	w.sharedHuffmanModelsUsed = trial.sharedHuffmanModelsUsed
 	for i, data := range encoded {
 		if data.data != nil {
-			if err := w.appendBlock(parts[i].start, parts[i].chunks, data); err != nil {
+			if err := w.appendBlock(parts[i].start, parts[i].duration, parts[i].chunks, data); err != nil {
 				return err
 			}
 		}

@@ -15,10 +15,10 @@ with TemporaryDirectory() as path:
     with Storage(path) as db:
         print(db.get_config())
         db.set_config("compression", "balanced", persist=True)
-        db.set_config("max_block_duration_ms", 60000, persist=True)
+        db.set_config("max_block_duration_sec", 30, persist=True)
     with Storage(path, options={"compression": "fast", "flush_interval": "30s"}) as db:
         assert db.get_config("compression") == "fast"
-        assert db.get_config("max_block_duration_ms") == 60000
+        assert db.get_config("max_block_duration_sec") == 30
         db.reset_config("compression")
         assert db.get_config("compression") == "lz4"
     with Storage(path) as db:

@@ -58,7 +58,7 @@ python3 scripts/benchmark.py --edf-dir /data/recordings --output /tmp/storage-im
 
 后台定时 Flush、Compaction、GC 和性能日志在基准中关闭；写入默认使用 1 秒存储窗口，导入使用固定 10 秒窗口。分别比较 fast、balanced、smallest。导入另外比较共享 Huffman 开关；开启不保证最终选中该编码。普通查询在 Flush 后关闭并重开数据库，完整回读预热缓存，因此结果是 **warm-cache 持久化读取**，不是冷盘读取。浮点回读按位校验。
 
-通过 `--flush-window 1s|10s|30s|auto` 比较写入、查询和合并输入。自动模式设置 `FlushAutoWindowDuration=true`、`WindowDurationMs=30000`。30 秒是规划上限。波形变化和预计字节数产生候选边界，实际编码后总字节数更少才切块。写入测试的 `blocks` 和 `distinct-window-ms` 分别统计物理块数和不同块时长的数量，含尾块。窗口仅决定落盘分块，不推迟 Flush。EDF/BDF 导入使用独立参数。
+通过 `--flush-window 1s|10s|30s|60s|auto` 比较写入、查询和合并输入的块时长上限。默认 `auto` 使用引擎的 60 秒上限。所有模式均根据波形变化和预计字节数动态分块。写入测试的 `blocks` 和 `distinct-window-ms` 分别统计物理块数和不同块时长的数量，含尾块。窗口仅决定落盘分块，不推迟 Flush。EDF/BDF 导入使用独立参数。
 
 ```bash
 python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \

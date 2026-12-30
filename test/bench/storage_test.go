@@ -12,15 +12,15 @@ import (
 	"testing"
 
 	"github.com/EEG-DB/eegdb-codec/pkg/codec"
-	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 	"github.com/EEG-DB/eegdb-storage/internal/logging"
 	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 	fixture "github.com/EEG-DB/eegdb-storage/internal/testfixture/edf"
+	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 )
 
 var ctx = context.Background()
 var compactCodec = flag.String("compact-codec", "", "L1 compression policy (defaults to the write codec)")
-var window = flag.String("flush-window", "1s", "storage window for writes and reads: 1s, 10s, 30s, 60s or auto")
+var window = flag.String("flush-window", "auto", "storage window cap for writes and reads: 1s, 10s, 30s, 60s or auto")
 
 type recording struct {
 	name     string
@@ -117,16 +117,15 @@ func options(path string, mode codec.BlockCodec) storage.Options {
 	o.RetentionDays = 0
 	switch *window {
 	case "1s":
-		o.WindowDurationMs = 1000
+		o.MaxBlockDurationSec = 1
 	case "10s":
-		o.WindowDurationMs = 10000
+		o.MaxBlockDurationSec = 10
 	case "30s":
-		o.WindowDurationMs = 30000
+		o.MaxBlockDurationSec = 30
 	case "60s":
-		o.WindowDurationMs = 60000
+		o.MaxBlockDurationSec = 60
 	case "auto":
-		o.WindowDurationMs = 30000
-		o.FlushAutoWindowDuration = true
+		o.MaxBlockDurationSec = storage.DefaultMaxBlockDurationSec
 	default:
 		panic("invalid -flush-window")
 	}

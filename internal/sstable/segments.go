@@ -42,7 +42,7 @@ func (w *Writer) encodeSegments(c domain.ColumnChunk, d domain.ChannelDef, cuts 
 		if len(out)+9 >= limit || hi == n && w.blockCodec == eegcodec.BlockCodecBalanced && w.payloadBudget(part, d.SampleRate) >= limit-len(out)-9 {
 			return nil
 		}
-		data, algo, _, _, err := encodeChunkPayloadWithFloatMapping(part, w.blockCodec, d.SampleRate, w.segmentDurationSec, d.Unit, w.lossyCodec, w.lossyParams, d.ScaleFactor, d.Offset)
+		data, algo, _, _, err := encodeChunkPayloadWithFloatMapping(part, w.blockCodec, d.SampleRate, d.Unit, w.lossyCodec, w.lossyParams, d.ScaleFactor, d.Offset)
 		if err != nil || len(out)+9+len(data) >= limit {
 			return nil
 		}

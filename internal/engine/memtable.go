@@ -434,7 +434,7 @@ func (mt *MemTable) NextIndex(channelID uint16) uint64 {
 
 // Flush writes memtable data to an SSTable file and returns the output path.
 // Data is grouped by fixed-duration storage windows on the Study time axis.
-func (mt *MemTable) Flush(outputPath string, channels []domain.ChannelDef, windowDurationMs uint32, blockCodec eegcodec.BlockCodec, lossyCodec eegcodec.LossyCodec, lossyParams eegcodec.LossyParams, segmentDurationSec float64, dynamic bool) (string, error) {
+func (mt *MemTable) Flush(outputPath string, channels []domain.ChannelDef, windowDurationMs uint32, blockCodec eegcodec.BlockCodec, lossyCodec eegcodec.LossyCodec, lossyParams eegcodec.LossyParams) (string, error) {
 	defer logging.StartTimer(memtableLogger, "flush", "study_id", mt.studyID, "output_path", outputPath)()
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
@@ -445,15 +445,13 @@ func (mt *MemTable) Flush(outputPath string, channels []domain.ChannelDef, windo
 	}
 
 	memtableLogger.Info("flushing memtable", "study_id", mt.studyID, "output_path", outputPath)
-	writer, err := sstable.NewWriterWithCodecLossyParamsAndSegmentDuration(outputPath, windowDurationMs, blockCodec, lossyCodec, lossyParams, segmentDurationSec)
+	writer, err := sstable.NewWriterWithCodecLossyParams(outputPath, windowDurationMs, blockCodec, lossyCodec, lossyParams)
 	if err != nil {
 		memtableLogger.Error("create sstable writer failed", "output_path", outputPath, "err", err)
 		return "", fmt.Errorf("create sstable writer: %w", err)
 	}
 
-	if dynamic {
-		writer.EnableDynamicWindows()
-	}
+	writer.EnableFlushWindows()
 	if err := writer.WriteChannelDirectory(channels); err != nil {
 		writer.Close()
 		memtableLogger.Error("write channel directory failed", "err", err)

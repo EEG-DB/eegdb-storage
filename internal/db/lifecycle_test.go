@@ -49,13 +49,13 @@ func TestOpenReleasesResourcesAfterLateInitializationFailure(t *testing.T) {
 	}
 }
 
-func TestDatabasesMayUseIndependentSegmentDurations(t *testing.T) {
-	first, err := openWithoutFlushOnClose(Options{DataDir: t.TempDir(), SegmentDurationSec: 0.5})
+func TestDatabasesMayUseIndependentBlockDurations(t *testing.T) {
+	first, err := openWithoutFlushOnClose(Options{DataDir: t.TempDir(), MaxBlockDurationSec: 0.5})
 	require.NoError(t, err)
 	defer first.Close()
-	second, err := openWithoutFlushOnClose(Options{DataDir: t.TempDir(), SegmentDurationSec: 2})
+	second, err := openWithoutFlushOnClose(Options{DataDir: t.TempDir(), MaxBlockDurationSec: 2})
 	require.NoError(t, err)
 	defer second.Close()
-	require.Equal(t, 0.5, first.opts.SegmentDurationSec)
-	require.Equal(t, 2.0, second.opts.SegmentDurationSec)
+	require.Equal(t, 0.5, first.opts.MaxBlockDurationSec)
+	require.Equal(t, 2.0, second.opts.MaxBlockDurationSec)
 }

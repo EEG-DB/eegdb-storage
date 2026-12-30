@@ -64,7 +64,7 @@ func (w *Writer) trySharedHuffman(chunk domain.ColumnChunk) ([]byte, wire.Algo, 
 	if count < 1 || count > 1<<20 {
 		return nil, 0, nil
 	}
-	options := eegcodec.SharedHuffmanOptions{FrameSamples: int(frame), SampleRate: rate, SegmentDurationSec: w.segmentDurationSec, BlockCodec: w.blockCodec}
+	options := eegcodec.SharedHuffmanOptions{FrameSamples: int(frame), SampleRate: rate, BlockCodec: w.blockCodec}
 	if entry, ok := w.sharedHuffmanModels[chunk.ChannelID]; ok && entry.dataType == chunk.DataType {
 		var payload []byte
 		var err error
@@ -82,9 +82,9 @@ func (w *Writer) trySharedHuffman(chunk domain.ColumnChunk) ([]byte, wire.Algo, 
 	var payload []byte
 	var err error
 	if chunk.DataType == domain.DataTypeADC_RAW_INT16 {
-		payload, _, err = eegcodec.EncodeInt16SamplesPreferred(chunk.Samples, wire.AlgoSharedHuffman, rate, w.sharedHuffmanFrameDurationSec)
+		payload, _, err = eegcodec.EncodeInt16SamplesPreferred(chunk.Samples, wire.AlgoSharedHuffman, rate)
 	} else {
-		payload, _, err = eegcodec.EncodeInt32SamplesPreferred(chunk.Samples24, wire.AlgoSharedHuffman, rate, w.sharedHuffmanFrameDurationSec)
+		payload, _, err = eegcodec.EncodeInt32SamplesPreferred(chunk.Samples24, wire.AlgoSharedHuffman, rate)
 	}
 	if err != nil {
 		return nil, 0, nil

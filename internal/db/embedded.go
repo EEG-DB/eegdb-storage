@@ -37,7 +37,7 @@ func OpenEmbedded(path string, cfg EmbeddedOptions) (*Database, error) {
 }
 
 const compression = "compression"
-const window = "max_block_duration_ms"
+const window = "max_block_duration_sec"
 
 func (c *embeddedConfig) load(store *meta.Store, o *Options) error {
 	for _, key := range []string{compression, window} {
@@ -80,10 +80,12 @@ func applySetting(o *Options, k string, v any) error {
 			o.CompactL2BlockCodec = algo
 		}
 	case window:
-		if err != nil || n < 1 || n > 1<<32-1 {
+		seconds, parseErr := strconv.ParseFloat(raw, 64)
+		if parseErr != nil {
 			return invalid
 		}
-		o.WindowDurationMs = uint32(n)
+		o.MaxBlockDurationSec = seconds
+		return ValidateBlockDuration(seconds)
 	case "memtable_size":
 		if err != nil || n < 1 {
 			return invalid
@@ -113,7 +115,7 @@ func applySetting(o *Options, k string, v any) error {
 func settings(o Options) map[string]any {
 	return map[string]any{
 		compression:              o.FlushBlockCodec.String(),
-		window:                   o.WindowDurationMs,
+		window:                   o.MaxBlockDurationSec,
 		"compact_block_codec":    o.CompactBlockCodec.String(),
 		"compact_l2_block_codec": o.CompactL2BlockCodec.String(),
 		"memtable_size":          o.MemTableSize,
@@ -135,7 +137,7 @@ func (db *Database) EmbeddedSettings() (map[string]any, error) {
 
 func (db *Database) ChangeSetting(key string, value any, persist, reset bool) error {
 	if key != compression && key != window {
-		return fmt.Errorf("only compression and max_block_duration_ms can change after open, got %q", key)
+		return fmt.Errorf("only compression and max_block_duration_sec can change after open, got %q", key)
 	}
 	c := db.config
 	if c == nil {
@@ -160,7 +162,7 @@ func (db *Database) ChangeSetting(key string, value any, persist, reset bool) er
 			return err
 		}
 	}
-	db.memtables.SetFlushPolicy(next.WindowDurationMs, next.FlushBlockCodec)
+	db.memtables.SetFlushPolicy(next.blockMillis(), next.FlushBlockCodec)
 	c.effective = next
 	return nil
 }

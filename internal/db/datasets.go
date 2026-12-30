@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	codec "github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
 	"github.com/EEG-DB/eegdb-storage/internal/meta"
@@ -192,10 +193,12 @@ func frozenStudy(m meta.Member) *domain.StudyMetadata {
 }
 
 func (d *Database) copySignal(ctx context.Context, path string, m meta.Member, want StudyFingerprint) error {
-	w, err := sstable.NewWriter(path, domain.DefaultWindowDurationMs)
+	window, _ := d.memtables.FlushPolicy()
+	w, err := sstable.NewWriterWithCodecLossyParams(path, window, codec.BlockCodecBalanced, codec.LossyCodecNone, codec.DefaultLossyParams())
 	if err != nil {
 		return err
 	}
+	w.EnableDynamicWindows()
 	if err := w.WriteArchiveID(m.SignalSHA); err != nil {
 		return errors.Join(err, w.Close())
 	}

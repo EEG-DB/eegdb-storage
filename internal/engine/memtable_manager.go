@@ -54,25 +54,24 @@ func newMemTableGeneration(studyID string, maxSize int64) *memTableGeneration {
 
 // MemTableManager maintains one mutable table and bounded immutable tables per study.
 type MemTableManager struct {
-	mu                 sync.RWMutex
-	tables             map[string]*studyMemTables
-	studyChannels      map[string][]domain.ChannelDef
-	wal                *WAL
-	flushDir           string
-	maxSize            int64
-	maxTables          int
-	policyMu           sync.Mutex
-	windowDurationMs   uint32
-	autoWindow         bool
-	blockCodec         eegcodec.BlockCodec
-	lossyCodec         eegcodec.LossyCodec
-	lossyParams        eegcodec.LossyParams
-	segmentDurationSec float64
-	flushInterval      time.Duration
-	onFlush            MemTableFlushFunc
-	stopCh             chan struct{}
-	stopOnce           sync.Once
-	wg                 sync.WaitGroup
+	mu               sync.RWMutex
+	tables           map[string]*studyMemTables
+	studyChannels    map[string][]domain.ChannelDef
+	wal              *WAL
+	flushDir         string
+	maxSize          int64
+	maxTables        int
+	policyMu         sync.Mutex
+	windowDurationMs uint32
+	blockCodec       eegcodec.BlockCodec
+	lossyCodec       eegcodec.LossyCodec
+	lossyParams      eegcodec.LossyParams
+
+	flushInterval time.Duration
+	onFlush       MemTableFlushFunc
+	stopCh        chan struct{}
+	stopOnce      sync.Once
+	wg            sync.WaitGroup
 }
 
 // NewMemTableManager creates a manager. maxTables defaults to two: one mutable
@@ -92,31 +91,18 @@ func NewMemTableManager(wal *WAL, flushDir string, maxSize int64, windowDuration
 		maxTables = tableCount[0]
 	}
 	return &MemTableManager{
-		tables:             make(map[string]*studyMemTables),
-		studyChannels:      make(map[string][]domain.ChannelDef),
-		wal:                wal,
-		flushDir:           flushDir,
-		maxSize:            maxSize,
-		maxTables:          maxTables,
-		windowDurationMs:   windowDurationMs,
-		blockCodec:         blockCodec,
-		lossyCodec:         lossyCodec,
-		lossyParams:        lossyParams,
-		segmentDurationSec: domain.DefaultSegmentDurationSec,
-		stopCh:             make(chan struct{}),
+		tables:           make(map[string]*studyMemTables),
+		studyChannels:    make(map[string][]domain.ChannelDef),
+		wal:              wal,
+		flushDir:         flushDir,
+		maxSize:          maxSize,
+		maxTables:        maxTables,
+		windowDurationMs: windowDurationMs,
+		blockCodec:       blockCodec,
+		lossyCodec:       lossyCodec,
+		lossyParams:      lossyParams,
+		stopCh:           make(chan struct{}),
 	}
-}
-
-func (mm *MemTableManager) WithAutoWindowDuration(enabled bool) *MemTableManager {
-	mm.autoWindow = enabled
-	return mm
-}
-
-func (mm *MemTableManager) WithSegmentDuration(seconds float64) *MemTableManager {
-	if seconds > 0 {
-		mm.segmentDurationSec = seconds
-	}
-	return mm
 }
 
 func (mm *MemTableManager) state(studyID string, create bool) *studyMemTables {
@@ -286,10 +272,8 @@ func (mm *MemTableManager) flushGeneration(studyID string, generation *memTableG
 		return "", fmt.Errorf("create flush dir: %w", err)
 	}
 	outputPath := filepath.Join(mm.flushDir, fmt.Sprintf("%s_%d%s", studyID, time.Now().UnixNano(), domain.SSTableFileExt))
-	mm.policyMu.Lock()
-	window, blockCodec := mm.windowDurationMs, mm.blockCodec
-	mm.policyMu.Unlock()
-	if _, err := generation.table.Flush(outputPath, channels, window, blockCodec, mm.lossyCodec, mm.lossyParams, mm.segmentDurationSec, mm.autoWindow); err != nil {
+	window, blockCodec := mm.FlushPolicy()
+	if _, err := generation.table.Flush(outputPath, channels, window, blockCodec, mm.lossyCodec, mm.lossyParams); err != nil {
 		return "", err
 	}
 	if onFlush != nil {
@@ -621,4 +605,11 @@ func (mm *MemTableManager) SetFlushPolicy(window uint32, codec eegcodec.BlockCod
 	mm.policyMu.Lock()
 	defer mm.policyMu.Unlock()
 	mm.windowDurationMs, mm.blockCodec = window, codec
+}
+
+// FlushPolicy snapshots the block cap and codec for an entire flush or compaction.
+func (mm *MemTableManager) FlushPolicy() (uint32, eegcodec.BlockCodec) {
+	mm.policyMu.Lock()
+	defer mm.policyMu.Unlock()
+	return mm.windowDurationMs, mm.blockCodec
 }

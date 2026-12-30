@@ -9,7 +9,7 @@ The table lists all embedded options. To set, verify or remove an override, see 
 | Key | Engine default | Type and range | When to set |
 | --- | --- | --- | --- |
 | [compression](#compression) | `lz4` | Codec name | Open or live, can persist |
-| [max_block_duration_ms](#max_block_duration_ms) | `1000` | Integer, 1–4294967295 ms | Open or live, can persist |
+| [max_block_duration_sec](#max_block_duration_sec) | `60` | 0.001–4294967.295 seconds, millisecond precision | Open or live, can persist |
 | `compact_block_codec` | `zstd` | L0 → L1 codec | Open |
 | `compact_l2_block_codec` | `smallest` | L1 → L2 codec | Open |
 | `memtable_size` | `67108864` | Bytes per table, 1 to 2⁶³−1 | Open |
@@ -21,11 +21,13 @@ The table lists all embedded options. To set, verify or remove an override, see 
 
 Choose a lossless policy for flushing memory tables. All three codec keys accept `lz4`, `zstd`, `fast`, `balanced`, `smallest`, `flac` and `wavpack`. Compaction uses separate policies per output level. Compare size, CPU time and read speed on identical input.
 
-### max_block_duration_ms
+### max_block_duration_sec
 
-Cap the time covered by a flushed block. At 256 Hz, aligned continuous blocks of 1, 10 and 60 seconds correspond to 256, 2,560 and 15,360 samples. Early flushes or gaps can reduce this. Longer blocks may reduce index overhead but increase decoding for short reads. This setting does not change application batch sizes, WAL sync frequency or query window length.
+Caps the duration of a physical SSTable block. L0 flushes split on signal changes and estimated bytes. L1 compaction limits short-read costs and compares actual encoded sizes for signal-only cuts. L2 archives compare whole and split layouts including index overhead. Larger blocks can reduce index overhead but increase checksum and decoding work on short reads. This setting leaves application batches, WAL sync and flush intervals unchanged.
 
-Both live options take effect when a flush next samples its policy, including buffered data. Existing files remain intact. Studio starts its creation form at `balanced` and `60000`. Users can change both. Compatible databases without stored settings inherit engine defaults.
+Delta+BitPack chooses boundaries within each continuous channel chunk based on delta widths, framing and padding. Stable signals can use the entire chunk as one segment. Other codecs use their own frame structures.
+
+Live block cap changes apply when the next flush or compaction samples its policy. Changing a setting leaves existing files intact. Studio creates databases with `balanced` and a 60-second block cap by default.
 
 ### memtable_size / memtable_count
 

@@ -133,7 +133,7 @@ func TestSharedHuffmanStorageINT24Decode(t *testing.T) {
 	for i := range values {
 		values[i] = int32(i%31*399 - 100000)
 	}
-	payload, algo, err := eegcodec.EncodeInt32SamplesPreferred(values, wire.AlgoSharedHuffman, 128, 1)
+	payload, algo, err := eegcodec.EncodeInt32SamplesPreferred(values, wire.AlgoSharedHuffman, 128)
 	require.NoError(t, err)
 	chunk, err := decodeChunkPayload(ChunkHeader{DataType: domain.DataTypeADC_RAW_INT24, CompressAlgo: uint8(algo), NumSamples: uint32(len(values))}, payload, 127, 259)
 	require.NoError(t, err)

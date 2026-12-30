@@ -1,6 +1,10 @@
 package blockseg
 
-import "math"
+import (
+	"math"
+
+	"github.com/EEG-DB/eegdb-storage/internal/domain"
+)
 
 const microsPerSecond = 1_000_000
 
@@ -36,7 +40,7 @@ func TimeSpansFromRange(start uint64, total int, windowDurationMs uint32, sample
 		return nil
 	}
 	if windowDurationMs == 0 {
-		windowDurationMs = 1000
+		windowDurationMs = domain.DefaultWindowDurationMs
 	}
 	windowUS := uint64(windowDurationMs) * 1000
 	end := start + uint64(total)

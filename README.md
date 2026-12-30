@@ -227,15 +227,15 @@ from eegdb_storage import Storage
 with TemporaryDirectory() as path:
     with Storage(path) as db:
         db.set_config("compression", "balanced", persist=True)
-        db.set_config("max_block_duration_ms", 60000, persist=True)
+        db.set_config("max_block_duration_sec", 30, persist=True)
     with Storage(path, options={"compression": "fast"}) as db:
         assert db.get_config("compression") == "fast"
     with Storage(path) as db:
         assert db.get_config("compression") == "balanced"
-        assert db.get_config("max_block_duration_ms") == 60000
+        assert db.get_config("max_block_duration_sec") == 30
 ```
 
-引擎默认使用 `lz4` 和 1,000 毫秒。示例中的 60,000 毫秒限制单个块的时长，刷盘间隔由 `flush_interval` 单独控制。修改压缩参数不会重写已有文件。
+引擎默认使用 `lz4`，块时长上限为 60 秒。Delta+BitPack 根据各通道信号自动选择段长。刷盘间隔由 `flush_interval` 单独控制。修改压缩参数不会重写已有文件。
 
 [配置优先级与重置](docs/zh-CN/manage/configuration.md) · [全部参数与单位](docs/zh-CN/reference/config-options.md)
 

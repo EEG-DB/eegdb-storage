@@ -79,8 +79,7 @@ const (
 	CompressAdaptivePCM             = domain.CompressAdaptivePCM
 	CompressLPCRice                 = domain.CompressLPCRice
 	CompressSharedHuffman           = domain.CompressSharedHuffman
-	DefaultWindowDurationMs         = domain.DefaultWindowDurationMs
-	DefaultSegmentDurationSec       = domain.DefaultSegmentDurationSec
+	DefaultMaxBlockDurationSec      = domain.DefaultMaxBlockDurationSec
 	DefaultCompactionTargetFileSize = domain.DefaultCompactionTargetFileSize
 	EEGDBVersion                    = domain.EEGDBVersion
 	QualityTypeEyeBlink             = domain.QualityTypeEyeBlink
@@ -391,4 +390,9 @@ func (s *Store) SetConfig(key string, value any, persist bool) error {
 // ResetConfig restores the engine default and optionally deletes the saved setting.
 func (s *Store) ResetConfig(key string, persist bool) error {
 	return useErr(s, func(core *db.Database) error { return core.ChangeSetting(key, nil, persist, true) })
+}
+
+// ValidateBlockDuration validates the public block cap in seconds.
+func ValidateBlockDuration(blockSec float64) error {
+	return db.ValidateBlockDuration(blockSec)
 }

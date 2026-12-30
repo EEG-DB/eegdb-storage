@@ -54,7 +54,7 @@ The output directory must be new. Errors, unequal round trips and no matching me
 
 Background scheduled flush, compaction, GC and performance logging are disabled. Writes default to one-second storage windows; imports use fixed ten-second windows. Policies are fast, balanced and smallest. Imports also compare shared Huffman enabled/disabled; enabling it does not guarantee selection. Queries flush, close and reopen the database, then validate full reads to warm caches: these are **warm-cache persisted reads**, not cold-disk reads. Float round trips are checked bitwise.
 
-Use `--flush-window 1s|10s|30s|auto` for writes, reads and compaction inputs. Auto sets `FlushAutoWindowDuration=true` and `WindowDurationMs=30000`. Signal changes and estimated bytes propose cuts below the 30-second cap. Only a smaller encoded layout is accepted. Write benchmarks report the physical block count (`blocks`) and the number of distinct durations (`distinct-window-ms`), including partial tails. This changes physical blocks without delaying flushes. Import windows are independent.
+Use `--flush-window 1s|10s|30s|60s|auto` to set the cap for writes, reads and compaction inputs. The default `auto` uses the 60-second engine cap. All modes split dynamically based on signal changes and estimated bytes. Write benchmarks report the physical block count (`blocks`) and the number of distinct durations (`distinct-window-ms`), including partial tails. This changes physical blocks without delaying flushes. Import windows are independent.
 
 ```bash
 python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \

@@ -41,7 +41,6 @@ type Maintenance struct {
 	compactL2ColumnarFrameDurationSec float64
 	compactL2WindowDurationMs         uint32
 	compactionTargetFileSize          int64
-	segmentDurationSec                float64
 	flushMemTable                     func(context.Context, string) error
 	deleteStudy                       func(context.Context, string) error
 	maybeOffload                      func(context.Context, string, *domain.SSTableRef) error
