@@ -12,6 +12,6 @@ Readers capture memory generations before resolving active files, then merge ove
 
 ## Queries and integrity checks
 
-Ordinary queries, including frozen windows and individual file reads, skip EDB CRCs and still check formats, indexes, offsets and lengths. Supported Rice and Columnar streams use lazy partition indexes to decode overlapping partitions. Each reader budgets about 2 MiB for indexes. A batch uses up to four workers for independent channels.
+Ordinary queries, including frozen windows and individual file reads, skip EDB CRCs and still check formats, indexes, offsets and lengths. File lookup uses sorted sample starts and prefix maxima of exclusive ends. The range cache holds up to 4,096 active references per study and 16,384 per database. Larger studies fall back to linear filtering. Legacy mixed-rate files with unknown aggregate bounds remain candidates. DeltaBitPack, LPC-Rice, Predictive Rice and Ranked Columnar streams use lazy partition indexes to decode overlapping partitions. Each reader budgets about 2 MiB for indexes. A batch uses up to four workers for independent channels.
 
 Decodable corruption can silently change results. Run `CheckIntegrity(ctx, false)` or `check_integrity(quick=False)` periodically and inspect the report. Full checks cover blocks and chunks in active files and frozen archives. Quick checks skip the block scan. Compaction and freezing verify input files. Backup and restore retain integrity checks. WAL, transport frame and native codec checks remain in place.

@@ -28,7 +28,16 @@ type memTableGeneration struct {
 	err            error
 }
 
+type pendingCommit struct {
+	writes  []domain.ChannelWrite
+	samples int
+	done    chan struct{}
+	err     error
+}
+
 type studyMemTables struct {
+	queueMu    sync.Mutex
+	pending    *pendingCommit
 	mu         sync.Mutex
 	cond       *sync.Cond
 	active     *memTableGeneration
@@ -372,8 +381,50 @@ func (mm *MemTableManager) WriteContinuousBatch(studyID string, channelID uint16
 // channels covered by its WAL high-water mark have been inserted.
 func (mm *MemTableManager) WriteChannels(studyID string, writes []domain.ChannelWrite) error {
 	state := mm.state(studyID, true)
+	if state.mu.TryLock() {
+		defer state.mu.Unlock()
+		return mm.commitChannelsLocked(state, studyID, writes)
+	}
+	// Only combine writers already waiting for the same generation lock.
+	// Never wait for more callers, or retain caller-owned slices after return.
+	var group *pendingCommit
+	if mm.wal != nil && len(writes) <= 256 {
+		limit := int(min(mm.maxSize/8, int64(batchLimit)))
+		n := 0
+		for _, w := range writes {
+			n += w.Samples.Count()
+		}
+		if n > 0 && n <= limit {
+			state.queueMu.Lock()
+			prior := state.pending
+			if prior != nil && prior.samples+n <= limit && len(prior.writes)+len(writes) <= 256 {
+				prior.writes = append(prior.writes, writes...)
+				prior.samples += n
+				state.queueMu.Unlock()
+				<-prior.done
+				return prior.err
+			}
+			group = &pendingCommit{writes: writes[:len(writes):len(writes)], samples: n, done: make(chan struct{})}
+			state.pending = group
+			state.queueMu.Unlock()
+		}
+	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
+	if group == nil {
+		return mm.commitChannelsLocked(state, studyID, writes)
+	}
+	state.queueMu.Lock()
+	if state.pending == group {
+		state.pending = nil
+	}
+	state.queueMu.Unlock()
+	group.err = mm.commitChannelsLocked(state, studyID, group.writes)
+	close(group.done)
+	return group.err
+}
+
+func (mm *MemTableManager) commitChannelsLocked(state *studyMemTables, studyID string, writes []domain.ChannelWrite) error {
 	if err := mm.waitForWritableLocked(state); err != nil {
 		return err
 	}
@@ -385,11 +436,11 @@ func (mm *MemTableManager) WriteChannels(studyID string, writes []domain.Channel
 			return fmt.Errorf("wal write typed batch: %w", err)
 		}
 	}
+	if err := state.active.table.writeChannels(writes); err != nil {
+		return err
+	}
 	for _, ch := range writes {
 		channelID, startIndex := ch.ChannelID, ch.StartIndex
-		if err := state.active.table.WriteTypedContinuous(channelID, startIndex, ch.Samples.DataType, ch.Samples.Values()); err != nil {
-			return err
-		}
 		if next := startIndex + uint64(ch.Samples.Count()); next > state.nextIndex[channelID] {
 			state.nextIndex[channelID] = next
 		}

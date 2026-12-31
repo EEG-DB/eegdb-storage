@@ -39,6 +39,7 @@ type Writer struct {
 	lossyParams       eegcodec.LossyParams
 
 	adaptiveSelector              *eegcodec.AdaptiveSelector
+	competition                   bundleCompetition
 	bundleHistory                 map[bundleHistoryKey]bundleObservation
 	chunkAdaptiveSelectors        map[uint16]*lockedAdaptiveSelector
 	columnarFrameDurationSec      float64
@@ -174,12 +175,14 @@ func (w *Writer) WriteBlock(windowStartOffsetUS int64, chunks []domain.ColumnChu
 
 func (w *Writer) writePhysicalBlock(start int64, duration uint32, chunks []domain.ColumnChunk) error {
 	prior := w.bundleHistory
+	prevCompetition := w.competition
 	data, err := w.encodeBlock(start, duration, chunks)
 	if err != nil {
 		return err
 	}
 	if err = w.appendBlock(start, duration, chunks, data); err != nil {
 		w.bundleHistory = prior
+		w.competition = prevCompetition
 	}
 	return err
 }

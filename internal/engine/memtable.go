@@ -139,6 +139,10 @@ func (mt *MemTable) WriteTypedContinuous(channelID uint16, startIndex uint64, da
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
 
+	return mt.writeTypedLocked(channelID, startIndex, dataType, data)
+}
+
+func (mt *MemTable) writeTypedLocked(channelID uint16, startIndex uint64, dataType uint8, data any) error {
 	tb, ok := mt.typed[channelID]
 	if !ok {
 		tb = NewTypedBatchSkipList()
@@ -546,4 +550,16 @@ func (mt *MemTable) Clear() {
 	mt.maxIndex = 0
 	mt.hasData = false
 	// Note: nextIndex is preserved across flushes to maintain continuity
+}
+
+// The manager pins the generation while we install the entire WAL batch.
+func (mt *MemTable) writeChannels(writes []domain.ChannelWrite) error {
+	mt.mu.Lock()
+	defer mt.mu.Unlock()
+	for _, ch := range writes {
+		if err := mt.writeTypedLocked(ch.ChannelID, ch.StartIndex, ch.Samples.DataType, ch.Samples.Values()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

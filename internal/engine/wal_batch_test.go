@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/EEG-DB/eegdb-codec/pkg/codec"
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -171,4 +173,57 @@ func TestChannelWindowReplay(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, writes, got)
+}
+
+func TestQueuedChannelsShareCommit(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		dir := t.TempDir()
+		w, err := NewWAL(dir)
+		require.NoError(t, err)
+		if fail {
+			require.NoError(t, w.Write("a", 0, 0, 1))
+			require.NoError(t, w.files["a"].file.Close())
+		}
+		mm := NewMemTableManager(w, dir, 1<<20, 1000, codec.BlockCodecBalanced, codec.LossyCodecNone, codec.DefaultLossyParams())
+		state := mm.state("a", true)
+		state.mu.Lock()
+		results := make(chan error, 8)
+		for i := range cap(results) {
+			go func() {
+				_, err := mm.WriteContinuousBatch("a", uint16(i), 0, domain.DataTypeADC_RAW_INT16, []int16{int16(i + 1)})
+				results <- err
+			}()
+		}
+		assert.Eventually(t, func() bool {
+			state.queueMu.Lock()
+			defer state.queueMu.Unlock()
+			return state.pending != nil && len(state.pending.writes) == cap(results)
+		}, 3*time.Second, time.Millisecond)
+		state.mu.Unlock()
+		for range cap(results) {
+			if fail {
+				require.Error(t, <-results)
+			} else {
+				require.NoError(t, <-results)
+			}
+		}
+		if fail {
+			require.Zero(t, state.active.maxWALSequence)
+			require.Empty(t, state.active.table.SnapshotChannelChunks(0))
+			_ = w.Close()
+			continue
+		}
+		require.Equal(t, uint64(cap(results)), state.active.maxWALSequence)
+		require.NoError(t, w.Close())
+		reopened, err := NewWAL(dir)
+		require.NoError(t, err)
+		records, err := reopened.Recover("a")
+		require.NoError(t, err)
+		require.Len(t, records, cap(results))
+		for i, r := range records {
+			require.Equal(t, uint64(i+1), r.Sequence)
+			require.Equal(t, int16(r.ChannelID+1), r.Value)
+		}
+		require.NoError(t, reopened.Close())
+	}
 }

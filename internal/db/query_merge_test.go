@@ -138,3 +138,31 @@ func TestQueryChannelsByIndexMixedClocksAndGenerations(t *testing.T) {
 	_, err = d.QueryChannelsByIndex(ctx, "study", ranges)
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+type countingWindowSource struct{ calls int }
+
+func (s *countingWindowSource) GetStudyMetadata(_ context.Context, id string) (*domain.StudyMetadata, error) {
+	s.calls++
+	return &domain.StudyMetadata{StudyID: id, Channels: []domain.ChannelDef{{ChannelID: 1, SampleRate: 512, DataType: domain.DataTypeADC_RAW_INT16}}}, nil
+}
+func (s *countingWindowSource) QueryChannelsByIndex(context.Context, string, map[uint16]domain.IndexRange) (map[uint16]domain.SampleBatch, error) {
+	return map[uint16]domain.SampleBatch{1: {DataType: domain.DataTypeADC_RAW_INT16, Int16: []int16{1}}}, nil
+}
+
+func TestWindowMetadataReuse(t *testing.T) {
+	src := new(countingWindowSource)
+	lo, hi := uint64(0), uint64(1)
+	w := SignalWindow{StudyID: "test", Channels: []uint16{1}, IndexStart: &lo, IndexEnd: &hi}
+	svc := NewMultiSignalQueryService(src, src)
+	for range 2 {
+		got, err := QueryWindows(t.Context(), src, svc, []SignalWindow{w, w, w}, 3, 3)
+		assert.NoError(t, err)
+		assert.Len(t, got, 3)
+	}
+	assert.Equal(t, 2, src.calls)
+	other := new(countingWindowSource)
+	_, err := QueryWindows(t.Context(), other, svc, []SignalWindow{w}, 1, 1)
+	assert.NoError(t, err)
+	assert.Equal(t, 3, src.calls)
+	assert.Equal(t, 1, other.calls)
+}

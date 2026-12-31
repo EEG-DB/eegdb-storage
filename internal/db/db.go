@@ -177,6 +177,7 @@ func openDatabase(opts Options, config *embeddedConfig) (result *Database, err e
 			return chunks
 		},
 		loadSSTableRefs:   db.store.SignalReadRefs,
+		loadRangeRefs:     db.store.SignalRangeRefs,
 		openSSTableReader: db.openSSTableReader,
 	}
 	db.runtime = &Runtime{
@@ -234,6 +235,10 @@ func openDatabase(opts Options, config *embeddedConfig) (result *Database, err e
 	}
 	if err := db.initColdStorage(opts.ColdStorage); err != nil {
 		return nil, fmt.Errorf("cold storage: %w", err)
+	}
+
+	if opts.CompactionInterval > 0 {
+		db.background.queue.ready = make(chan string, 256)
 	}
 
 	// When a MemTable flush writes a new SSTable file, Database must attach that file

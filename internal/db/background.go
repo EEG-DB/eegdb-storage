@@ -18,6 +18,7 @@ func (w *workerLifecycle) stopAndWait() {
 }
 
 type backgroundWorkers struct {
+	queue      compactQueue
 	gc         workerLifecycle
 	compaction workerLifecycle
 }

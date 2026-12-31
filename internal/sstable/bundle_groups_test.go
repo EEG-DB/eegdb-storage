@@ -176,3 +176,18 @@ func TestUnrelatedMontageSkipsBundleTrials(t *testing.T) {
 	require.Empty(t, groups)
 	require.Zero(t, allocs)
 }
+
+func TestArchiveLayoutChargesUnbundledStreams(t *testing.T) {
+	w := new(Writer)
+	chunks := make([]domain.ColumnChunk, 3)
+	separate := make([]encodedChunkResult, 3)
+	for i, size := range []int{100, 100, 30} {
+		separate[i] = encodedChunkResult{header: make([]byte, ChunkHeaderSize), data: make([]byte, size)}
+	}
+	broad, strict := newBundleLayout(), newBundleLayout()
+	broad.add([]int{0, 1, 2}, eegcodec.BundleEncoding{Payload: make([]byte, 130)})
+	strict.add([]int{0, 1}, eegcodec.BundleEncoding{Payload: make([]byte, 100)})
+	require.Less(t, w.layoutBytes(strict, chunks, separate), w.layoutBytes(broad, chunks, separate))
+	separate[2].data = make([]byte, 100)
+	require.Greater(t, w.layoutBytes(strict, chunks, separate), w.layoutBytes(broad, chunks, separate))
+}

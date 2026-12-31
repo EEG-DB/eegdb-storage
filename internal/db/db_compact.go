@@ -12,9 +12,26 @@ func (db *Database) startBackgroundCompaction(interval time.Duration) {
 		defer db.background.compaction.wg.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
+		if ids, err := db.store.L0Candidates(context.Background()); err != nil {
+			db.logger.Warn("list pending L0 studies", "err", err)
+		} else {
+			for _, id := range ids {
+				db.background.queue.offer(id)
+			}
+		}
 
 		for {
 			select {
+			case id := <-db.background.queue.ready:
+				db.background.queue.queued.Delete(id)
+				select {
+				case <-db.background.compaction.stop:
+					return
+				default:
+				}
+				if err := db.drainL0(id); err != nil {
+					db.logger.Warn("background L0 merge failed", "study_id", id, "err", err)
+				}
 			case <-ticker.C:
 				if err := db.maintenance.RunCompactionAll(context.Background()); err != nil {
 					db.logger.Warn("background compaction failed", "err", err)

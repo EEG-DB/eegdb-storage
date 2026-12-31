@@ -78,6 +78,11 @@ func (s *multiSignalQueryService) QuerySignals(ctx context.Context, request Mult
 			return MultiSignalQueryResult{}, err
 		}
 	}
+	return s.queryResolved(ctx, request, defs, end)
+}
+
+// queryResolved consumes validated channel definitions and a resolved end index.
+func (s *multiSignalQueryService) queryResolved(ctx context.Context, request MultiSignalQuery, defs map[uint16]domain.ChannelDef, end uint64) (MultiSignalQueryResult, error) {
 	result := MultiSignalQueryResult{
 		StudyID: request.StudyID, StartIndex: request.StartIndex, EndIndex: end,
 		Channels: make([]query.ChannelResult, 0, len(request.ChannelIDs)),

@@ -10,6 +10,7 @@ func (s *Store) RelocateFiles(ctx context.Context, relocate func(string) (string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.signalRefs = nil
+	s.writeSchemas = nil
 	return s.db.Update(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, "SELECT file_path FROM study_sstable_files UNION SELECT file_path FROM pending_gc")
 		if err != nil {

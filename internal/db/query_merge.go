@@ -18,6 +18,7 @@ type channelChunkReader interface {
 type signalReadEngine struct {
 	sstableReadMu     *sync.RWMutex
 	snapshotMemory    func(studyID string, channelID uint16, lo, hi uint64) []domain.ColumnChunk
+	loadRangeRefs     func(context.Context, string, uint64, uint64) ([]domain.SSTableRef, bool, error)
 	loadSSTableRefs   func(context.Context, string) ([]domain.SSTableRef, bool, error)
 	openSSTableReader func(context.Context, domain.SSTableRef) (channelChunkReader, error)
 }
@@ -50,7 +51,14 @@ func (r *signalReadEngine) collectChunks(ctx context.Context, studyID string, ch
 			memoryChunks = append(memoryChunks, r.snapshotMemory(studyID, id, ranges[id].Start, ranges[id].End)...)
 		}
 	}
-	refs, mixedRates, err := r.loadSSTableRefs(ctx, studyID)
+	var refs []domain.SSTableRef
+	var mixedRates bool
+	var err error
+	if r.loadRangeRefs != nil {
+		refs, mixedRates, err = r.loadRangeRefs(ctx, studyID, startIndex, endIndex)
+	} else {
+		refs, mixedRates, err = r.loadSSTableRefs(ctx, studyID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +108,7 @@ func (r *signalReadEngine) queryMergedInt16(ctx context.Context, studyID string,
 	if err != nil {
 		return nil, err
 	}
-	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples }), nil
+	return takeValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int16 { return c.Samples }), nil
 }
 
 func (r *signalReadEngine) queryMergedInt24(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int32, error) {
@@ -108,7 +116,7 @@ func (r *signalReadEngine) queryMergedInt24(ctx context.Context, studyID string,
 	if err != nil {
 		return nil, err
 	}
-	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int32 { return c.Samples24 }), nil
+	return takeValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int32 { return c.Samples24 }), nil
 }
 
 func (r *signalReadEngine) queryMergedFloat32(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]float32, error) {
@@ -116,7 +124,7 @@ func (r *signalReadEngine) queryMergedFloat32(ctx context.Context, studyID strin
 	if err != nil {
 		return nil, err
 	}
-	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float32 { return c.Float32 }), nil
+	return takeValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float32 { return c.Float32 }), nil
 }
 
 func (r *signalReadEngine) queryMergedFloat64(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]float64, error) {
@@ -124,7 +132,7 @@ func (r *signalReadEngine) queryMergedFloat64(ctx context.Context, studyID strin
 	if err != nil {
 		return nil, err
 	}
-	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float64 { return c.Float64 }), nil
+	return takeValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []float64 { return c.Float64 }), nil
 }
 
 func (r *signalReadEngine) queryMergedInt64(ctx context.Context, studyID string, channelID uint16, startIndex, endIndex uint64) ([]int64, error) {
@@ -132,7 +140,7 @@ func (r *signalReadEngine) queryMergedInt64(ctx context.Context, studyID string,
 	if err != nil {
 		return nil, err
 	}
-	return query.MergeChunkValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 }), nil
+	return takeValues(chunks, startIndex, endIndex, func(c domain.ColumnChunk) []int64 { return c.Int64 }), nil
 }
 
 func readBatch(reader channelChunkReader, ranges map[uint16]domain.IndexRange) ([]domain.ColumnChunk, error) {
@@ -189,15 +197,15 @@ func mergeBatches(ctx context.Context, chunks []domain.ColumnChunk, ranges map[u
 		v := domain.SampleBatch{DataType: group[0].DataType}
 		switch v.DataType {
 		case domain.DataTypeADC_RAW_INT16:
-			v.Int16, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int16 { return c.Samples })
+			v.Int16, v.Spans = takeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int16 { return c.Samples })
 		case domain.DataTypeADC_RAW_INT24:
-			v.Int24, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int32 { return c.Samples24 })
+			v.Int24, v.Spans = takeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int32 { return c.Samples24 })
 		case domain.DataTypeFLOAT32:
-			v.Float32, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []float32 { return c.Float32 })
+			v.Float32, v.Spans = takeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []float32 { return c.Float32 })
 		case domain.DataTypeFLOAT64:
-			v.Float64, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []float64 { return c.Float64 })
+			v.Float64, v.Spans = takeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []float64 { return c.Float64 })
 		case domain.DataTypeINT64:
-			v.Int64, v.Spans = query.MergeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int64 { return c.Int64 })
+			v.Int64, v.Spans = takeIndexed(group, span.Start, span.End, func(c domain.ColumnChunk) []int64 { return c.Int64 })
 		default:
 			return nil, fmt.Errorf("channel %d: unsupported data type %d", id, v.DataType)
 		}
@@ -206,4 +214,32 @@ func mergeBatches(ctx context.Context, chunks []domain.ColumnChunk, ranges map[u
 		}
 	}
 	return out, nil
+}
+
+// Only use this path for owned decoder output and private MemTable snapshots.
+// Keep the general merge helpers copy-preserving for borrowed inputs.
+func takeSingle[T any](chunks []domain.ColumnChunk, lo, hi uint64, values func(domain.ColumnChunk) []T) []T {
+	if len(chunks) != 1 || chunks[0].StartIndex < lo || chunks[0].StartIndex >= hi {
+		return nil
+	}
+	v := values(chunks[0])
+	if uint64(len(v)) > hi-chunks[0].StartIndex {
+		return nil
+	}
+	return v[:len(v):len(v)]
+}
+
+func takeValues[T any](chunks []domain.ColumnChunk, lo, hi uint64, values func(domain.ColumnChunk) []T) []T {
+	if v := takeSingle(chunks, lo, hi, values); len(v) > 0 {
+		return v
+	}
+	return query.MergeChunkValues(chunks, lo, hi, values)
+}
+
+func takeIndexed[T any](chunks []domain.ColumnChunk, lo, hi uint64, values func(domain.ColumnChunk) []T) ([]T, []domain.IndexRange) {
+	if v := takeSingle(chunks, lo, hi, values); len(v) > 0 {
+		start := chunks[0].StartIndex
+		return v, []domain.IndexRange{{Start: start, End: start + uint64(len(v))}}
+	}
+	return query.MergeIndexed(chunks, lo, hi, values)
 }

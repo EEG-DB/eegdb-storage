@@ -105,3 +105,11 @@ func decodeRanges(tasks []rangeTask, out []domain.ColumnChunk) error {
 	}
 	return nil
 }
+
+func indexablePCM(algo uint8) bool {
+	switch algo {
+	case domain.CompressColumnar, domain.CompressPredictiveRice, domain.CompressLPCRice, domain.CompressDeltaBitPack:
+		return true
+	}
+	return false
+}

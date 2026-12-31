@@ -27,7 +27,11 @@ func (w *Writer) trialEncoder() *Writer {
 		sharedHuffmanFrameDurationSec: w.sharedHuffmanFrameDurationSec,
 		sharedHuffmanModels:           w.sharedHuffmanModels,
 		sharedHuffmanModelsUsed:       maps.Clone(w.sharedHuffmanModelsUsed),
+		competition:                   w.competition,
 		bundleHistory:                 w.bundleHistory, // assembleBlockData builds a new map for each block.
+	}
+	if w.competition.strict != nil {
+		trial.competition.strict = w.competition.strict.Clone()
 	}
 	if w.adaptiveSelector != nil {
 		trial.adaptiveSelector = w.adaptiveSelector.Clone()
@@ -84,6 +88,7 @@ func (w *Writer) chooseLayout(whole blockInterval, parts []blockInterval) error 
 	w.adaptiveSelector = trial.adaptiveSelector
 	w.chunkAdaptiveSelectors = trial.chunkAdaptiveSelectors
 	w.bundleHistory = trial.bundleHistory
+	w.competition = trial.competition
 	w.sharedHuffmanModelsUsed = trial.sharedHuffmanModelsUsed
 	for i, data := range encoded {
 		if data.data != nil {

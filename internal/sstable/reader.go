@@ -620,7 +620,7 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 				sampleEnd = int(queryEnd - chunkAbsStart)
 			}
 
-			if (sampleStart > 0 || sampleEnd < int(ch.NumSamples)) && (ch.CompressAlgo == domain.CompressColumnar || ch.CompressAlgo == domain.CompressPredictiveRice) {
+			if (sampleStart > 0 || sampleEnd < int(ch.NumSamples)) && indexablePCM(ch.CompressAlgo) {
 				idx, err := r.indexes.get(pos, ch, compressed)
 				if err != nil {
 					return nil, err
@@ -628,11 +628,15 @@ func (r *Reader) readBlockChunks(blockOffset uint64, blockSize uint32, single ui
 				if idx != nil {
 					task := rangeTask{len(chunks), idx, sampleStart, sampleEnd}
 					chunks = append(chunks, domain.ColumnChunk{ChannelID: channelID, DataType: ch.DataType, StartIndex: chunkAbsStart + uint64(sampleStart)})
-					if ranges == nil {
+					// Short Delta frames cost less than dispatching a worker.
+					if ranges == nil || (ch.CompressAlgo == domain.CompressDeltaBitPack && sampleEnd-sampleStart <= 1024) {
 						if err := task.decode(&chunks[task.slot]); err != nil {
 							return nil, err
 						}
-						return chunks, nil
+						if ranges == nil {
+							return chunks, nil
+						}
+						continue
 					}
 					tasks = append(tasks, task)
 					continue

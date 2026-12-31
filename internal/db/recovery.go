@@ -51,6 +51,7 @@ func (db *Database) onMemTableFlushed(studyID string, path string, maxWriteSeque
 		dbLog.Error("flush callback: update study failed", "study_id", studyID, "err", err)
 		return err
 	}
+	db.background.queue.offer(studyID)
 	dbLog.Info("flush callback: updated study", "study_id", studyID, "sstable_path", path)
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"reflect"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
 	"github.com/EEG-DB/eegdb-storage/internal/errdefs"
@@ -39,19 +40,30 @@ const MaxWindows = 256
 // separately because they each perform a read and occupy space in the response.
 func QueryWindows(ctx context.Context, studies StudyMetadataReader, signals MultiSignalQueryService,
 	windows []SignalWindow, maxSamples, maxReadSamples int) ([]WindowResult, error) {
-	results, _, err := PlanWindows(ctx, studies, windows, maxSamples, maxReadSamples)
+	definitions := make(map[string]map[uint16]domain.ChannelDef)
+	results, _, err := planWindows(ctx, studies, windows, maxSamples, maxReadSamples, definitions)
 	if err != nil {
 		return nil, err
 	}
+	// Custom services and services backed by a different catalog retain
+	// their own validation and metadata lookup.
+	svc, ok := signals.(*multiSignalQueryService)
+	reuse := ok && reflect.ValueOf(studies).Comparable() && svc.studies == studies
 	for i, window := range windows {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		result, err := signals.QuerySignals(ctx, MultiSignalQuery{
+		request := MultiSignalQuery{
 			StudyID: window.StudyID, ChannelIDs: window.Channels,
 			StartIndex: results[i].StartIndex, EndIndex: results[i].EndIndex,
 			Physical: window.Physical, MaxSamples: maxSamples,
-		})
+		}
+		var result MultiSignalQueryResult
+		if reuse {
+			result, err = svc.queryResolved(ctx, request, definitions[window.StudyID], request.EndIndex)
+		} else {
+			result, err = signals.QuerySignals(ctx, request)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("windows[%d]: %w", i, err)
 		}
@@ -113,13 +125,17 @@ func (w SignalWindow) plan(defs map[uint16]domain.ChannelDef) (WindowResult, int
 // PlanWindows validates the complete batch and charges requested widths,
 // including gaps, before any sample is read.
 func PlanWindows(ctx context.Context, studies StudyMetadataReader, windows []SignalWindow, maxSamples, maxReadSamples int) ([]WindowResult, uint64, error) {
+	return planWindows(ctx, studies, windows, maxSamples, maxReadSamples, make(map[string]map[uint16]domain.ChannelDef))
+}
+
+func planWindows(ctx context.Context, studies StudyMetadataReader, windows []SignalWindow, maxSamples, maxReadSamples int, definitions map[string]map[uint16]domain.ChannelDef) ([]WindowResult, uint64, error) {
 	if len(windows) == 0 {
 		return nil, 0, errdefs.InvalidArgument("windows is required")
 	}
 	if len(windows) > MaxWindows {
 		return nil, 0, fmt.Errorf("%w: at most %d windows per request", errdefs.ErrLimitExceeded, MaxWindows)
 	}
-	definitions := make(map[string]map[uint16]domain.ChannelDef)
+
 	results := make([]WindowResult, len(windows))
 	var output, raw uint64
 	for i, window := range windows {

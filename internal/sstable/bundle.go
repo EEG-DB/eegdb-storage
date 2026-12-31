@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -102,16 +103,14 @@ func (w *Writer) assembleBlockData(windowStartOffsetUS int64, chunks []domain.Co
 
 func (w *Writer) assembleBlockWithOffers(windowStartOffsetUS int64, chunks []domain.ColumnChunk, offers *[]modelOffer) ([]byte, bool, error) {
 	groups := w.planBundleGroups(chunks)
-	var bundles []selectedBundle
-	bundleMembers := make(map[int]bundleMemberRef)
-	addBundle := func(group []int, selected eegcodec.BundleEncoding) {
-		bundleIndex := len(bundles)
-		bundles = append(bundles, selectedBundle{payload: selected.Payload, algo: selected.Algo})
-		for memberIndex, chunkIndex := range group {
-			bundleMembers[chunkIndex] = bundleMemberRef{bundleIndex: bundleIndex, memberIndex: memberIndex}
+	var strict []bundleGroup
+	if w.blockCodec == eegcodec.BlockCodecSmallest && w.adaptiveSelector != nil {
+		strict = w.planGroups(chunks, false)
+		if slices.EqualFunc(strict, groups, func(a, b bundleGroup) bool { return slices.Equal(a.indices, b.indices) }) {
+			strict = nil
 		}
 	}
-
+	layout := newBundleLayout()
 	var nextHistory map[bundleHistoryKey]bundleObservation
 	if w.adaptiveSelector != nil && w.sharedHuffmanFrameDurationSec == 0 && w.columnarFrameDurationSec == 0 && len(groups) > 0 {
 		nextHistory = make(map[bundleHistoryKey]bundleObservation, len(groups))
@@ -119,7 +118,7 @@ func (w *Writer) assembleBlockWithOffers(windowStartOffsetUS int64, chunks []dom
 			group := &groups[i]
 			// An archive candidate can beat a previously dominant bundle.
 			// Measure this block's independent payloads before reusing it.
-			if w.blockCodec == eegcodec.BlockCodecSmallest && group.values16 != nil {
+			if len(strict) > 0 || (w.blockCodec == eegcodec.BlockCodecSmallest && group.values16 != nil) {
 				continue
 			}
 			prior := w.bundleHistory[group.key]
@@ -129,7 +128,7 @@ func (w *Writer) assembleBlockWithOffers(windowStartOffsetUS int64, chunks []dom
 			}
 			result, decided, err := group.tryCached(w.adaptiveSelector, budget)
 			if err == nil && decided && result.Used && result.Algo == prior.algo && group.encodedBytes(result) < budget {
-				addBundle(group.indices, result)
+				layout.add(group.indices, result)
 				group.reused = true
 				prior.unchecked++
 				nextHistory[group.key] = prior
@@ -142,10 +141,10 @@ func (w *Writer) assembleBlockWithOffers(windowStartOffsetUS int64, chunks []dom
 	separate := make([]encodedChunkResult, len(chunks))
 	count := len(chunks)
 	var independent []int
-	if len(bundleMembers) > 0 {
-		independent = make([]int, 0, count-len(bundleMembers))
+	if len(layout.members) > 0 {
+		independent = make([]int, 0, count-len(layout.members))
 		for index := range chunks {
-			if _, bundled := bundleMembers[index]; !bundled {
+			if _, bundled := layout.members[index]; !bundled {
 				independent = append(independent, index)
 			}
 		}
@@ -172,48 +171,41 @@ func (w *Writer) assembleBlockWithOffers(windowStartOffsetUS int64, chunks []dom
 		return nil, false, err
 	}
 
-	for _, group := range groups {
-		if group.reused {
-			continue
+	var competition bundleCompetition
+	var shared groupResults
+	if len(strict) > 0 || (len(w.competition.channels) > 0 && len(layout.members) == 0 && len(groups) > 0) {
+		competition = w.nextCompetition(chunks, separate)
+	}
+	skip := len(strict) > 0 && competition.skip(w.competition)
+	if !skip {
+		if len(strict) > 0 {
+			shared = make(groupResults, len(groups))
 		}
-		if w.adaptiveSelector != nil {
-			group = group.withoutDiscreteMembers(separate)
-			if len(group.indices) < 2 {
-				continue
-			}
-		}
-		budget := 0
-		for _, index := range group.indices {
-			budget += len(separate[index].data)
-			if separate[index].header[3] == domain.CompressSharedHuffmanRef {
-				entry := w.sharedHuffmanModels[chunks[index].ChannelID]
-				if !w.sharedHuffmanModelsUsed[entry.id] {
-					budget += modelEntryBytes + len(entry.data)
-				}
-			}
-		}
-		if budget <= len(group.indices)*eegcodec.BundleChannelDescSize {
-			continue
-		}
-		prior := w.bundleHistory[group.key]
-		audit := group.retryComparison || prior.unchecked > 0
-		selected, err := group.selectWithReference(w, separate, budget, audit)
-		if err != nil {
+		primary := groupTrial{selector: w.adaptiveSelector, history: nextHistory, shared: shared, audit: competition.skipped > 0}
+		if err := w.selectGroups(groups, chunks, separate, layout, primary); err != nil {
 			return nil, false, err
 		}
-		if selected.Used {
-			addBundle(group.indices, selected)
-			if nextHistory != nil && group.key.channelIDs != "" {
-				if group.retryComparison {
-					prior = bundleObservation{}
-				}
-				if observation := prior.confirm(selected.Algo, group.encodedBytes(selected), budget); observation.wins > 0 {
-					nextHistory[group.key] = observation
-				}
+		if len(strict) > 0 {
+			if competition.strict == nil {
+				competition.strict = eegcodec.NewAdaptiveSelector(w.blockCodec)
+			}
+			alt := newBundleLayout()
+			secondary := groupTrial{selector: competition.strict, shared: shared, alternate: true, audit: competition.skipped > 0}
+			if err := w.selectGroups(strict, chunks, separate, alt, secondary); err != nil {
+				return nil, false, err
+			}
+			if w.layoutBytes(alt, chunks, separate) < w.layoutBytes(layout, chunks, separate) {
+				layout = alt
+				nextHistory = nil
 			}
 		}
+		// A common-only plan can break a losing streak, but cannot
+		// establish that two distinct plans have both lost.
+		if len(strict) > 0 || len(layout.members) > 0 {
+			competition.observe(len(layout.members) == 0)
+		}
 	}
-
+	bundles, bundleMembers := layout.bundles, layout.members
 	bitmapBytes := (len(w.channels) + 7) / 8
 	bundleOffsets := make([]uint32, len(bundles))
 	nextBundleOffset := BlockHeaderSize + bitmapBytes
@@ -281,6 +273,7 @@ func (w *Writer) assembleBlockWithOffers(windowStartOffsetUS int64, chunks []dom
 	}
 
 	w.bundleHistory = nextHistory
+	w.competition = competition
 	return body, len(bundles) > 0, nil
 }
 
@@ -382,4 +375,102 @@ func extractBlockBundleAt(blockData []byte, hdr BlockHeader, bundleOffset uint32
 		return nil, fmt.Errorf("bundle: invalid payload span [%d:%d)", bundleOffset, nextBundleOffset)
 	}
 	return blockData[bundleOffset:nextBundleOffset], nil
+}
+
+type bundleLayout struct {
+	bundles []selectedBundle
+	members map[int]bundleMemberRef
+}
+
+func newBundleLayout() *bundleLayout { return &bundleLayout{members: make(map[int]bundleMemberRef)} }
+func (l *bundleLayout) add(group []int, selected eegcodec.BundleEncoding) {
+	idx := len(l.bundles)
+	l.bundles = append(l.bundles, selectedBundle{payload: selected.Payload, algo: selected.Algo})
+	for i, slot := range group {
+		l.members[slot] = bundleMemberRef{bundleIndex: idx, memberIndex: i}
+	}
+}
+
+// Chunk headers and the block bitmap have identical cost in both layouts.
+func (w *Writer) layoutBytes(l *bundleLayout, chunks []domain.ColumnChunk, separate []encodedChunkResult) int {
+	size := len(l.members) * eegcodec.BundleChannelDescSize
+	for _, b := range l.bundles {
+		size += len(b.payload)
+	}
+	counted := make(map[uint32]bool)
+	for i, c := range separate {
+		if _, ok := l.members[i]; ok {
+			continue
+		}
+		size += len(c.data)
+		if c.header[3] == domain.CompressSharedHuffmanRef {
+			entry := w.sharedHuffmanModels[chunks[i].ChannelID]
+			if !w.sharedHuffmanModelsUsed[entry.id] && !counted[entry.id] {
+				size += modelEntryBytes + len(entry.data)
+				counted[entry.id] = true
+			}
+		}
+	}
+	return size
+}
+
+type groupTrial struct {
+	selector         *eegcodec.AdaptiveSelector
+	history          map[bundleHistoryKey]bundleObservation
+	shared           groupResults
+	alternate, audit bool
+}
+
+func (w *Writer) selectGroups(groups []bundleGroup, chunks []domain.ColumnChunk, separate []encodedChunkResult, layout *bundleLayout, trial groupTrial) error {
+	nextHistory := trial.history
+	for _, group := range groups {
+		if group.reused {
+			continue
+		}
+		if w.adaptiveSelector != nil {
+			group = group.withoutDiscreteMembers(separate)
+			if len(group.indices) < 2 {
+				continue
+			}
+		}
+		budget := 0
+		for _, index := range group.indices {
+			budget += len(separate[index].data)
+			if separate[index].header[3] == domain.CompressSharedHuffmanRef {
+				entry := w.sharedHuffmanModels[chunks[index].ChannelID]
+				if !w.sharedHuffmanModelsUsed[entry.id] {
+					budget += modelEntryBytes + len(entry.data)
+				}
+			}
+		}
+		if budget <= len(group.indices)*eegcodec.BundleChannelDescSize {
+			continue
+		}
+		prior := w.bundleHistory[group.key]
+		selected, hit := trial.shared.lookup(group.indices)
+		if !hit {
+			audit := trial.audit || !trial.alternate && (nextHistory == nil || group.retryComparison || prior.unchecked > 0)
+			var err error
+			selected, err = group.selectWithReference(w, trial.selector, separate, budget, audit)
+			if err != nil {
+				return err
+			}
+			if trial.shared != nil && !trial.alternate {
+				trial.shared[group.indices[0]] = groupResult{group.indices, selected}
+			}
+		}
+		if selected.Used {
+			layout.add(group.indices, selected)
+			if nextHistory != nil && group.key.channelIDs != "" {
+				if group.retryComparison {
+					prior = bundleObservation{}
+				}
+				if observation := prior.confirm(selected.Algo, group.encodedBytes(selected), budget); observation.wins > 0 {
+					nextHistory[group.key] = observation
+				}
+			}
+		}
+	}
+
+	return nil
 }

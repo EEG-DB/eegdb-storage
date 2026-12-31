@@ -27,6 +27,7 @@ func (s *Store) PrepareStudyDeletion(ctx context.Context, studyID string, delete
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.signalRefs, studyID)
+	delete(s.writeSchemas, studyID)
 
 	var candidate *DeletionCandidate
 	err := s.db.Update(ctx, func(tx *sql.Tx) error {
@@ -77,6 +78,7 @@ func (s *Store) MarkStudyGCPending(ctx context.Context, studyID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.signalRefs, studyID)
+	delete(s.writeSchemas, studyID)
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE studies SET deletion_state = ?, updated_at = ? WHERE study_id = ? AND deletion_state IN (?, ?)`,
 		DeletionGCPending, time.Now().UTC().Format(time.RFC3339Nano), studyID,

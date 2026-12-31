@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/EEG-DB/eegdb-codec/pkg/codec"
@@ -18,8 +19,8 @@ import (
 	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 )
 
-var shortReads = flag.Bool("flush-short-reads", false, "verify and time warm one-second reads after WriteFlush")
-var traceBlocks = flag.Bool("trace-blocks", false, "log physical block lengths and sizes after WriteFlush")
+var shortReads = flag.Bool("flush-short-reads", false, "verify and time warm one-second reads after WriteFlush or Compaction")
+var traceBlocks = flag.Bool("trace-blocks", false, "log physical block lengths and sizes after WriteFlush or Compaction")
 
 var ctx = context.Background()
 var compactCodec = flag.String("compact-codec", "", "L1 compression policy (defaults to the write codec)")
@@ -431,60 +432,67 @@ func BenchmarkStorageRead(b *testing.B) {
 func BenchmarkStorageCompaction(b *testing.B) {
 	for _, r := range datasets(b) {
 		b.Run(r.name, func(b *testing.B) {
+			b.Run("lz4", func(b *testing.B) { runCompaction(b, r, codec.BlockCodecLZ4) })
 			modes(b, func(b *testing.B, mode codec.BlockCodec) {
-				b.StopTimer()
-				root := b.TempDir()
-				var inputBytes, live, size int64
-				var before, after int
-				b.SetBytes(r.raw)
-				b.ReportAllocs()
-				b.ResetTimer()
-				b.StopTimer()
-				for i := 0; i < b.N; i++ {
-					path := filepath.Join(root, "db")
-					opts := options(path, mode)
-					if *compactCodec != "" {
-						l1, err := codec.ParseBlockCodec(*compactCodec)
-						check(b, err)
-						opts.CompactBlockCodec = l1
-					}
-					d, err := storage.OpenDatabase(opts)
-					check(b, err)
-					s := create(b, d, r)
-					for chunk := 0; chunk < 8; chunk++ {
-						write(b, d, s, r, chunk, 8)
-						check(b, d.FlushMemTable(ctx, s.StudyID))
-					}
-					inputBytes, before = liveSize(b, d, s)
-					if before < 2 {
-						b.Fatal("compaction requires multiple input files")
-					}
-					b.StartTimer()
-					check(b, d.Maintenance().CompactStudy(ctx, s.StudyID))
-					b.StopTimer()
-					live, after = liveSize(b, d, s)
-					rec, e := d.GetStudyRecord(ctx, s.StudyID)
-					check(b, e)
-					for _, ref := range rec.SSTableFiles {
-						if !ref.Tombstone && ref.Level == 0 {
-							b.Fatal("compaction left live L0 files")
-						}
-					}
-					check(b, d.Close())
-					size = directorySize(b, path)
-					d = open(b, path, mode)
-					verify(b, d, s, r)
-					check(b, d.Close())
-					check(b, os.RemoveAll(path))
-				}
-				report(b, r.raw, live, size)
-				b.ReportMetric(float64(inputBytes), "input-edb-B")
-				b.ReportMetric(float64(live)/float64(inputBytes), "output/input")
-				b.ReportMetric(float64(before), "input-files")
-				b.ReportMetric(float64(after), "output-files")
+				runCompaction(b, r, mode)
 			})
 		})
 	}
+}
+func runCompaction(b *testing.B, r recording, mode codec.BlockCodec) {
+	b.StopTimer()
+	root := b.TempDir()
+	var inputBytes, live, size int64
+	var before, after int
+	b.SetBytes(r.raw)
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.StopTimer()
+	for i := 0; i < b.N; i++ {
+		path := filepath.Join(root, "db")
+		opts := options(path, mode)
+		if *compactCodec != "" {
+			l1, err := codec.ParseBlockCodec(*compactCodec)
+			check(b, err)
+			opts.CompactBlockCodec = l1
+		}
+		d, err := storage.OpenDatabase(opts)
+		check(b, err)
+		s := create(b, d, r)
+		for chunk := 0; chunk < 8; chunk++ {
+			write(b, d, s, r, chunk, 8)
+			check(b, d.FlushMemTable(ctx, s.StudyID))
+		}
+		inputBytes, before = liveSize(b, d, s)
+		if before < 2 {
+			b.Fatal("compaction requires multiple input files")
+		}
+		b.StartTimer()
+		check(b, d.Maintenance().CompactStudy(ctx, s.StudyID))
+		b.StopTimer()
+		live, after = liveSize(b, d, s)
+		rec, e := d.GetStudyRecord(ctx, s.StudyID)
+		check(b, e)
+		for _, ref := range rec.SSTableFiles {
+			if !ref.Tombstone && ref.Level == 0 {
+				b.Fatal("compaction left live L0 files")
+			}
+		}
+		check(b, d.Close())
+		size = directorySize(b, path)
+		d = open(b, path, mode)
+		verify(b, d, s, r)
+		if *shortReads && i == b.N-1 {
+			reportShortReads(b, d, s, r)
+		}
+		check(b, d.Close())
+		check(b, os.RemoveAll(path))
+	}
+	report(b, r.raw, live, size)
+	b.ReportMetric(float64(inputBytes), "input-edb-B")
+	b.ReportMetric(float64(live)/float64(inputBytes), "output/input")
+	b.ReportMetric(float64(before), "input-files")
+	b.ReportMetric(float64(after), "output-files")
 }
 
 // Import timing includes source parsing and import metadata. Source creation and
@@ -571,4 +579,59 @@ func reportWindows(b *testing.B, d *storage.Database, s *storage.Study) {
 	}
 	b.ReportMetric(float64(count), "blocks")
 	b.ReportMetric(float64(len(durations)), "distinct-window-ms")
+}
+
+// BenchmarkStorageWindows includes metadata planning and per-window merging.
+func BenchmarkStorageWindows(b *testing.B) {
+	r := datasets(b)[0]
+	d := open(b, b.TempDir(), codec.BlockCodecBalanced)
+	defer d.Close()
+	s := create(b, d, r)
+	write(b, d, s, r, 0, 1)
+	check(b, d.FlushMemTable(ctx, s.StudyID))
+	verify(b, d, s, r)
+	ch := r.channels[0]
+	width := min(r.batches[0].Count(), max(1, int(ch.SampleRate)))
+	var windows []storage.SignalWindow
+	for i := range 16 {
+		lo := uint64(i * width % (r.batches[0].Count() / width * width))
+		hi := lo + uint64(width)
+		windows = append(windows, storage.SignalWindow{StudyID: s.StudyID, Channels: []uint16{ch.ChannelID}, IndexStart: &lo, IndexEnd: &hi})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		got, err := d.ReadWindows(ctx, "", windows, 0, 0)
+		check(b, err)
+		if len(got) != len(windows) || got[len(got)-1].SampleCount != width {
+			b.Fatal("short window read")
+		}
+	}
+}
+
+// BenchmarkConcurrentWrites measures synchronous continuous writes to one study.
+func BenchmarkConcurrentWrites(b *testing.B) {
+	r := datasets(b)[0]
+	d := open(b, b.TempDir(), codec.BlockCodecLZ4)
+	defer d.Close()
+	s := create(b, d, r)
+	v := part(r.batches[0], 0, min(128, r.batches[0].Count()))
+	var next atomic.Uint64
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			end := next.Add(uint64(v.Count()))
+			n, err := d.WriteContinuousBatch(ctx, s.StudyID, r.channels[0].ChannelID, end-uint64(v.Count()), v)
+			if err != nil || n != v.Count() {
+				b.Errorf("write %d samples: %v", n, err)
+				return
+			}
+		}
+	})
+	b.StopTimer()
+	got, err := read(d, s, r, 0, 0, int(next.Load()))
+	check(b, err)
+	if got.Count() != int(next.Load()) {
+		b.Fatal("short read after concurrent writes")
+	}
 }

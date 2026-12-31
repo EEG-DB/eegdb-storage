@@ -152,3 +152,25 @@ func (s *Store) IsSSTableRetired(ctx context.Context, filePath string) (bool, er
 	}
 	return retired != 0, nil
 }
+
+// L0Candidates finds restart work without opening every archived study.
+func (s *Store) L0Candidates(ctx context.Context) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows, err := s.db.QueryContext(ctx, `SELECT f.study_id FROM study_sstable_files f
+ JOIN studies s ON s.study_id=f.study_id WHERE f.level=0 AND f.tombstone=0
+ AND s.deletion_state='active' GROUP BY f.study_id HAVING count(*)>=2 ORDER BY count(*) DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

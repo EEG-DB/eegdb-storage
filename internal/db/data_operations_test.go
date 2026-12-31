@@ -417,3 +417,53 @@ func TestTransferTokenTracksLogicalEdits(t *testing.T) {
 	require.NoError(t, db.Events().AppendEvents(ctx, id, []domain.Event{{Type: "marker", Code: "A"}}))
 	require.NotEqual(t, second, token())
 }
+
+func TestBackgroundL0CatchUp(t *testing.T) {
+	opts := DefaultOptions()
+	opts.DataDir = t.TempDir()
+	opts.FlushInterval = 0
+	opts.CompactionInterval = 0
+	d, err := Open(opts)
+	require.NoError(t, err)
+	ctx := t.Context()
+	s := mustCreateStudy(t, d, &domain.Study{Channels: []domain.ChannelDef{{ChannelID: 0, SampleRate: 256, DataType: domain.DataTypeADC_RAW_INT16}}})
+	var want []int16
+	write := func(d *Database) {
+		i := len(want)
+		want = append(want, int16(i))
+		require.NoError(t, d.WriteSample(ctx, s.StudyID, 0, uint64(i), int16(i)))
+		require.NoError(t, d.FlushMemTable(ctx, s.StudyID))
+	}
+	for range 12 {
+		write(d)
+	}
+	refs, _, err := d.store.SignalReadRefs(ctx, s.StudyID)
+	require.NoError(t, err)
+	require.Equal(t, 12, activeFilesAtLevel(refs, 0))
+	require.NoError(t, d.Close())
+	opts.CompactionInterval = time.Hour
+	d, err = Open(opts)
+	require.NoError(t, err)
+	defer d.Close()
+	check := func(n int) {
+		require.Eventually(t, func() bool {
+			refs, _, err := d.store.SignalReadRefs(ctx, s.StudyID)
+			return err == nil && activeFilesAtLevel(refs, 0) == 0 && activeFilesAtLevel(refs, 1) == n
+		}, 10*time.Second, 10*time.Millisecond)
+		got, err := d.QueryChannelByIndex(ctx, s.StudyID, 0, 0, uint64(len(want)))
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	check(2)
+	for range 4 {
+		write(d)
+	}
+	check(3)
+}
+
+func TestL0MergeThreshold(t *testing.T) {
+	refs := []domain.SSTableRef{{DataSize: 70}, {DataSize: 30}, {Tombstone: true}, {Level: 1}}
+	require.False(t, needsL0Merge(refs, 101))
+	require.True(t, needsL0Merge(refs, 100))
+	require.False(t, needsL0Merge(refs[:1], 5))
+}

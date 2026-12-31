@@ -136,7 +136,7 @@ func (d *Database) windowSource(ctx context.Context, id string) (windowSource, e
 		a.members[m.StudyID] = m
 		a.paths[m.StudyID] = filepath.Join(d.dataDir, "snapshots", m.SignalSHA+".edb")
 	}
-	return a, nil
+	return &a, nil
 }
 func (d *Database) WindowCost(ctx context.Context, snapshot string, windows []SignalWindow) (uint64, error) {
 	src, err := d.windowSource(ctx, snapshot)

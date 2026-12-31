@@ -9,12 +9,16 @@ import (
 )
 
 func (db *Database) validateWriteTarget(ctx context.Context, studyID string, channelID uint16, dataType uint8) error {
-	channel, err := db.store.GetChannelDefinition(ctx, studyID, channelID)
+	schema, err := db.store.WriteSchema(ctx, studyID)
 	if err != nil {
 		return err
 	}
-	if channel.DataType != 0 && dataType != 0 && channel.DataType != dataType {
-		return errdefs.Conflict(fmt.Sprintf("channel %d data type mismatch: study has %d, write has %d", channelID, channel.DataType, dataType))
+	kind, ok := schema.Type(channelID)
+	if !ok {
+		return errdefs.NotFound("channel", fmt.Sprintf("%s/%d", studyID, channelID))
+	}
+	if kind != 0 && dataType != 0 && kind != dataType {
+		return errdefs.Conflict(fmt.Sprintf("channel %d data type mismatch: study has %d, write has %d", channelID, kind, dataType))
 	}
 	return nil
 }
@@ -105,20 +109,17 @@ func (db *Database) WriteChannels(ctx context.Context, studyID string, writes []
 	}
 	db.opMu.RLock()
 	defer db.opMu.RUnlock()
-	manifest, err := db.store.GetSignalManifest(ctx, studyID)
+	schema, err := db.store.WriteSchema(ctx, studyID)
 	if err != nil {
 		return err
 	}
-	types := make(map[uint16]uint8, len(manifest.Channels))
-	for _, ch := range manifest.Channels {
-		types[ch.ChannelID] = ch.DataType
-	}
+	seen := make(map[uint16]bool, len(writes))
 	for _, ch := range writes {
-		kind, ok := types[ch.ChannelID]
-		if !ok {
+		kind, ok := schema.Type(ch.ChannelID)
+		if !ok || seen[ch.ChannelID] {
 			return errdefs.InvalidArgument(fmt.Sprintf("unknown or duplicate channel %d", ch.ChannelID))
 		}
-		delete(types, ch.ChannelID)
+		seen[ch.ChannelID] = true
 		if kind != 0 && kind != ch.Samples.DataType {
 			return errdefs.Conflict(fmt.Sprintf("channel %d data type mismatch", ch.ChannelID))
 		}

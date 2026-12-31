@@ -35,6 +35,6 @@ Enter bytes, for example `134217728` for 128 MiB. The count includes the active 
 
 ### flush_interval / compaction_interval
 
-Use Go duration strings such as `500ms`, `30s` and `5m`. With scheduled flushes off, capacity thresholds, explicit flushes and normal shutdown can still produce files. The compaction interval schedules background consolidation. Reopen to change either interval.
+Use Go duration strings such as `500ms`, `30s` and `5m`. With scheduled flushes off, capacity thresholds, explicit flushes and normal shutdown can still produce files. A zero compaction interval disables automatic merges. With a positive interval, startup and flush publication trigger L0 checks. The database worker merges a study with four or more live L0 files, or at least two whose combined size reaches the target file size. Each pass takes up to eight inputs and requeues remaining eligible work. Periodic scans also handle smaller groups and L1 to L2 promotion. Reopen to change either interval.
 
 [Measure performance](../manage/performance.md) · [Troubleshooting](../manage/troubleshooting.md) · [Validation code](../../../internal/db/embedded.go)

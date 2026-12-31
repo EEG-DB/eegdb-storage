@@ -442,3 +442,27 @@ func TestDBUploadBDFThenQueryInt24(t *testing.T) {
 	require.Len(t, sub, 200)
 	assert.Equal(t, all[:200], sub)
 }
+
+func TestSingleChunkResultOwnership(t *testing.T) {
+	d := openTestDB(t)
+	ctx := t.Context()
+	s := mustCreateStudy(t, d, &domain.Study{Name: "owned", Channels: []domain.ChannelDef{{ChannelID: 0, Label: "C3", SampleRate: 512, DataType: domain.DataTypeADC_RAW_INT16}}})
+	_, err := d.WriteContinuousBatch(ctx, s.StudyID, 0, 3, domain.SampleBatch{DataType: domain.DataTypeADC_RAW_INT16, Int16: []int16{1, 2, 3}})
+	require.NoError(t, err)
+	for _, persisted := range []bool{false, true} {
+		if persisted {
+			require.NoError(t, d.FlushMemTable(ctx, s.StudyID))
+		}
+		for range 2 {
+			v, err := d.QueryChannelByIndex(ctx, s.StudyID, 0, 1, 7)
+			require.NoError(t, err)
+			require.Equal(t, []int16{1, 2, 3}, v)
+			v[0] = 9
+			result, err := d.QueryChannelsByIndex(ctx, s.StudyID, map[uint16]domain.IndexRange{0: {Start: 1, End: 7}})
+			require.NoError(t, err)
+			require.Equal(t, []domain.IndexRange{{Start: 3, End: 6}}, result[0].Spans)
+			require.Equal(t, []int16{1, 2, 3}, result[0].Int16)
+			result[0].Int16[0] = 8
+		}
+	}
+}

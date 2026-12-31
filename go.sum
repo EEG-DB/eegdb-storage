@@ -1,5 +1,5 @@
-github.com/EEG-DB/eegdb-codec v0.1.1-0.20261217134642-8519465763d0 h1:TGua8ZGYDRvHfNwQawwvcpM6V3M33/YoXP+PLrO2rwY=
-github.com/EEG-DB/eegdb-codec v0.1.1-0.20261217134642-8519465763d0/go.mod h1:+AnVgPTgK14qvQeC4kpvtIDLvJK9wBh0zhaFqmp4ubk=
+github.com/EEG-DB/eegdb-codec v0.1.1-0.20261231170248-06d3da70a67e h1:Y4/tslWZ/4Kzg40sbSCmt9qcoWxuqsYssQlkJfH6Y9I=
+github.com/EEG-DB/eegdb-codec v0.1.1-0.20261231170248-06d3da70a67e/go.mod h1:+AnVgPTgK14qvQeC4kpvtIDLvJK9wBh0zhaFqmp4ubk=
 github.com/bwmarrin/snowflake v0.3.0 h1:xm67bEhkKh6ij1790JB83OujPR5CzNe8QuQqAgISZN0=
 github.com/bwmarrin/snowflake v0.3.0/go.mod h1:NdZxfVWX+oR6y2K0o6qAYv6gIOP9rjG0/E9WsDpxqwE=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=

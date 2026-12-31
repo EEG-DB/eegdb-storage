@@ -61,6 +61,9 @@ type bundleGroup struct {
 }
 
 func (w *Writer) planBundleGroups(chunks []domain.ColumnChunk) []bundleGroup {
+	return w.planGroups(chunks, w.blockCodec == eegcodec.BlockCodecSmallest)
+}
+func (w *Writer) planGroups(chunks []domain.ColumnChunk, archive bool) []bundleGroup {
 	if w.lossyCodec != eegcodec.LossyCodecNone || !bundleCodecEnabled(w.blockCodec) {
 		return nil
 	}
@@ -68,7 +71,7 @@ func (w *Writer) planBundleGroups(chunks []domain.ColumnChunk) []bundleGroup {
 	if w.adaptiveSelector != nil {
 		var correlated [][]int
 		for _, indices := range groups {
-			correlated = appendCorrelatedGroups(correlated, chunks, indices, w.blockCodec == eegcodec.BlockCodecSmallest)
+			correlated = appendCorrelatedGroups(correlated, chunks, indices, archive)
 		}
 		groups = correlated
 	}
@@ -293,7 +296,7 @@ func (g bundleGroup) tryCached(selector *eegcodec.AdaptiveSelector, budget int) 
 	return selector.TryCachedBundleInt24(g.ids, g.values24, g.key.rate, budget)
 }
 
-func (g bundleGroup) selectWithReference(w *Writer, separate []encodedChunkResult, budget int, audit bool) (eegcodec.BundleEncoding, error) {
+func (g bundleGroup) selectWithReference(w *Writer, selector *eegcodec.AdaptiveSelector, separate []encodedChunkResult, budget int, audit bool) (eegcodec.BundleEncoding, error) {
 	if w.adaptiveSelector == nil {
 		if g.values16 != nil {
 			return eegcodec.EncodeAdaptiveBundleInt16(g.values16, g.ids, g.key.rate, w.blockCodec, 0, false, budget)
@@ -305,9 +308,9 @@ func (g bundleGroup) selectWithReference(w *Writer, separate []encodedChunkResul
 		profiles[i] = separate[index].profile
 	}
 	if g.values16 != nil {
-		return w.adaptiveSelector.SelectBundleInt16WithProfiles(g.ids, g.values16, profiles, g.key.rate, budget, audit)
+		return selector.SelectBundleInt16WithProfiles(g.ids, g.values16, profiles, g.key.rate, budget, audit)
 	}
-	return w.adaptiveSelector.SelectBundleInt24WithProfiles(g.ids, g.values24, profiles, g.key.rate, budget, audit)
+	return selector.SelectBundleInt24WithProfiles(g.ids, g.values24, profiles, g.key.rate, budget, audit)
 }
 
 // Low-cardinality channels keep their measured scalar coding rather than

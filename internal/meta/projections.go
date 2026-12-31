@@ -54,30 +54,38 @@ func (s *Store) GetStudyMetadata(ctx context.Context, studyID string) (*domain.S
 const (
 	maxSignalStudies       = 128
 	maxSignalFilesPerStudy = 128
+	maxIndexedFiles        = 4096
+	maxCachedFiles         = maxSignalFilesPerStudy * maxSignalStudies
 )
 
 type signalReadEntry struct {
-	refs  []domain.SSTableRef
-	mixed bool
+	intervals []fileInterval
+	refs      []domain.SSTableRef
+	mixed     bool
 }
 
 // SignalReadRefs returns the current files and whether channel indices use
 // different time scales. Range reads need no other channel metadata.
 func (s *Store) SignalReadRefs(ctx context.Context, studyID string) ([]domain.SSTableRef, bool, error) {
+	entry, err := s.signalEntry(ctx, studyID, maxSignalFilesPerStudy)
+	return slices.Clone(entry.refs), entry.mixed, err
+}
+
+func (s *Store) signalEntry(ctx context.Context, studyID string, limit int) (signalReadEntry, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, false, err
+		return signalReadEntry{}, err
 	}
 	s.mu.RLock()
 	entry, hit := s.signalRefs[studyID]
 	s.mu.RUnlock()
 	if hit {
-		return slices.Clone(entry.refs), entry.mixed, nil
+		return entry, nil
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if entry, hit := s.signalRefs[studyID]; hit {
-		return slices.Clone(entry.refs), entry.mixed, nil
+		return entry, nil
 	}
 	var mixed bool
 	err := s.db.QueryRowContext(ctx, `
@@ -85,22 +93,35 @@ func (s *Store) SignalReadRefs(ctx context.Context, studyID string) ([]domain.SS
          FROM study_channels c WHERE c.study_id = s.study_id)
  FROM studies s WHERE s.study_id = ? AND s.deletion_state = 'active'`, studyID).Scan(&mixed)
 	if err != nil {
-		return nil, false, projectionNotFound(err, "study", studyID)
+		return signalReadEntry{}, projectionNotFound(err, "study", studyID)
 	}
 	refs, err := loadSSTableRefs(ctx, s.db, studyID, true)
-	if err == nil && len(refs) <= maxSignalFilesPerStudy {
-		if s.signalRefs == nil {
-			s.signalRefs = make(map[string]signalReadEntry)
-		}
-		if len(s.signalRefs) >= maxSignalStudies {
-			for id := range s.signalRefs {
-				delete(s.signalRefs, id)
-				break
-			}
-		}
-		s.signalRefs[studyID] = signalReadEntry{refs: slices.Clone(refs), mixed: mixed}
+	if err != nil {
+		return signalReadEntry{}, err
 	}
-	return refs, mixed, err
+	entry = signalReadEntry{refs: refs, mixed: mixed}
+	if len(refs) > limit {
+		return entry, nil
+	}
+	entry.intervals = indexFiles(refs, mixed)
+	if s.signalRefs == nil {
+		s.signalRefs = make(map[string]signalReadEntry)
+	}
+	// Let range reads cache long recordings without increasing the total
+	// file-reference budget. Full scans alone do not evict the working set.
+	total := len(refs)
+	for _, prior := range s.signalRefs {
+		total += len(prior.refs)
+	}
+	for id, prior := range s.signalRefs {
+		if len(s.signalRefs) < maxSignalStudies && total <= maxCachedFiles {
+			break
+		}
+		total -= len(prior.refs)
+		delete(s.signalRefs, id)
+	}
+	s.signalRefs[studyID] = entry
+	return entry, nil
 }
 
 // GetSignalManifest loads only channel schema, bounds, and physical storage references.
@@ -290,4 +311,68 @@ func (s *Store) SSTableStats(ctx context.Context) (StorageStats, error) {
 		return StorageStats{}, fmt.Errorf("aggregate sstable stats: %w", err)
 	}
 	return stats, nil
+}
+
+// WriteSchema is immutable after publication. File rotation does not change it.
+type WriteSchema struct{ types map[uint16]uint8 }
+
+func (w WriteSchema) Type(id uint16) (uint8, bool) {
+	kind, ok := w.types[id]
+	return kind, ok
+}
+
+func (s *Store) WriteSchema(ctx context.Context, id string) (WriteSchema, error) {
+	if err := ctx.Err(); err != nil {
+		return WriteSchema{}, err
+	}
+	s.mu.RLock()
+	entry, ok := s.writeSchemas[id]
+	s.mu.RUnlock()
+	if ok {
+		return entry, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.writeSchemas[id]; ok {
+		return entry, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT c.channel_id,c.data_type FROM studies s
+ LEFT JOIN study_channels c ON c.study_id=s.study_id
+ WHERE s.study_id=? AND s.deletion_state='active'`, id)
+	if err != nil {
+		return WriteSchema{}, err
+	}
+	defer rows.Close()
+	var types map[uint16]uint8
+	for rows.Next() {
+		var channel *uint16
+		var kind *uint8
+		if err := rows.Scan(&channel, &kind); err != nil {
+			return WriteSchema{}, err
+		}
+		if types == nil {
+			types = make(map[uint16]uint8)
+		}
+		if channel != nil && kind != nil {
+			types[*channel] = *kind
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return WriteSchema{}, err
+	}
+	if types == nil {
+		return WriteSchema{}, errdefs.NotFound("study", id)
+	}
+	if s.writeSchemas == nil {
+		s.writeSchemas = make(map[string]WriteSchema)
+	}
+	if len(s.writeSchemas) >= maxSignalStudies {
+		for key := range s.writeSchemas {
+			delete(s.writeSchemas, key)
+			break
+		}
+	}
+	entry = WriteSchema{types}
+	s.writeSchemas[id] = entry
+	return entry, nil
 }
