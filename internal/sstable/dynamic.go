@@ -22,9 +22,12 @@ const (
 	compactionWindows
 )
 
-// EnableFlushWindows cuts directly on multi-channel changes and byte pressure.
+// EnableFlushWindows uses measured output sizes for adaptive lossless PCM.
 // L0 never encodes both a whole block and its proposed subdivisions.
 func (w *Writer) EnableFlushWindows() {
+	if flushPlanner == "fixed" {
+		return
+	}
 	w.EnableDynamicWindows()
 	w.windowPolicy = flushWindows
 }
@@ -81,7 +84,11 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 	var span uint64
 	for i, c := range chunks {
 		if c.DataType == domain.DataTypeEVENT {
-			return w.writePhysicalBlock(start, uint32(capMs), chunks)
+			err := w.writePhysicalBlock(start, uint32(capMs), chunks)
+			if err == nil {
+				w.flushHistory = flushHistory{}
+			}
+			return err
 		}
 		rates[i] = w.channelDefinition(c.ChannelID).SampleRate
 		n := domain.ColumnChunkCount(c)
@@ -102,16 +109,6 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 		idx := blockseg.FirstSampleAtOrAfterTime(uint64(start)+ms*1000, rates[i])
 		return int(min(uint64(counts[i]), max(idx, c.StartIndex)-c.StartIndex))
 	}
-	// Each tile begins where the previous one ended, including across caps.
-	positions := make([]int, len(chunks))
-	if start != 0 {
-		for i := range chunks {
-			positions[i] = at(i, 0)
-		}
-	}
-	prev := make([]eegcodec.SignalTile, len(chunks))
-	w.localCuts = make(map[uint16][]uint64)
-	defer func() { w.localCuts = nil }()
 	interval := func(a, b uint64) blockInterval {
 		group := make([]domain.ColumnChunk, 0, len(chunks))
 		for i, c := range chunks {
@@ -125,6 +122,22 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 		}
 		return blockInterval{start: start + int64(a*1000), duration: uint32(b - a), chunks: group}
 	}
+	if span == 0 {
+		return nil
+	}
+	if plan := w.planFlush(start, span, chunks, rates, counts); plan.raw > 0 {
+		return w.writeFlushGroup(plan, chunks, rates, interval)
+	}
+	// Each tile begins where the previous one ended, including across caps.
+	positions := make([]int, len(chunks))
+	if start != 0 {
+		for i := range chunks {
+			positions[i] = at(i, 0)
+		}
+	}
+	prev := make([]eegcodec.SignalTile, len(chunks))
+	w.localCuts = make(map[uint16][]uint64)
+	defer func() { w.localCuts = nil }()
 	var parts []blockInterval
 	var base, begin uint64
 	// A byte threshold is a short-read tradeoff. Archives only need
@@ -160,6 +173,13 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 			prev[i] = cur
 		}
 		if t-begin >= minimumMs && limit-t >= minimumMs && e.RecommendBoundary(cost, target) {
+			if w.windowPolicy == flushWindows {
+				reason := "signal"
+				if target > 0 && cost >= target {
+					reason = "estimated-bytes"
+				}
+				traceFlush(start+int64(t*1000), reason, 0, 0)
+			}
 			bytePressure = bytePressure || (target > 0 && cost >= target)
 			parts = append(parts, interval(begin, t))
 			begin, cost = t, 0
@@ -178,6 +198,7 @@ func (w *Writer) writeDynamic(start int64, chunks []domain.ColumnChunk) error {
 				return err
 			}
 			if done {
+				w.flushHistory = flushHistory{}
 				return nil
 			}
 			clear(prev)

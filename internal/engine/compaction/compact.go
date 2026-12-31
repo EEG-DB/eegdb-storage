@@ -164,6 +164,12 @@ func compactInputs(ctx context.Context, study *storage.StudyRecord, src []domain
 		return Result{}, nil
 	}
 
+	// Verify every input once before merging, including overwritten ranges.
+	for _, f := range files {
+		if _, err := f.reader.VerifyBlockCRCsContext(ctx); err != nil {
+			return Result{}, fmt.Errorf("verify compaction input %s: %w", f.ref.FilePath, err)
+		}
+	}
 	if !eegcodec.ValidBlockCodec(blockCodec) {
 		blockCodec = eegcodec.BlockCodecZstd
 	}

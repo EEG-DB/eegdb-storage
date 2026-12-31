@@ -96,7 +96,7 @@ func (d *Database) Freeze(ctx context.Context, operator string, req meta.Dataset
 				return nil, err
 			}
 		}
-		coverage, err := d.SignalCoverage(ctx, sid)
+		coverage, err := d.signalCoverage(ctx, sid, true)
 		if err != nil {
 			return nil, err
 		}

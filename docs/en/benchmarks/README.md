@@ -52,9 +52,9 @@ The output directory must be new. Errors, unequal round trips and no matching me
 | `Import` | EDF/BDF parsing, import encoding, file publication and import metadata. | Source generation, independent digital-sample parsing, database opening and equality checks. |
 | `Compaction` | Merge and publish L0→L1 files and metadata. | Create eight sequential input segments, inspect results, close/reopen and verify samples. |
 
-Background scheduled flush, compaction, GC and performance logging are disabled. Writes default to one-second storage windows; imports use fixed ten-second windows. Policies are fast, balanced and smallest. Imports also compare shared Huffman enabled/disabled; enabling it does not guarantee selection. Queries flush, close and reopen the database, then validate full reads to warm caches: these are **warm-cache persisted reads**, not cold-disk reads. Float round trips are checked bitwise.
+Background scheduled flush, compaction, GC and performance logging are disabled. Writes default to a 60-second block cap. Imports use fixed ten-second windows. Policies are fast, balanced and smallest. Imports also compare shared Huffman enabled/disabled; enabling it does not guarantee selection. Queries flush, close and reopen the database, then validate full reads to warm caches: these are **warm-cache persisted reads**, not cold-disk reads. Float round trips are checked bitwise.
 
-Use `--flush-window 1s|10s|30s|60s|auto` to set the cap for writes, reads and compaction inputs. The default `auto` uses the 60-second engine cap. All modes split dynamically based on signal changes and estimated bytes. Write benchmarks report the physical block count (`blocks`) and the number of distinct durations (`distinct-window-ms`), including partial tails. This changes physical blocks without delaying flushes. Import windows are independent.
+Use `--flush-window 1s|10s|30s|60s|auto` to set the cap for writes, reads and compaction inputs. The default `auto` uses the 60-second engine cap. See the [write path](../internals/write-path.md) for lossless integer block planning. Write benchmarks report the physical block count (`blocks`) and the number of distinct durations (`distinct-window-ms`), including partial tails. This changes physical blocks without delaying flushes. Import windows are independent.
 
 ```bash
 python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \
@@ -71,7 +71,7 @@ python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \
 - `B/op`, `allocs/op` — Go allocations, excluding native allocations, memory-mapped pages and process RSS.
 - `input-files`, `output-files` — Live input/output file counts for compaction; the suite verifies a merge occurred rather than timing a no-op.
 
-Directory size sums file lengths, not filesystem allocated blocks. Write and flush semantics are those of the production implementation; the suite does not test power-loss durability. It does not evict caches, change fsync settings or produce per-request P95/P99.
+Directory size sums file lengths, not filesystem allocated blocks. Write and flush semantics are those of the production implementation; the suite does not test power-loss durability. It does not evict caches or change fsync settings. See [L0 block planning](../internals/block-planning-proposal.md) for optional one-second read P95 measurements and planner comparisons.
 
 ## Reports
 

@@ -382,8 +382,7 @@ func TestReaderDecompressUnsupportedAlgo(t *testing.T) {
 	defer reader.Close()
 
 	_, err = reader.ReadChannel(0)
-	assert.Error(t, err)
-	// Error could be CRC mismatch or unsupported compression, either is valid
+	assert.ErrorContains(t, err, "unsupported compression")
 }
 
 func TestReaderChannelsMultiple(t *testing.T) {

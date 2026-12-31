@@ -23,7 +23,7 @@ Choose a lossless policy for flushing memory tables. All three codec keys accept
 
 ### max_block_duration_sec
 
-Caps the duration of a physical SSTable block. L0 flushes split on signal changes and estimated bytes. L1 compaction limits short-read costs and compares actual encoded sizes for signal-only cuts. L2 archives compare whole and split layouts including index overhead. Larger blocks can reduce index overhead but increase checksum and decoding work on short reads. This setting leaves application batches, WAL sync and flush intervals unchanged.
+Caps the duration of a physical SSTable block. Lossless L0 flushes of INT16 and INT24 channels with `fast`, `balanced` or `smallest` [plan even splits](../internals/write-path.md) using raw bytes and recent encoded sizes. Other codecs keep their existing policies. L1 compaction limits short-read costs and compares actual encoded sizes for signal-only cuts. L2 archives compare whole and split layouts including index overhead. Larger blocks can reduce index overhead but increase decoding work on short reads. This setting leaves application batches, WAL sync and flush intervals unchanged.
 
 Delta+BitPack chooses boundaries within each continuous channel chunk based on delta widths, framing and padding. Stable signals can use the entire chunk as one segment. Other codecs use their own frame structures.
 

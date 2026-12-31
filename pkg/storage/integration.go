@@ -73,7 +73,7 @@ func Int24Values(values []int32) SampleValues               { return query.Int24
 func Float32Values(values []float32) SampleValues           { return query.Float32Values(values) }
 func Float64Values(values []float64) SampleValues           { return query.Float64Values(values) }
 func Int64Values(values []int64) SampleValues               { return query.Int64Values(values) }
-func OpenSSTableReader(path string) (*SSTableReader, error) { return sstable.NewReader(path) }
+func OpenSSTableReader(path string) (*SSTableReader, error) { return sstable.NewQueryReader(path) }
 func InitStudyIDGenerator(nodeID int64) error               { return idgen.InitIDGenerator(nodeID) }
 
 func NewAuditLogger(output io.Writer) *AuditLogger { return coreaudit.NewLogger(output) }

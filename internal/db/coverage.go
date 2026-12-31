@@ -11,6 +11,10 @@ import (
 // SignalCoverage returns the union of all visible sample intervals, including
 // unflushed writes. Only transfer planning needs this more expensive scan.
 func (db *Database) SignalCoverage(ctx context.Context, id string) (map[uint16][]domain.IndexRange, error) {
+	return db.signalCoverage(ctx, id, false)
+}
+
+func (db *Database) signalCoverage(ctx context.Context, id string, verify bool) (map[uint16][]domain.IndexRange, error) {
 	db.sstableReadMu.RLock()
 	defer db.sstableReadMu.RUnlock()
 	study, err := db.GetStudyMetadata(ctx, id)
@@ -29,6 +33,24 @@ func (db *Database) SignalCoverage(ctx context.Context, id string) (map[uint16][
 	}
 	for _, ref := range files {
 		if ref.Tombstone {
+			continue
+		}
+		if verify {
+			path, err := db.ensureSSTableLocal(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			r, err := db.sstableFiles.Open(path)
+			if err != nil {
+				return nil, err
+			}
+			if _, err = r.VerifyBlockCRCsContext(ctx); err == nil {
+				err = r.AppendCoverage(ctx, out)
+			}
+			r.Close()
+			if err != nil {
+				return nil, err
+			}
 			continue
 		}
 		r, err := db.openSSTableReader(ctx, ref)

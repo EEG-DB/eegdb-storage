@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -465,4 +466,48 @@ func TestDynamicCompactionPreservesGap(t *testing.T) {
 		}
 	}
 	require.Equal(t, 310, count)
+}
+
+func TestCompactFeedbackBlocksAndOverwrite(t *testing.T) {
+	// The initial group exceeds the raw target, so even the first L0
+	// window splits. A later write straddles the boundary at two seconds.
+	const rate = 270000
+	const kind = domain.DataTypeADC_RAW_INT16
+	root := t.TempDir()
+	defs := []domain.ChannelDef{{ChannelID: 0, DataType: kind, SampleRate: rate}}
+	values := make([]int16, 4*rate)
+	for i := range values {
+		values[i] = int16(i % 419)
+	}
+	study := &storage.StudyRecord{Study: &domain.Study{StudyID: "feedback", Channels: defs}}
+	for k, name := range []string{"base", "patch"} {
+		path := filepath.Join(root, name+".edb")
+		w, err := sstable.NewWriterWithCodec(path, 4000, eegcodec.BlockCodecFast)
+		require.NoError(t, err)
+		w.EnableFlushWindows()
+		require.NoError(t, w.WriteChannelDirectory(defs))
+		c := domain.ColumnChunk{DataType: kind, Samples: values}
+		if k == 1 {
+			c.StartIndex = 2*rate - 1
+			c.Samples = []int16{-6, -7, -8}
+			copy(values[c.StartIndex:], c.Samples)
+		}
+		require.NoError(t, w.WriteBlock(0, []domain.ColumnChunk{c}))
+		require.NoError(t, w.Close())
+		if k == 0 {
+			require.Equal(t, 2, w.BlockCount())
+		}
+		study.SSTableFiles = append(study.SSTableFiles, tableRefWithSequence(path, 0, c.StartIndex, c.StartIndex+uint64(len(c.Samples)), time.Unix(int64(k), 0), uint64(k+1)))
+	}
+	result, err := CompactStudyL0Files(study, filepath.Join(root, "l1"), eegcodec.BlockCodecBalanced, 0)
+	require.NoError(t, err)
+	require.Len(t, result.NewRefs, 1)
+	ref := result.NewRefs[0]
+	require.Equal(t, uint64(2), ref.MaxWriteSequence)
+	r, err := sstable.NewReader(ref.FilePath)
+	require.NoError(t, err)
+	defer r.Close()
+	got, err := r.ReadChannel(0)
+	require.NoError(t, err)
+	require.True(t, slices.Equal(values, got))
 }

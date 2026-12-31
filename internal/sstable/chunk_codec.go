@@ -197,6 +197,9 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 		return chunk, fmt.Errorf("invalid decode range [%d:%d) for %d samples", sampleStart, sampleEnd, n)
 	}
 
+	if header.CompressAlgo == domain.CompressSharedHuffman {
+		return decodeStoredHuffman(header, compressed, sharedHuffmanModelEntry{}, sampleStart, sampleEnd)
+	}
 	if header.CompressAlgo == segmentedAlgo {
 		return decodeSegments(header, compressed, sampleStart, sampleEnd)
 	}
@@ -294,22 +297,33 @@ func decodeChunkPayload(header ChunkHeader, compressed []byte, sampleStart, samp
 	return chunk, nil
 }
 
-func decodeReferencedSharedHuffmanChunk(header ChunkHeader, compressed []byte, model sharedHuffmanModelEntry, sampleStart, sampleEnd int) (domain.ColumnChunk, error) {
-	if model.channelID != header.ChannelID || model.dataType != header.DataType {
+func decodeStoredHuffman(header ChunkHeader, compressed []byte, model sharedHuffmanModelEntry, sampleStart, sampleEnd int) (domain.ColumnChunk, error) {
+	if header.CompressAlgo == domain.CompressSharedHuffmanRef && (model.model == nil || model.channelID != header.ChannelID || model.dataType != header.DataType) {
 		return domain.ColumnChunk{}, fmt.Errorf("shared Huffman model does not match chunk")
 	}
-	reader, err := eegcodec.NewReferencedSharedHuffmanReader(compressed, wire.DataType(header.DataType), int(header.NumSamples), model.model, model.id)
+	values, err := eegcodec.ReadStoredHuffman(compressed, wire.DataType(header.DataType), int(header.NumSamples), sampleStart, sampleEnd, model.model, model.id)
 	if err != nil {
 		return domain.ColumnChunk{}, err
 	}
-	values, err := reader.ReadRange(sampleStart, sampleEnd)
+	return storedPCM(header, values)
+}
+
+func decodeStoredFLAC(h ChunkHeader, data []byte, index, lo, hi int) (domain.ColumnChunk, error) {
+	values, err := eegcodec.ReadStoredFLAC(data, index, wire.DataType(h.DataType), lo, hi)
 	if err != nil {
 		return domain.ColumnChunk{}, err
 	}
+	return storedPCM(h, values)
+}
+
+func storedPCM(header ChunkHeader, values []int32) (domain.ColumnChunk, error) {
 	chunk := domain.ColumnChunk{ChannelID: header.ChannelID, DataType: header.DataType}
 	if header.DataType == domain.DataTypeADC_RAW_INT16 {
 		chunk.Samples = make([]int16, len(values))
 		for i, value := range values {
+			if int32(int16(value)) != value {
+				return domain.ColumnChunk{}, fmt.Errorf("bundle sample outside INT16 range")
+			}
 			chunk.Samples[i] = int16(value)
 		}
 		return chunk, nil
@@ -318,7 +332,7 @@ func decodeReferencedSharedHuffmanChunk(header ChunkHeader, compressed []byte, m
 		chunk.Samples24 = values
 		return chunk, nil
 	}
-	return domain.ColumnChunk{}, fmt.Errorf("referenced shared Huffman requires integer PCM")
+	return domain.ColumnChunk{}, fmt.Errorf("expected integer PCM")
 }
 
 func toCodecEvents(events []domain.Event) []wire.Event {
@@ -347,57 +361,6 @@ func fromCodecEvents(events []wire.Event) []domain.Event {
 		}
 	}
 	return out
-}
-
-func decodeBundleChunkPayload(header ChunkHeader, descWire []byte, bundle []byte, sampleStart, sampleEnd int) (domain.ColumnChunk, error) {
-	desc, err := eegcodec.ParseBundleChannelDesc(descWire)
-	if err != nil {
-		return domain.ColumnChunk{}, err
-	}
-	if int(desc.ChannelIndex) < 0 {
-		return domain.ColumnChunk{}, fmt.Errorf("invalid bundle channel index %d", desc.ChannelIndex)
-	}
-	chunk := domain.ColumnChunk{
-		ChannelID: header.ChannelID,
-		DataType:  header.DataType,
-	}
-	switch header.DataType {
-	case domain.DataTypeADC_RAW_INT16:
-		var samples []int16
-		switch header.CompressAlgo {
-		case domain.CompressMultiChannelFLAC:
-			samples, err = eegcodec.DecodeMCFBInt16Channel(bundle, int(desc.ChannelIndex), sampleStart, sampleEnd)
-		case domain.CompressMultiChannelRice:
-			samples, err = eegcodec.DecodeMCRiceInt16Channel(bundle, int(desc.ChannelIndex), sampleStart, sampleEnd)
-		case domain.CompressGraphRice:
-			samples, err = eegcodec.DecodeGraphRiceInt16Channel(bundle, int(desc.ChannelIndex), sampleStart, sampleEnd)
-		default:
-			return chunk, fmt.Errorf("bundle decode unsupported algo %d for int16", header.CompressAlgo)
-		}
-		if err != nil {
-			return chunk, err
-		}
-		chunk.Samples = samples
-	case domain.DataTypeADC_RAW_INT24:
-		var samples []int32
-		switch header.CompressAlgo {
-		case domain.CompressMultiChannelFLAC:
-			samples, err = eegcodec.DecodeMCFBInt24Channel(bundle, int(desc.ChannelIndex), sampleStart, sampleEnd)
-		case domain.CompressMultiChannelRice:
-			samples, err = eegcodec.DecodeMCRiceInt24Channel(bundle, int(desc.ChannelIndex), sampleStart, sampleEnd)
-		case domain.CompressGraphRice:
-			samples, err = eegcodec.DecodeGraphRiceInt24Channel(bundle, int(desc.ChannelIndex), sampleStart, sampleEnd)
-		default:
-			return chunk, fmt.Errorf("bundle decode unsupported algo %d for int24", header.CompressAlgo)
-		}
-		if err != nil {
-			return chunk, err
-		}
-		chunk.Samples24 = samples
-	default:
-		return chunk, fmt.Errorf("bundle decode unsupported data type %d", header.DataType)
-	}
-	return chunk, nil
 }
 
 func encodeFloat32Raw(samples []float32) []byte {

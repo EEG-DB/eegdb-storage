@@ -17,7 +17,7 @@ type EDBReader struct {
 }
 
 func OpenEDB(path string) (*EDBReader, error) {
-	r, err := sstable.NewReader(path)
+	r, err := sstable.NewQueryReader(path)
 	if err != nil {
 		return nil, err
 	}

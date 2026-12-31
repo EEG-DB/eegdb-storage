@@ -179,3 +179,45 @@ func writeLSMTestTable(t *testing.T, dir, name string, channels []domain.Channel
 	require.NoError(t, writer.Close())
 	return path
 }
+
+func TestFeedbackSmallFlushesAndLivePolicy(t *testing.T) {
+	ctx := t.Context()
+	path := t.TempDir()
+	db, err := OpenEmbedded(path, EmbeddedOptions{Options: map[string]any{"compression": "balanced", "flush_interval": "0s"}})
+	require.NoError(t, err)
+	defer db.Close()
+	const kind = domain.DataTypeADC_RAW_INT16
+	study := mustCreateStudy(t, db, &domain.Study{Channels: []domain.ChannelDef{{Label: "C3", DataType: kind, SampleRate: 256}}})
+	id := study.StudyID
+	var want []int16
+	for i := range 6 {
+		if i == 3 {
+			require.NoError(t, db.ChangeSetting("max_block_duration_sec", .5, false, false))
+			require.NoError(t, db.ChangeSetting("compression", "fast", false, false))
+		}
+		samples := make([]int16, 173)
+		for j := range samples {
+			samples[j] = int16(len(want) + j)
+		}
+		n, err := db.WriteContinuousBatch(ctx, id, 0, uint64(len(want)), domain.SampleBatch{DataType: kind, Int16: samples})
+		require.NoError(t, err)
+		require.Equal(t, len(samples), n)
+		want = append(want, samples...)
+		require.NoError(t, db.FlushMemTable(ctx, id))
+	}
+	require.NoError(t, db.WriteSample(ctx, id, 0, 512, -42))
+	want[512] = -42
+	require.NoError(t, db.FlushMemTable(ctx, id))
+	require.NoError(t, db.Maintenance().CompactStudy(ctx, id))
+	ref := singleActiveTable(t, db, id)
+	h, err := sstable.ReadHeader(ref.FilePath)
+	require.NoError(t, err)
+	require.Equal(t, uint32(500), h.WindowDurationMs)
+	require.NoError(t, db.Close())
+	reopened, err := OpenEmbedded(path, EmbeddedOptions{})
+	require.NoError(t, err)
+	defer reopened.Close()
+	got, err := reopened.QueryChannelByIndex(ctx, id, 0, 0, uint64(len(want)))
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+}

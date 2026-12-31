@@ -46,11 +46,11 @@ func serializeSharedHuffmanModels(models map[uint16]sharedHuffmanModelEntry) ([]
 	return binary.LittleEndian.AppendUint32(out, crc32.ChecksumIEEE(out)), nil
 }
 
-func parseSharedHuffmanModels(data []byte) (map[uint32]sharedHuffmanModelEntry, error) {
+func parseSharedHuffmanModels(data []byte, verify bool) (map[uint32]sharedHuffmanModelEntry, error) {
 	if len(data) < 12 || string(data[:4]) != "SMD1" || data[6] != 0 || data[7] != 0 {
 		return nil, fmt.Errorf("invalid shared Huffman model dictionary")
 	}
-	if crc32.ChecksumIEEE(data[:len(data)-4]) != binary.LittleEndian.Uint32(data[len(data)-4:]) {
+	if verify && crc32.ChecksumIEEE(data[:len(data)-4]) != binary.LittleEndian.Uint32(data[len(data)-4:]) {
 		return nil, fmt.Errorf("shared Huffman model dictionary CRC mismatch")
 	}
 	count, position := int(binary.LittleEndian.Uint16(data[4:6])), 8

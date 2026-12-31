@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/EEG-DB/eegdb-storage/internal/domain"
+	"github.com/EEG-DB/eegdb-storage/internal/sstable"
 )
 
 func (db *Database) openSSTableReader(ctx context.Context, ref domain.SSTableRef) (channelChunkReader, error) {
@@ -27,7 +28,7 @@ func (db *Database) openSSTableReader(ctx context.Context, ref domain.SSTableRef
 	if err != nil {
 		return nil, err
 	}
-	reader, err := db.sstableFiles.Open(path)
+	reader, err := sstable.NewQueryReader(path)
 	if err != nil {
 		return nil, err
 	}

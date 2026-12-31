@@ -18,6 +18,9 @@ import (
 	storage "github.com/EEG-DB/eegdb-storage/pkg/storage"
 )
 
+var shortReads = flag.Bool("flush-short-reads", false, "verify and time warm one-second reads after WriteFlush")
+var traceBlocks = flag.Bool("trace-blocks", false, "log physical block lengths and sizes after WriteFlush")
+
 var ctx = context.Background()
 var compactCodec = flag.String("compact-codec", "", "L1 compression policy (defaults to the write codec)")
 var window = flag.String("flush-window", "auto", "storage window cap for writes and reads: 1s, 10s, 30s, 60s or auto")
@@ -307,6 +310,9 @@ func BenchmarkStorageWriteFlush(b *testing.B) {
 					dir = directorySize(b, path)
 					d = open(b, path, mode)
 					verify(b, d, s, r)
+					if *shortReads && i == b.N-1 {
+						reportShortReads(b, d, s, r)
+					}
 					check(b, d.Close())
 					check(b, os.RemoveAll(path))
 				}
@@ -554,6 +560,9 @@ func reportWindows(b *testing.B, d *storage.Database, s *storage.Study) {
 			check(b, err)
 			var h sstable.BlockHeader
 			check(b, h.Deserialize(buf[:]))
+			if *traceBlocks {
+				fmt.Fprintf(os.Stderr, "physical-block start_us=%d duration_ms=%d bytes=%d\n", h.WindowStartOffsetUS, h.WindowDurationMs, entry.Size)
+			}
 			durations[h.WindowDurationMs]++
 			count++
 		}

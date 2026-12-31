@@ -1,6 +1,8 @@
 package sstable
 
 import (
+	"encoding/binary"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"testing"
@@ -98,41 +100,56 @@ func TestSSTableMultipleBlocks(t *testing.T) {
 	assert.Equal(t, int16(20), allSamples[6])
 }
 
-func TestSSTableCorruptionDetection(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "corrupt.edb")
-
-	channels := []domain.ChannelDef{
-		{ChannelID: 0, Label: "EEG_F3", DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 512},
-	}
-
-	writer, _ := NewWriter(path, 1000)
-	writer.WriteChannelDirectory(channels)
-	writer.WriteBlock(0, []domain.ColumnChunk{
-		{ChannelID: 0, DataType: domain.DataTypeADC_RAW_INT16, Samples: []int16{1, 2, 3}},
-	})
-	writer.Close()
-
-	// Corrupt a byte in the data block area (after header + channel directory)
-	data, _ := os.ReadFile(path)
-	// Data blocks start after header(64) + channelDir(256) = 320
-	// Corrupt a byte inside the first data block
-	corruptOffset := 320 + 40 // inside block data
-	if corruptOffset < len(data) {
-		data[corruptOffset] ^= 0xFF
-	}
-	os.WriteFile(path, data, 0644)
-
-	// Should still be able to open (header/footer intact)
-	// but reading corrupted block may fail
-	reader, err := NewReader(path)
+func TestQuerySkipsCRCsAndMaintenanceVerifies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "crc.edb")
+	w, err := NewWriter(path, 1000)
 	require.NoError(t, err)
-	defer reader.Close()
-
-	// Reading corrupted data might return error or partial data
-	_, err = reader.ReadChannel(0)
-	// We expect some kind of error due to corruption
-	assert.Error(t, err)
+	require.NoError(t, w.WriteChannelDirectory([]domain.ChannelDef{{DataType: domain.DataTypeADC_RAW_INT16, SampleRate: 512}}))
+	want := []int16{1, 2, 3}
+	require.NoError(t, w.WriteBlock(0, []domain.ColumnChunk{{DataType: domain.DataTypeADC_RAW_INT16, Samples: want}}))
+	require.NoError(t, w.Close())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	e := w.blockEntries[0]
+	body := data[e.Offset : e.Offset+uint64(e.Size)]
+	footer := body[len(body)-BlockFooterSize:]
+	check := func(expected string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, data, 0600))
+		r, err := NewQueryReader(path)
+		require.NoError(t, err)
+		defer r.Close()
+		got, err := r.ReadChannelByIndex(0, 0, 3)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		chunks, err := r.ReadChannelsByIndex(map[uint16]domain.IndexRange{0: {End: 3}})
+		require.NoError(t, err)
+		require.Len(t, chunks, 1)
+		require.Equal(t, want, chunks[0].Samples)
+		_, err = r.VerifyBlockCRCs()
+		require.ErrorContains(t, err, expected)
+	}
+	data[56] ^= 1
+	require.NoError(t, os.WriteFile(path, data, 0600))
+	_, err = NewReader(path)
+	require.ErrorContains(t, err, "header CRC")
+	query, err := NewQueryReader(path)
+	require.NoError(t, err)
+	require.NoError(t, query.Close())
+	data[56] ^= 1
+	footer[0] ^= 1
+	check("block 0 CRC mismatch")
+	body[BlockHeaderSize+1+chunkCRCOffset] ^= 1
+	binary.LittleEndian.PutUint32(footer, crc32.ChecksumIEEE(body[:len(body)-BlockFooterSize]))
+	check("chunk 0 CRC mismatch")
+	// Structural errors must still reject data on the unchecked query path.
+	binary.LittleEndian.PutUint32(body[BlockHeaderSize+1+8:], ^uint32(0))
+	require.NoError(t, os.WriteFile(path, data, 0600))
+	r, err := NewQueryReader(path)
+	require.NoError(t, err)
+	defer r.Close()
+	_, err = r.ReadChannel(0)
+	require.ErrorContains(t, err, "chunk data truncated")
 }
 
 func TestSSTableLayoutSizes(t *testing.T) {

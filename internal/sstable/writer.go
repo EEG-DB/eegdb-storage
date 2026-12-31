@@ -20,6 +20,7 @@ var writerLogger = logging.L("sstable.writer")
 // Writer writes SSTable files
 type Writer struct {
 	windowPolicy      windowPolicy
+	flushHistory      flushHistory
 	previousEndUS     uint64
 	localCuts         map[uint16][]uint64
 	path              string

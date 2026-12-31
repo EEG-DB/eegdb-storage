@@ -39,7 +39,7 @@ func (a archiveSource) readError(id string, err error) error {
 }
 
 func (a archiveSource) open(id string) (*sstable.Reader, error) {
-	r, err := sstable.NewReader(a.paths[id])
+	r, err := sstable.NewQueryReader(a.paths[id])
 	if err != nil {
 		return nil, a.readError(id, err)
 	}
@@ -90,12 +90,20 @@ func (a archiveSource) QueryChannelsByIndex(ctx context.Context, id string, rang
 }
 func verifyArchive(ctx context.Context, snapshot, path string, m meta.Member, quick bool) error {
 	src := archiveSource{snapshot, map[string]meta.Member{m.StudyID: m}, map[string]string{m.StudyID: path}}
+	r, err := sstable.NewReader(path)
+	if err != nil {
+		return src.readError(m.StudyID, err)
+	}
+	if r.ArchiveID() != m.SignalSHA {
+		err = errors.New("archive identity mismatch")
+	} else if !quick {
+		_, err = r.VerifyBlockCRCsContext(ctx)
+	}
+	if err = errors.Join(err, r.Close()); err != nil {
+		return src.readError(m.StudyID, err)
+	}
 	if quick {
-		r, err := src.open(m.StudyID)
-		if err != nil {
-			return err
-		}
-		return r.Close()
+		return nil
 	}
 	fp, err := Fingerprint(ctx, src, m.StudyID, nil)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -356,4 +357,39 @@ func TestFrozenMetadataDamage(t *testing.T) {
 	_, err = storage.Open(dir)
 	require.ErrorIs(t, err, storage.ErrConflict)
 	require.FileExists(t, file)
+}
+
+func TestFrozenBlockCRCCheckedOnlyDuringFullCheck(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	s, req := frozenFixture(t, dir, nil)
+	d, err := s.Freeze(ctx, "op", req, 0)
+	require.NoError(t, err)
+	m := d.Members[0]
+	lo, hi := uint64(0), uint64(6)
+	windows := []storage.SignalWindow{{StudyID: m.StudyID, Channels: []uint16{0}, IndexStart: &lo, IndexEnd: &hi}}
+	want, err := s.ReadWindows(ctx, d.SnapshotID, windows, 0, 0)
+	require.NoError(t, err)
+	path := filepath.Join(dir, "snapshots", m.SignalSHA+".edb")
+	r, err := storage.OpenSSTableReader(path)
+	require.NoError(t, err)
+	entries := r.BlockIndexEntries()
+	require.NoError(t, r.Close())
+	require.NotEmpty(t, entries)
+	b := entries[0]
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	data[b.Offset+uint64(b.Size)-1] ^= 1
+	require.NoError(t, os.WriteFile(path, data, 0600))
+
+	got, err := s.ReadWindows(ctx, d.SnapshotID, windows, 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+	for _, quick := range []bool{true, false} {
+		report, err := s.CheckIntegrity(ctx, quick)
+		require.NoError(t, err)
+		require.Equal(t, quick, report.OK)
+		if !quick {
+			require.Contains(t, fmt.Sprint(report), "CRC mismatch")
+		}
+	}
 }

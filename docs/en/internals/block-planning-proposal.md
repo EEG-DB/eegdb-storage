@@ -2,9 +2,19 @@
 
 [Storage internals](README.md) · [Write path](write-path.md) · [简体中文](../../zh-CN/internals/block-planning-proposal.md)
 
-**Proposed change. The engine does not yet implement it.** Start with lossless integer flushes under Fast, Balanced and Smallest. Keep the whole time window by default. Use recent encoded sizes to decide when to divide it evenly. Skip the full waveform scan every 250 ms on this path. Leave local transients to the per-channel codec.
+**Phase one is implemented.** The [L0 write path](write-path.md) uses [size feedback and even splits](../../../internal/sstable/flush_plan.go) for lossless Fast, Balanced and Smallest integer flushes. L1 and L2 retain their policies. In the prototype results below, “current dynamic” denotes the previous scanning policy. The table below compares the three controls.
 
-The main goal is to recover fixed-block write throughput and compression. Some single-channel range queries will take longer. Evaluate both sides before changing the default implementation.
+## Phase one results
+
+Five recordings contained 52,779,200 digital signal bytes. All three policies used the same build with rotating order per file for seven rounds. Aggregate bytes and elapsed time after taking each file's median. Throughput is in MB/s, size in decimal MB and P95 in microseconds for single-channel one-second reads on the largest EDF+.
+
+| Mode | Scan MB/s | Fixed MB/s | Feedback MB/s | Scan → feedback MB | Scan → feedback P95 |
+|---|---:|---:|---:|---:|---:|
+| Fast | 68.52 | 81.87 | 80.18 | 34.690 → 34.635 | 82.0 → 123.1 |
+| Balanced | 50.60 | 61.13 | 61.16 | 20.126 → 19.883 | 63.4 → 90.2 |
+| Smallest | 19.46 | 21.01 | 20.94 | 19.890 → 19.638 | 64.5 → 92.1 |
+
+All modes met the fixed-window criteria below. Across files, single-channel and batch P95 reached at most 101.84% and 105.76% of fixed-window latency. Short reads on the largest recording still took longer than with scanning. Five of 43 windows per mode had no history. Fast split 26 windows evenly. Balanced and Smallest retained all 43 whole windows.
 
 ## Why change the planner
 
@@ -28,7 +38,7 @@ One EDF+ and four BDF+ recordings contained 52,779,200 digital signal bytes. Eac
 | **Size feedback with a 2 MiB raw target** | **34.635 / 80.15** | **19.883 / 61.46** | **19.638 / 20.97** |
 | Size feedback with a 1 MiB raw target | 34.642 / 77.92 | 20.037 / 56.90 | 19.889 / 20.81 |
 
-The 2 MiB prototype increased write throughput by 17.4%, 19.4% and 6.9% respectively over the current policy. Larger blocks increased checksum and decoding work for short reads on the large recording. The following cells give **one-second query P95 for one channel in μs / all channels in a batch in ms** on the 64-channel EDF+ only.
+The 2 MiB prototype increased write throughput by 17.4%, 19.4% and 6.9% respectively over the current policy. These prototype measurements included whole-block CRCs on short reads. The current [read path](read-path.md) skips EDB CRCs. The following cells give **one-second query P95 for one channel in μs / all channels in a batch in ms** on the 64-channel EDF+ only.
 
 | Policy | Fast | Balanced | Smallest |
 |---|---:|---:|---:|
@@ -63,7 +73,7 @@ Add no YAML, embedded or Studio settings. Codec continues to select segment boun
 
 Reuse the time windows from [MemTable.Flush](../../../internal/engine/memtable.go) and the continuous runs grouped by [GroupByUniqueChannel](../../../internal/sstable/blockseg/chunks.go). Plan one nonempty group passed to the Writer within the time cap. Direct writes that exceed the cap continue through existing splitting logic. Check policy and types before allocating scan buffers.
 
-Each Writer retains history for only its most recent comparable channel group. Compare ordered channel IDs, types, rates and codec mode. Reset on new files, changes to that group, clock or codec, and discontinuities. Plan partial tails and sparse groups from their actual counts, but exclude them from updates to full-window history. The prototype tested within-Writer feedback. The reset and isolation rules need dedicated tests.
+Each Writer retains history for only its most recent comparable channel group. Compare ordered channel IDs, types, rates and codec mode. Reset on new files, changes to that group, clock or codec, and discontinuities. Plan partial tails and sparse groups from their actual counts, but exclude them from updates to full-window history. The prototype tested within-Writer feedback. The [unit tests](../../../internal/sstable/flush_plan_test.go) cover reset and isolation rules.
 
 ### 2. Choose the number of blocks
 
@@ -107,7 +117,7 @@ Update once on the serial Writer path. Skip failed writes, empty groups and tria
 | Step | Location | Deliverable |
 |---|---|---|
 | 1 | [Benchmark entry point](../../../test/bench/storage_test.go) | Add test-only fixed, current and feedback controls. Record cut reasons, durations, actual bytes, time and allocations. Collect detailed traces separately from timing |
-| 2 | New `internal/sstable/flush_plan.go` and [writer.go](../../../internal/sstable/writer.go) | Separate pure block-count and boundary calculations from Writer history. Test first observations, updates, invalidation and threshold edges |
+| 2 | [flush_plan.go](../../../internal/sstable/flush_plan.go) and [writer.go](../../../internal/sstable/writer.go) | Separate pure block-count and boundary calculations from Writer history. Test first observations, updates, invalidation and threshold edges |
 | 3 | [dynamic.go](../../../internal/sstable/dynamic.go) | Route eligible L0 windows before scanning. Reuse existing slicing and physical writes. Preserve other policies |
 | 4 | [Dynamic window tests](../../../internal/sstable/dynamic_test.go) and [compaction tests](../../../internal/engine/compaction/compact_test.go) | Check reads, indexes, gaps, overwrites, failures and compacted output. Add short-read P95 benchmarks. Then update the [write path](write-path.md) and [configuration reference](../reference/config-options.md) |
 
@@ -115,16 +125,26 @@ Update once on the serial Writer path. Skip failed writes, empty groups and tria
 
 **Correctness is mandatory.** Run the same writes, close and reopen, full reads, boundary reads and compaction against fixed blocks and feedback. Compare samples, indexes and coverage per channel. Cover mixed and fractional rates, a 0.5-second cap, uneven division, sparse runs, tails, overwrites, configuration changes and write errors. Retest existing behavior for unaffected codecs.
 
-**Proposed performance criteria for review.** Evaluate each mode separately on this integer corpus. Target at least 95% of the fixed 60-second throughput in the same round and at most 101% of its EDB size. Target at most 110% of its P95 latency for both single-channel and batched one-second reads. Report latency changes against the current dynamic planner separately so that the fixed baseline cannot hide interactive regressions. If short reads must also match current latency, the 2 MiB prototype falls short and the size/latency tradeoff needs further review.
+**Performance criteria used for this run.** Evaluate each mode separately on this integer corpus. Target at least 95% of the fixed 60-second throughput in the same round and at most 101% of its EDB size. Target at most 110% of its P95 latency for both single-channel and batched one-second reads. Report latency changes against the current dynamic planner separately so that the fixed baseline cannot hide interactive regressions. If short reads must also match current latency, the 2 MiB prototype falls short and the size/latency tradeoff needs further review.
 
-**Measurement protocol.** The experiment used Apple M1, Go 1.25.0 and `GOMAXPROCS=8`. Run each file, policy and mode three times. Take medians per file before summing bytes and time. After reopening, verify all samples and warm the cache. Measure 512 single-channel and 96 all-channel one-second queries. Take the median of the per-run P95s. The two prototypes ran in a second interleaved batch. For acceptance, interleave all policies for at least five rounds. Add high-rate data, long recordings, repeated small flushes and noise bursts. Report each run and the fraction of windows without history. A single-window file cannot benefit from previous output.
+**Prototype measurement protocol.** The experiment used Apple M1, Go 1.25.0 and `GOMAXPROCS=8`. Run each file, policy and mode three times. Take medians per file before summing bytes and time. After reopening, verify all samples and warm the cache. Measure 512 single-channel and 96 all-channel one-second queries. Take the median of the per-run P95s. The two prototypes ran in a second interleaved batch. For acceptance, interleave all policies for at least five rounds. Add high-rate data, long recordings, repeated small flushes and noise bursts. Report each run and the fraction of windows without history. A single-window file cannot benefit from previous output.
 
-Run the following from the EEG-DB workspace root with the local build environment and synthetic inputs. The last command checks the current write path. Full policy comparisons and short-read percentiles require steps 1 and 4. Mean benchmark times cannot establish P95.
+Run from the EEG-DB workspace root. Only the `eegdb_bench` build tag enables `-flush-planner` and `-trace-flush`. The controls use fixed windows, the previous signal scan and size feedback respectively. Inputs default to synthetic data. Set `EEGDB_BENCH_INPUT` to a single EDF/BDF file and rotate policy order across recordings.
+
+`-flush-short-reads` measures `single-p95-ns` and `batch-p95-ns` after the last timed write, reopen and verification. The final command traces reasons, prior ratios, durations and bytes separately. Count feedback groups with `prior_ratio=0` to measure the fraction without history. Exclude trace runs from timings.
 
 ```bash
 runner="${CODEX_HOME:-$HOME/.codex}/skills/eegdb-local-build/scripts/local"
 "$runner" go test ./eegdb-storage/... ./eegdb-codec/...
-"$runner" go test ./eegdb-storage/test/bench -run '^$' -bench '^BenchmarkStorageWriteFlush$' -benchtime=1x -count=5 -cpu=8 -args -flush-window=60s
+bench="$(mktemp -d)/storage.test"
+"$runner" go test -tags=eegdb_bench -c -o "$bench" ./eegdb-storage/test/bench
+for round in 1 2 3 4 5; do
+  for policy in fixed scan feedback; do
+    echo "$round $policy"
+    "$runner" "$bench" -test.run='^$' -test.bench='^BenchmarkStorageWriteFlush$' -test.benchtime=1x -test.cpu=8 -flush-window=60s -flush-planner="$policy" -flush-short-reads
+  done
+done
+"$runner" "$bench" -test.run='^$' -test.bench='^BenchmarkStorageWriteFlush$' -test.benchtime=1x -test.cpu=8 -flush-planner=feedback -trace-flush -trace-blocks
 ```
 
 If correctness fails or read and write targets conflict, keep the benchmark and tests and revert the L0 routing change. No data migration or compatibility flag is needed. Evaluate L1 and L2 changes separately.

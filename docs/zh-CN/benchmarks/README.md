@@ -56,9 +56,9 @@ python3 scripts/benchmark.py --edf-dir /data/recordings --output /tmp/storage-im
 | `Import` | EDF/BDF 文件解析、导入编码、文件发布及导入元数据。 | 源文件生成、独立数字样本解析、打开数据库和回读比较。 |
 | `Compaction` | 合并并发布 L0→L1 文件及元数据变更。 | 创建 8 个连续输入段、结果检查、关闭/重开和回读。 |
 
-后台定时 Flush、Compaction、GC 和性能日志在基准中关闭；写入默认使用 1 秒存储窗口，导入使用固定 10 秒窗口。分别比较 fast、balanced、smallest。导入另外比较共享 Huffman 开关；开启不保证最终选中该编码。普通查询在 Flush 后关闭并重开数据库，完整回读预热缓存，因此结果是 **warm-cache 持久化读取**，不是冷盘读取。浮点回读按位校验。
+后台定时 Flush、Compaction、GC 和性能日志在基准中关闭；写入默认使用 60 秒块长上限，导入使用固定 10 秒窗口。分别比较 fast、balanced、smallest。导入另外比较共享 Huffman 开关；开启不保证最终选中该编码。普通查询在 Flush 后关闭并重开数据库，完整回读预热缓存，因此结果是 **warm-cache 持久化读取**，不是冷盘读取。浮点回读按位校验。
 
-通过 `--flush-window 1s|10s|30s|60s|auto` 比较写入、查询和合并输入的块时长上限。默认 `auto` 使用引擎的 60 秒上限。所有模式均根据波形变化和预计字节数动态分块。写入测试的 `blocks` 和 `distinct-window-ms` 分别统计物理块数和不同块时长的数量，含尾块。窗口仅决定落盘分块，不推迟 Flush。EDF/BDF 导入使用独立参数。
+通过 `--flush-window 1s|10s|30s|60s|auto` 比较写入、查询和合并输入的块时长上限。默认 `auto` 使用引擎的 60 秒上限。整数无损刷盘的分块规则见[写入路径](../internals/write-path.md)。写入测试的 `blocks` 和 `distinct-window-ms` 分别统计物理块数和不同块时长的数量，含尾块。窗口仅决定落盘分块，不推迟 Flush。EDF/BDF 导入使用独立参数。
 
 ```bash
 python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \
@@ -75,7 +75,7 @@ python3 scripts/benchmark.py --input /data/record.edf --flush-window auto \
 - `B/op`、`allocs/op`：Go 堆分配，不含原生分配、内存映射页或进程 RSS。
 - `input-files`、`output-files`：Compaction 的有效输入和输出文件数量；运行会检查确实完成合并，避免把空操作算作性能。
 
-目录大小是文件长度之和，不是文件系统实际分配块数。写入返回和 Flush 的语义以生产实现为准，这套测试不验证断电持久性。没有人为清空缓存、改变 fsync 配置或生成逐请求 P95/P99。
+目录大小是文件长度之和，不是文件系统实际分配块数。写入返回和 Flush 的语义以生产实现为准，这套测试不验证断电持久性。不会人为清空缓存或改变 fsync 配置。要单独测量 1 秒短读 P95 和对比分块策略，见 [L0 分块验收](../internals/block-planning-proposal.md)。
 
 ## 报告
 

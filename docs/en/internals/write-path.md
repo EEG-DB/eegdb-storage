@@ -27,6 +27,12 @@ flowchart LR
 
 Capacity pressure, scheduled flushes, explicit flushes and shutdown can rotate generations. Writes continue until buffers fill. The writer indexes chunks, then [the callback](../../../internal/db/recovery.go) publishes L0 references and advances the checkpoint. Release follows publication. Check the error from `Flush`. The call waits for captured generations and leaves ingest status unchanged.
 
+### How L0 chooses block lengths
+
+During lossless `fast`, `balanced` and `smallest` flushes, the [planner](../../../internal/sstable/flush_plan.go) counts actual INT16 and INT24 samples in each group, including mixed widths. It starts with one block per 2 MiB of raw data, rounded up. If recent output ratios predict more than 768 KiB for the window, it also calculates a count targeting 512 KiB per block and takes the larger count. It splits evenly in time, limiting extra cuts to keep parts at least one second long where possible. Byte targets are internal estimates. The configured `max_block_duration_sec` always applies.
+
+Only a successful full window updates the ratio. The first observation divides physical block bytes by raw signal bytes. Later updates retain 75% of the previous ratio. A new file, a changed channel group or clock, or a discontinuity breaks reuse. Aligned tails may consume history. Neither tails nor sparse groups train it. Codec handles local transients. Other codecs keep their existing paths. See the [design and measurements](block-planning-proposal.md).
+
 ## Compact and reclaim
 
 Compaction serializes per study, merging L0 into L1 or L1 into L2. It replaces references atomically and retires old files after readers finish. Cold segments can be retrieved on demand. `ArchiveStudy` returns true only after publishing a smaller lossless L2 replacement for a single eligible L0 or L1 file. Pending writes remain buffered. [Frozen copies](../research/datasets.md) have separate retention rules.
